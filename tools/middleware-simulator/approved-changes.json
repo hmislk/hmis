@@ -1,3 +1,2233 @@
 {
- "changes": []
+ "changes": [
+  {
+   "case": "library-1.1.0",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "library-1.1.0",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "library-1.1.0",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "library-1.1.1-to-1.1.3",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "library-1.1.1-to-1.1.3",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "library-1.1.1-to-1.1.3",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-a1c",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-a1c",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-a1c",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-chromatogram",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-chromatogram",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-chromatogram",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-header-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-header-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-header-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-area",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-area",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-area",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-areapct",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-areapct",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-areapct",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-height",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-height",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-height",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-time",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-time",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-time",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-total-area",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-total-area",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "observation-d10-peak-total-area",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-aia-360",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-aia-360",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-aia-360",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd5-no-patient",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd5-no-patient",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd5-no-patient",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd5-patient",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd5-patient",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd5-patient",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd7",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd7",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-autolumo-cmd7",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-ba400",
+   "field": "steps[0].state.sampleId.bill.status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-ba400",
+   "field": "steps[0].state.sampleId.investigations[0].status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-ba400",
+   "field": "steps[0].state.sampleId.investigations[0].performed",
+   "new": true,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-ba400",
+   "field": "steps[0].state.sampleId.investigations[0].performedAt",
+   "new": "set",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-ba400",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 1,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-ba400",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": {
+    "format": "MWSIM ba400",
+    "reportType": "INTERFACE",
+    "reportFormat": "MWSIM Report Format",
+    "patient": {
+     "name": "Mr. MWSIM Patient",
+     "age": "46 Years.",
+     "gender": "Male"
+    },
+    "createdAt": "set",
+    "creater": "{{loginUser}}",
+    "dataEntry": {
+     "entered": true,
+     "at": "set",
+     "user": null,
+     "department": "{{loginDepartment}}",
+     "institution": "{{loginInstitution}}",
+     "comments": "Initial Results were taken from Analyzer through Middleware"
+    },
+    "automated": {
+     "automated": false,
+     "at": null,
+     "user": null,
+     "analyzer": null,
+     "departmentAnalyzer": null,
+     "department": null,
+     "institution": null
+    },
+    "approved": false,
+    "approval": {
+     "at": null,
+     "user": null,
+     "department": null,
+     "institution": null
+    },
+    "retired": false,
+    "cancelled": false,
+    "status": "0 ORDERED",
+    "sampleIds": null,
+    "values": [
+     {
+      "item": "GLU",
+      "strValue": "98.4",
+      "doubleValue": 98.4,
+      "retired": false
+     },
+     {
+      "item": "CREATININE",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "CHOLESTEROL",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     }
+    ]
+   },
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-bio-rad-d10",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-bio-rad-d10",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-bio-rad-d10",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-celltac-mek",
+   "field": "steps[0].state.sampleId.bill.status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-celltac-mek",
+   "field": "steps[0].state.sampleId.investigations[0].status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-celltac-mek",
+   "field": "steps[0].state.sampleId.investigations[0].performed",
+   "new": true,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-celltac-mek",
+   "field": "steps[0].state.sampleId.investigations[0].performedAt",
+   "new": "set",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-celltac-mek",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 1,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-celltac-mek",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": {
+    "format": "MWSIM celltac-mek",
+    "reportType": "INTERFACE",
+    "reportFormat": "MWSIM Report Format",
+    "patient": {
+     "name": "Mr. MWSIM Patient",
+     "age": "46 Years.",
+     "gender": "Male"
+    },
+    "createdAt": "set",
+    "creater": "{{loginUser}}",
+    "dataEntry": {
+     "entered": true,
+     "at": "set",
+     "user": null,
+     "department": "{{loginDepartment}}",
+     "institution": "{{loginInstitution}}",
+     "comments": "Initial Results were taken from Analyzer through Middleware"
+    },
+    "automated": {
+     "automated": false,
+     "at": null,
+     "user": null,
+     "analyzer": null,
+     "departmentAnalyzer": null,
+     "department": null,
+     "institution": null
+    },
+    "approved": false,
+    "approval": {
+     "at": null,
+     "user": null,
+     "department": null,
+     "institution": null
+    },
+    "retired": false,
+    "cancelled": false,
+    "status": "0 ORDERED",
+    "sampleIds": null,
+    "values": [
+     {
+      "item": "GLU",
+      "strValue": "98.4",
+      "doubleValue": 98.4,
+      "retired": false
+     }
+    ]
+   },
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-dimension",
+   "field": "steps[0].state.sampleId.bill.status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-dimension",
+   "field": "steps[0].state.sampleId.investigations[0].status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-dimension",
+   "field": "steps[0].state.sampleId.investigations[0].performed",
+   "new": true,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-dimension",
+   "field": "steps[0].state.sampleId.investigations[0].performedAt",
+   "new": "set",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-dimension",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 1,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-dimension",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": {
+    "format": "MWSIM dimension",
+    "reportType": "INTERFACE",
+    "reportFormat": "MWSIM Report Format",
+    "patient": {
+     "name": "Mr. MWSIM Patient",
+     "age": "46 Years.",
+     "gender": "Male"
+    },
+    "createdAt": "set",
+    "creater": "{{loginUser}}",
+    "dataEntry": {
+     "entered": true,
+     "at": "set",
+     "user": null,
+     "department": "{{loginDepartment}}",
+     "institution": "{{loginInstitution}}",
+     "comments": "Initial Results were taken from Analyzer through Middleware"
+    },
+    "automated": {
+     "automated": false,
+     "at": null,
+     "user": null,
+     "analyzer": null,
+     "departmentAnalyzer": null,
+     "department": null,
+     "institution": null
+    },
+    "approved": false,
+    "approval": {
+     "at": null,
+     "user": null,
+     "department": null,
+     "institution": null
+    },
+    "retired": false,
+    "cancelled": false,
+    "status": "0 ORDERED",
+    "sampleIds": null,
+    "values": [
+     {
+      "item": "GLU",
+      "strValue": "98.4",
+      "doubleValue": 98.4,
+      "retired": false
+     },
+     {
+      "item": "CRE2",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     }
+    ]
+   },
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-gallery-indiko",
+   "field": "steps[0].state.sampleId.bill.status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-gallery-indiko",
+   "field": "steps[0].state.sampleId.investigations[0].status",
+   "new": "17 REPORT_CREATED",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-gallery-indiko",
+   "field": "steps[0].state.sampleId.investigations[0].performed",
+   "new": true,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-gallery-indiko",
+   "field": "steps[0].state.sampleId.investigations[0].performedAt",
+   "new": "set",
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-gallery-indiko",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 1,
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-gallery-indiko",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": {
+    "format": "MWSIM gallery-indiko",
+    "reportType": "INTERFACE",
+    "reportFormat": "MWSIM Report Format",
+    "patient": {
+     "name": "Mr. MWSIM Patient",
+     "age": "46 Years.",
+     "gender": "Male"
+    },
+    "createdAt": "set",
+    "creater": "{{loginUser}}",
+    "dataEntry": {
+     "entered": true,
+     "at": "set",
+     "user": null,
+     "department": "{{loginDepartment}}",
+     "institution": "{{loginInstitution}}",
+     "comments": "Initial Results were taken from Analyzer through Middleware"
+    },
+    "automated": {
+     "automated": false,
+     "at": null,
+     "user": null,
+     "analyzer": null,
+     "departmentAnalyzer": null,
+     "department": null,
+     "institution": null
+    },
+    "approved": false,
+    "approval": {
+     "at": null,
+     "user": null,
+     "department": null,
+     "institution": null
+    },
+    "retired": false,
+    "cancelled": false,
+    "status": "0 ORDERED",
+    "sampleIds": null,
+    "values": [
+     {
+      "item": "GLU",
+      "strValue": "98.4",
+      "doubleValue": 98.4,
+      "retired": false
+     }
+    ]
+   },
+   "reason": "This analyzer type answered success and saved nothing. It now saves the result like the other analyzer types. The answer of the address is exactly the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humacount5d-second-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humacount5d-second-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humacount5d-second-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humacount5d",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humacount5d",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humacount5d",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humalyte",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humalyte",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humalyte",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humastar600",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humastar600",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humastar600",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-humastar600",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[1].doubleValue",
+   "new": null,
+   "reason": "A result that is not a number (for example a limit like <2.3, or text) was saved with the number 0. It now has no number. The text of the result and the answer of the address are the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-indiko-plus",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-indiko-plus",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-indiko-plus",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-maglumi-ccmw",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-maglumi-ccmw",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-maglumi-ccmw",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-maglumi-x3",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-maglumi-x3",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-maglumi-x3",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-bc5150",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-bc5150",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-bc5150",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-cl1000i-astm",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-cl1000i-astm",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-cl1000i-astm",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-cl1000i-hl7",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-cl1000i-hl7",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-mindray-cl1000i-hl7",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-smartlyte-plus",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-smartlyte-plus",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-smartlyte-plus",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-swelab-lumi",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-swelab-lumi",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-swelab-lumi",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-sysmex-xs-series",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-sysmex-xs-series",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-sysmex-xs-series",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-xl-200",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-xl-200",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "results-xl-200",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-limsmw-oul-text-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[1].doubleValue",
+   "new": null,
+   "reason": "A result that is not a number (for example a limit like <2.3, or text) was saved with the number 0. It now has no number. The text of the result and the answer of the address are the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[3].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[3].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[3].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[4].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[4].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[4].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[5].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[5].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[5].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[6].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[6].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[6].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[8].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[8].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-d10-full-set",
+   "field": "steps[8].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-repeat-new-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-repeat-new-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-repeat-new-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-repeat-new-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-repeat-new-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-repeat-new-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-same-message-again",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-same-message-again",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-same-message-again",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-observation-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-orders-then-results",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-orders-then-results",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-orders-then-results",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].status",
+   "new": "18 REPORT_APPROVED",
+   "reason": "Hardening, tracked under #27235.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-non-ascii-unit",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-non-ascii-unit",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-non-ascii-unit",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-non-ascii-unit",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[1].doubleValue",
+   "new": null,
+   "reason": "A result that is not a number (for example a limit like <2.3, or text) was saved with the number 0. It now has no number. The text of the result and the answer of the address are the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-old-library-after-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-old-library-after-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-old-library-after-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-old-library-after-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-old-library-after-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-old-library-after-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call-repeat",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call-repeat",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call-repeat",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call-repeat",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call-repeat",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call-repeat",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[2].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[3].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[3].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[3].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[4].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[4].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[4].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[5].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[5].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[5].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[6].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[6].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[6].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[7].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[7].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[7].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[8].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[8].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[8].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[9].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[9].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[9].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[10].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[10].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[10].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[11].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[11].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[11].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[12].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[12].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-one-value-per-call",
+   "field": "steps[12].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-partly-known-codes",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-partly-known-codes",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-partly-known-codes",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-new-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-new-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-new-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-new-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-new-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-new-value",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-same-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-same-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-repeat-same-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-reported-as",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-reported-as",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-reported-as",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].status",
+   "new": "18 REPORT_APPROVED",
+   "reason": "Hardening, tracked under #27235.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-after-approval",
+   "field": "steps[2].state.sampleId.investigations[0].reports[1].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-again",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-again",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-same-message-again",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[0].doubleValue",
+   "new": null,
+   "reason": "A result that is not a number (for example a limit like <2.3, or text) was saved with the number 0. It now has no number. The text of the result and the answer of the address are the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-text-then-number",
+   "field": "steps[1].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[1].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[1].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-investigations",
+   "field": "steps[0].state.sampleId.investigations[1].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-time-points",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-time-points",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-time-points",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-time-points",
+   "field": "steps[0].state.sampleId2.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-time-points",
+   "field": "steps[0].state.sampleId2.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-results-two-time-points",
+   "field": "steps[0].state.sampleId2.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-sysmex-tcpip-same-message-again",
+   "field": "steps[1].state.sampleId.investigations[0].reportCount",
+   "new": 1,
+   "reason": "A message that is sent again now goes into the report that is not approved yet, and does not make a second report. The answer text is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "scenario-sysmex-tcpip-same-message-again",
+   "field": "steps[1].state.sampleId.investigations[0].reports[1]",
+   "new": "<missing>",
+   "reason": "A message that is sent again now goes into the report that is not approved yet, and does not make a second report. The answer text is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-observation-bad-image",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 0,
+   "reason": "A value that fails halfway used to leave an empty report. Now nothing of the value is saved. The answer (status 400 and the same text) is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-observation-bad-image",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": "<missing>",
+   "reason": "A value that fails halfway used to leave an empty report. Now nothing of the value is saved. The answer (status 400 and the same text) is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-observation-unknown-code",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-observation-unknown-code",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-observation-unknown-code",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-analyzer-name-with-spaces",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-analyzer-name-with-spaces",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-analyzer-name-with-spaces",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-null-element",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-null-element",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-null-element",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-several-samples",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-several-samples",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-several-samples",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-several-samples",
+   "field": "steps[0].state.sampleId2.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-several-samples",
+   "field": "steps[0].state.sampleId2.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-several-samples",
+   "field": "steps[0].state.sampleId2.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-text-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].creater",
+   "new": "{{loginUser}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-text-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.department",
+   "new": "{{loginDepartment}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-text-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].dataEntry.institution",
+   "new": "{{loginInstitution}}",
+   "reason": "The report had no creator, department or institution. It now has the user of the middleware login, as the reports of the other addresses already have. The answer of the address is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-results-text-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[0].doubleValue",
+   "new": null,
+   "reason": "A result that is not a number (for example a limit like <2.3, or text) was saved with the number 0. It now has no number. The text of the result and the answer of the address are the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-sysmex-tcpip-missing-value",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 0,
+   "reason": "A message that fails halfway used to leave an empty report. Now nothing of the message is saved. The answer (a server error) is the same, so installed middleware still works.",
+   "issue": 27235
+  },
+  {
+   "case": "special-sysmex-tcpip-missing-value",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": "<missing>",
+   "reason": "A message that fails halfway used to leave an empty report. Now nothing of the message is saved. The answer (a server error) is the same, so installed middleware still works.",
+   "issue": 27235
+  }
+ ]
 }
