@@ -5982,9 +5982,9 @@ public class PharmacyBillSearch implements Serializable {
             }
         }
         
-        // Set the bill in PreReturnController and navigate directly to return process
+        // Same path as the menu: checks department and return policy, and builds the item list
         preReturnController.setBill(bill);
-        return "/pharmacy/pharmacy_bill_return_pre?faces-redirect=true";
+        return preReturnController.navigateToReturnRetailSaleItemsOnly();
     }
 
     /**
