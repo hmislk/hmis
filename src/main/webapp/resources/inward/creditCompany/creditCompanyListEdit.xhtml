@@ -56,7 +56,7 @@
                         icon="fa fa-plus"
                         class="w-100 ui-button-success"
                         process="gpAddForm"
-                        update="gpAddForm gpUnlisted tblCom"
+                        update=":growl gpAddForm gpUnlisted tblCom"
                         action="#{cc.attrs.controller.addNewCreditCompany()}" />
                 </div>
             </div>
@@ -72,7 +72,7 @@
                                  icon="fa fa-trash"
                                  class="ui-button-danger ms-auto"
                                  process="@this"
-                                 update="gpUnlisted tblCom"
+                                 update=":growl gpUnlisted tblCom"
                                  action="#{cc.attrs.controller.clearUnlistedAdmissionCompany()}">
                     <p:confirm header="Confirm Remove"
                                message="Remove this company from the admission?"
@@ -82,7 +82,7 @@
                                  icon="fa fa-plus"
                                  class="ui-button-success"
                                  process="@this"
-                                 update="gpUnlisted tblCom"
+                                 update=":growl gpUnlisted tblCom"
                                  action="#{cc.attrs.controller.addUnlistedAdmissionCompanyToList()}" />
             </h:panelGroup>
         </h:panelGroup>
@@ -127,14 +127,14 @@
                         title="Save"
                         class="ui-button-success"
                         process="tblCom"
-                        update="tblCom"
+                        update=":growl tblCom"
                         action="#{cc.attrs.controller.saveEncounterCreditCompany(ecc)}" />
                     <p:commandButton
                         icon="fa fa-trash"
                         title="Remove"
                         class="ui-button-danger"
                         process="tblCom"
-                        update="gpUnlisted tblCom"
+                        update=":growl gpUnlisted tblCom"
                         action="#{cc.attrs.controller.removeCreditCompany(ecc)}">
                         <p:confirm header="Confirm Remove"
                                    message="Remove this credit company?"

@@ -16,13 +16,14 @@
 
     <!-- IMPLEMENTATION -->
     <cc:implementation>
+        <h:outputStylesheet library="css" name="inward_appointment_lq50.css" />
 
         <h:form>
 
             <div class="w-100 m-1">
                 <h:panelGroup id="gpBillPreview" class="w-100 " >
 
-                    <div class="container-fluid bill-item" style="width: #{appointmentController.appointmentBillFiveFive ? '5in' : '210mm'}; padding-top: #{appointmentController.appointmentBillTopOffset};">
+                    <div class="container-fluid bill-item#{appointmentController.appointmentBillHeaderPrinted ? '' : ' appointmentLq50'}#{(not appointmentController.appointmentBillHeaderPrinted and ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancel or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod eq 'MultiplePaymentMethods' or (cc.attrs.reservation ne null and cc.attrs.reservation.id ne null))) ? ' appointmentLq50Dense' : ''}#{(not appointmentController.appointmentBillHeaderPrinted and not ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentCancel or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).bill.paymentMethod eq 'MultiplePaymentMethods' or (cc.attrs.reservation ne null and cc.attrs.reservation.id ne null)) and ((cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item ne null or (cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).item.category ne null)) ? ' appointmentLq50Mid' : ''}" style="width: #{appointmentController.appointmentBillFiveFive ? '5in' : '210mm'}; padding-top: #{appointmentController.appointmentBillTopOffset};">
                         <h:panelGroup rendered="#{appointmentController.appointmentBillHeaderPrinted}">
                         <div class="row text-center">
                             <div class="col-12">
@@ -104,7 +105,7 @@
                             </div>
 
                             <div class="my-3 text-center" style="font-weight: bold;">
-                                <p:outputLabel   value="REFERING DOCTOR DETAIL" />
+                                <p:outputLabel   value="#{appointmentController.appointmentBillHeaderPrinted ? 'REFERING DOCTOR DETAIL' : 'DOCTOR DETAIL'}" />
                             </div>
 
                             <div class="d-flex justify-content-center align-items-center">
@@ -121,8 +122,12 @@
                                             <th class="text-left">Appointment Date</th>
                                             <td class="text-center">&nbsp;&nbsp;&nbsp;&nbsp;:&nbsp;&nbsp;&nbsp;&nbsp;</td>
                                             <td class="text-left">
-                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentDate}">
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentDate}" rendered="#{appointmentController.appointmentBillHeaderPrinted}">
                                                     <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                                </h:outputLabel>
+                                                <!-- Pre-printed paper: the date only, no time -->
+                                                <h:outputLabel value="#{(cc.attrs.appointment ne null ? cc.attrs.appointment : cc.attrs.reservation.appointment).appointmentDate}" rendered="#{not appointmentController.appointmentBillHeaderPrinted}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
                                                 </h:outputLabel>
                                             </td>
                                         </tr>
@@ -300,7 +305,7 @@
                                 </div>
                             </h:panelGroup>
 
-                            <div class="d-flex justify-content-center mt-3" style="font-size: 12px;">
+                            <div class="d-flex justify-content-center mt-3 poweredByLq50" style="font-size: 12px;">
                                 <h:outputLabel value="Powered by CareCode (Pvt) Ltd."/>
                             </div>
 

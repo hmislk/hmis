@@ -7,6 +7,7 @@ package com.divudi.bean.pharmacy;
 
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
+import com.divudi.bean.inward.InwardBeanController;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.dto.BillItemData;
@@ -73,6 +74,8 @@ public class InpatientDirectIssueNativeSqlController implements Serializable {
     private SessionController sessionController;
     @Inject
     private ConfigOptionApplicationController configOptionApplicationController;
+    @Inject
+    private InwardBeanController inwardBean;
 
     @EJB
     private StockFacade stockFacade;
@@ -134,6 +137,10 @@ public class InpatientDirectIssueNativeSqlController implements Serializable {
         }
         if (patientEncounter == null || patientEncounter.getPatient() == null) {
             JsfUtil.addErrorMessage("Please select a BHT.");
+            return;
+        }
+        if (inwardBean.refuseChargesOnLatestState(patientEncounter)) {
+            patientEncounter = inwardBean.reloadAdmission(patientEncounter);
             return;
         }
         if (patientEncounter.isNursingDischarged()) {

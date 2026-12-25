@@ -89,9 +89,12 @@ import com.divudi.core.facade.UserStockFacade;
 import com.divudi.service.AuditService;
 import com.divudi.service.BillService;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.PaymentService;
 
 import java.io.Serializable;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Calendar;
@@ -130,6 +133,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     private UserStockController userStockController;
     @Inject
     private PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
+    private static final Logger LOGGER = Logger.getLogger(PharmacySaleController.class.getName());
     @Inject
     private PaymentSchemeController PaymentSchemeController;
     @Inject
@@ -219,6 +225,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     StockDTO stockDto;
     private List<ClinicalFindingValue> allergyListOfPatient;
     private boolean billSettlingStarted;
+    // Set when a settle failed after the bill header was saved. Only clearBill() (New Bill) clears it,
+    // so other code that resets billSettlingStarted cannot let a second Settle take the stock again.
+    private boolean failedSettle;
     // True when the bill gross is below the scheme minimum bill value: the bill has no discount at all (#26449).
     private boolean schemeDiscountWithheld;
 
@@ -1102,6 +1111,16 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         editingQty = null;
     }
 
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient() {
         Patient pat = getPatient();
         // Check for null references and empty name
@@ -1723,6 +1742,13 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     }
 
     public void calculatePreBillTotals() {
+        if (!schemeDiscountWithheld && flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.applyToRetailLines(getPreBill().getBillItems(), getPaymentScheme(), getPaymentMethod());
+        }
+        sumPreBillTotals();
+    }
+
+    private void sumPreBillTotals() {
         getPreBill().setTotal(0);
         double netTotal = 0.0, grossTotal = 0.0, discountTotal = 0.0;
         int index = 0;
@@ -2505,6 +2531,17 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         getBillFacade().edit(getPreBill());
     }
 
+    // A line that fails on stock lowers the gross total. A flat rate bill keeps the rates quoted before
+    // Settle, so that its net total cannot rise above the amount tendered (#26591).
+    private void recalculateAfterStockDeduction() {
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.keepQuotedRates(getPreBill().getBillItems());
+            sumPreBillTotals();
+        } else {
+            calculateRatesForAllBillItemsInPreBill();
+        }
+    }
+
     private void savePreBillItems() {
         for (BillItem tbi : getPreBill().getBillItems()) {
 //            if (execureOnEditActions(tbi)) {
@@ -2514,6 +2551,9 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
             tbi.setInwardChargeType(InwardChargeType.Medicine);
             tbi.setBill(getPreBill());
+            // A prescription added on the sale page can hold a patient that is not saved yet; it would
+            // make the create below fail (new object found through a relationship).
+            PharmacyRetailSaleSettleGuard.dropUnsavedPatient(tbi.peekPrescription());
             if (tbi.getId() == null) {
                 tbi.setCreatedAt(new Date());
                 tbi.setCreater(sessionController.getLoggedUser());
@@ -2557,7 +2597,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
 
-        calculateRatesForAllBillItemsInPreBill();
+        recalculateAfterStockDeduction();
 
         getBillFacade().edit(getPreBill());
     }
@@ -2683,6 +2723,8 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
                 if (patient != null && patient.getId() != null) {
                     newlyCreatedPrescreptionForSaleBillItem.setPatient(patient);
                 }
+                // The clone copies the patient of the pre item prescription; never keep one that is not saved.
+                PharmacyRetailSaleSettleGuard.dropUnsavedPatient(newlyCreatedPrescreptionForSaleBillItem);
                 newlyCreatedPrescreptionForSaleBillItem.setCreatedAt(new Date());
                 newlyCreatedPrescreptionForSaleBillItem.setCreater(sessionController.getWebUser());
                 newlyCreatedPrescreptionForSaleBillItem.setInstitution(sessionController.getInstitution());
@@ -3011,6 +3053,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return null;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -3230,6 +3276,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -3696,6 +3746,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     public void settleBillWithPay() {
         editingQty = null;
 
+        if (failedSettle) {
+            JsfUtil.addErrorMessage(PharmacyRetailSaleSettleGuard.failureMessage(getSaleBill(), getPreBill()));
+            return;
+        }
         if (billSettlingStarted) {
             return;
         }
@@ -3884,10 +3938,16 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             }
         }
 
-        String minimumBillValueNotice = applySchemeMinimumBillValue();
+        String minimumBillValueNotice;
+        try {
+            minimumBillValueNotice = applySchemeMinimumBillValue();
+        } catch (RuntimeException e) {
+            releaseSettleAfterDiscountFailure(e);
+            return;
+        }
         if (minimumBillValueNotice != null && !paymentCoversNewNetTotal()) {
             billSettlingStarted = false;
-            JsfUtil.addErrorMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
+            JsfUtil.addWarningMessage("The bill total is less than the minimum for the discount scheme. The discount is removed. The new net total is "
                     + String.format("%.2f", getPreBill().getNetTotal()) + ". Enter the payment again and click Settle.");
             return;
         }
@@ -3901,22 +3961,51 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return;
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
-        calculateRatesForAllBillItemsInPreBill();
+        try {
+            calculateRatesForAllBillItemsInPreBill();
+        } catch (RuntimeException e) {
+            releaseSettleAfterDiscountFailure(e);
+            return;
+        }
 
-        savePreBill(pt);
-        savePreBillItems(); // Stocks are Updated here
+        List<Payment> payments;
+        try {
+            // The first save of the pre bill cascades to the items and their prescriptions, so clean them first.
+            PharmacyRetailSaleSettleGuard.dropUnsavedPatients(getPreBill().getBillItems());
+            savePreBill(pt);
+            savePreBillItems(); // Stocks are Updated here
 
-        saveSaleBill();
-        saveSaleBillItems();
+            saveSaleBill();
+            saveSaleBillItems();
 
-        List<Payment> payments = createPaymentsForBill(getSaleBill());
-        drawerController.updateDrawerForIns(payments);
+            payments = createPaymentsForBill(getSaleBill());
+            String incomplete = PharmacyRetailSaleSettleGuard.incompleteReason(getSaleBill(), getPreBill().getBillItems().size(), payments);
+            if (incomplete != null) {
+                throw new IllegalStateException(incomplete);
+            }
+            drawerController.updateDrawerForIns(payments);
 
-        updateRetailSaleFinanceDetails(getSaleBill());
+            updateRetailSaleFinanceDetails(getSaleBill());
 
-        updateAll(); // REQUIRED - finance detail entities may be detached
+            updateAll(); // REQUIRED - finance detail entities may be detached
+        } catch (RuntimeException e) {
+            // The steps above are separate transactions, so the saved part cannot be rolled back here.
+            // Stop the settle: no print bill, and the latch stays on so a second click cannot take the
+            // stock again. failedSettle keeps the block even if other code resets the latch.
+            LOGGER.log(Level.SEVERE, "Retail sale settle failed after the bill was started. Pre bill id "
+                    + (getPreBill() == null ? null : getPreBill().getId()) + ", sale bill id "
+                    + (getSaleBill() == null ? null : getSaleBill().getId()), e);
+            billPreview = false;
+            failedSettle = true;
+            JsfUtil.addErrorMessage(PharmacyRetailSaleSettleGuard.failureMessage(getSaleBill(), getPreBill()));
+            return;
+        }
 
         setPrintBill(getBillFacade().find(getSaleBill().getId()));
 
@@ -3936,6 +4025,14 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             JsfUtil.addSuccessMessage(minimumBillValueNotice);
         }
 
+    }
+
+    // For a failure before the bill and the stock are saved. Releases the latch, or every later Settle click
+    // is ignored (#26591).
+    private void releaseSettleAfterDiscountFailure(RuntimeException e) {
+        LOGGER.log(Level.SEVERE, "Could not work out the discount at settle", e);
+        billSettlingStarted = false;
+        JsfUtil.addErrorMessage("Could not work out the discount. The bill is not settled. Please try again.");
     }
 
     /**
@@ -4417,6 +4514,12 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 //            }
 //        }
 //
+        // FLAT RATE SCHEME (#26591): the rate depends on the bill total, so it is put on all lines with the totals.
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            bi.setPriceMatrix(null);
+            return 0.0;
+        }
+
         //PAYMENTSCHEME DISCOUNT
 
         if (getPaymentScheme() != null && discountAllowed) {
@@ -4628,6 +4731,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
 //    }
 
     private void clearBill() {
+        failedSettle = false;
         preBill = null;
         saleBill = null;
         patient = null;

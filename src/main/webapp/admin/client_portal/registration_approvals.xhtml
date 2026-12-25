@@ -1,0 +1,123 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:p="http://primefaces.org/ui">
+
+    <h:head>
+        <title>Client Portal Registration Approvals</title>
+    </h:head>
+    <h:body>
+
+        <ui:composition template="/resources/template/template.xhtml">
+
+            <ui:define name="content">
+
+                <h:form id="approvalForm" rendered="#{webUserController.hasPrivilege('ClientPortalApproveRegistrations')}">
+
+                    <p:growl id="msg" showDetail="true" />
+
+                    <p:panel>
+                        <f:facet name="header">
+                            <div class="d-flex align-items-center justify-content-between w-100">
+                                <h:outputText value="Client Portal Registrations Waiting for Approval" styleClass="fw-bold" />
+                                <p:commandButton id="btnRefresh"
+                                                  value="Refresh"
+                                                  icon="fa fa-sync"
+                                                  action="#{clientPortalApprovalController.refresh()}"
+                                                  update="approvalForm:dtPending"
+                                                  styleClass="ui-button-info ui-button-outlined"
+                                                  title="Reload the list" />
+                            </div>
+                        </f:facet>
+
+                        <p:dataTable id="dtPending"
+                                     value="#{clientPortalApprovalController.pending}"
+                                     var="acc"
+                                     rowKey="#{acc.id}"
+                                     paginator="true"
+                                     rows="20"
+                                     emptyMessage="No registrations are waiting for approval."
+                                     styleClass="p-datatable-sm w-100">
+
+                            <p:column headerText="PHN">
+                                <h:outputText value="#{clientPortalApprovalController.phnOf(acc)}" />
+                            </p:column>
+
+                            <p:column headerText="Name">
+                                <h:outputText value="#{acc.person.nameWithTitle}" />
+                            </p:column>
+
+                            <p:column headerText="Phone / Email">
+                                <h:outputText value="#{empty acc.verifiedPhone ? acc.verifiedEmail : acc.verifiedPhone}" />
+                            </p:column>
+
+                            <p:column headerText="Channel">
+                                <h:outputText value="#{acc.createdVia}" />
+                            </p:column>
+
+                            <p:column headerText="Registered">
+                                <h:outputText value="#{acc.createdAt}">
+                                    <f:convertDateTime pattern="dd/MM/yyyy HH:mm" />
+                                </h:outputText>
+                            </p:column>
+
+                            <p:column headerText="Age (days)" styleClass="text-end">
+                                <h:outputText value="#{clientPortalApprovalController.ageInDays(acc)}" />
+                            </p:column>
+
+                            <p:column headerText="Action">
+                                <p:commandButton value="Approve"
+                                                  icon="fa fa-check"
+                                                  action="#{clientPortalApprovalController.approve(acc)}"
+                                                  update="approvalForm:dtPending approvalForm:msg"
+                                                  styleClass="ui-button-success"
+                                                  title="Approve this registration and activate the portal account" />
+                                <p:commandButton value="Reject"
+                                                  icon="fa fa-times"
+                                                  action="#{clientPortalApprovalController.startReject(acc)}"
+                                                  update="approvalForm:rejectPanel"
+                                                  styleClass="ui-button-danger ui-button-outlined"
+                                                  title="Reject this registration with a reason" />
+                            </p:column>
+
+                        </p:dataTable>
+
+                        <h:panelGroup id="rejectPanel" layout="block">
+                            <p:panelGrid columns="2" layout="tabular" styleClass="w-100 mt-2"
+                                         rendered="#{clientPortalApprovalController.rejecting ne null}">
+                                <p:outputLabel for="txtReason" value="Reason for rejecting #{clientPortalApprovalController.rejecting.person.nameWithTitle} (the patient sees it)" />
+                                <p:inputTextarea id="txtReason"
+                                                 value="#{clientPortalApprovalController.rejectReason}"
+                                                 rows="2"
+                                                 maxlength="255"
+                                                 styleClass="w-100" />
+                                <p:commandButton id="btnConfirmReject"
+                                                  value="Confirm Reject"
+                                                  icon="fa fa-ban"
+                                                  action="#{clientPortalApprovalController.reject()}"
+                                                  update="approvalForm"
+                                                  styleClass="ui-button-danger"
+                                                  title="Reject the registration" />
+                                <p:commandButton value="Cancel"
+                                                  icon="fa fa-undo"
+                                                  action="#{clientPortalApprovalController.cancelReject()}"
+                                                  update="approvalForm:rejectPanel"
+                                                  process="@this"
+                                                  styleClass="ui-button-secondary"
+                                                  title="Do not reject" />
+                            </p:panelGrid>
+                        </h:panelGroup>
+
+                    </p:panel>
+
+                </h:form>
+
+            </ui:define>
+
+        </ui:composition>
+
+    </h:body>
+</html>

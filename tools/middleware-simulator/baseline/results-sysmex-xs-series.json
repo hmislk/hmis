@@ -1,0 +1,73 @@
+{
+ "case": "results-sysmex-xs-series",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "results-sysmex-xs-series",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":1,\"testCode\":\"WBC\",\"resultValue\":0.0,\"resultValueString\":\"5.56\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*3/uL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"Sysmex_XS_Series\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"},{\"frameNumber\":2,\"testCode\":\"RBC\",\"resultValue\":0.0,\"resultValueString\":\"4.61\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*6/uL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"Sysmex_XS_Series\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"},{\"frameNumber\":3,\"testCode\":\"HGB\",\"resultValue\":0.0,\"resultValueString\":\"13.2\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"g/dL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"Sysmex_XS_Series\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "5.56", "doubleValue": 5.56, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.2", "doubleValue": 13.2, "retired": false},
+          {"item": "HCT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCV", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCH", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

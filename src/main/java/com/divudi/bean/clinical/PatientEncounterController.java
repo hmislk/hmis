@@ -856,17 +856,19 @@ public class PatientEncounterController implements Serializable {
             }
             fileName += "_" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm").format(new Date()) + ".docx";
 
-            // Create StreamedContent
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(outputStream.toByteArray());
+            // Create StreamedContent. Make a new stream for each read,
+            // so that a second read does not get a used stream.
+            byte[] documentBytes = outputStream.toByteArray();
             return DefaultStreamedContent.builder()
                     .name(fileName)
                     .contentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                    .stream(() -> inputStream)
+                    .stream(() -> new ByteArrayInputStream(documentBytes))
                     .build();
 
         } catch (IOException e) {
+            Logger.getLogger(PatientEncounterController.class.getName())
+                    .log(Level.SEVERE, "Error generating Word document", e);
             JsfUtil.addErrorMessage("Error generating Word document: " + e.getMessage());
-            e.printStackTrace();
             return null;
         }
     }
@@ -3011,8 +3013,31 @@ public class PatientEncounterController implements Serializable {
             //   ////// // System.out.println("current.getPatient().getPerson() = " + current.getPatient().getPerson());
             return;
         }
+        // Before any write: the patient may have been merged after it was selected (#26640).
+        String retiredRefusal = retiredPatientRefusal(current.getPatient());
+        if (retiredRefusal != null) {
+            JsfUtil.addErrorMessage(retiredRefusal);
+            return;
+        }
         getPersonFacade().edit(current.getPatient().getPerson());
         getPatientFacade().edit(current.getPatient());
+    }
+
+    /**
+     * Returns null when the patient may be written. Returns the message to show when the
+     * patient is retired (merged away) in the database, or when the check failed (#26640).
+     * A new patient (no id) is never refused.
+     */
+    String retiredPatientRefusal(Patient p) {
+        try {
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                return PatientFacade.RETIRED_PATIENT_MESSAGE;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            return PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+        }
+        return null;
     }
 
     public void refreshIssuableSuggestions() {
@@ -3440,6 +3465,10 @@ public class PatientEncounterController implements Serializable {
 
     public PatientFacade getPatientFacade() {
         return patientFacade;
+    }
+
+    public void setPatientFacade(PatientFacade patientFacade) {
+        this.patientFacade = patientFacade;
     }
 
     public BillFacade getBillFacade() {

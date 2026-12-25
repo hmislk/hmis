@@ -193,7 +193,7 @@
                                             value="#{ph.billItemFinanceDetails.lineGrossRate}"
                                             rendered="#{configOptionApplicationController.getBooleanValueByKey('Purchase Return - Changing Return Rate is allowed')}">
                                             <f:convertNumber pattern="#,##0.00##" ></f:convertNumber>
-                                            <p:ajax event="blur" async="true" process="@this" update="@this txtLineReturnValue returnTotal" listener="#{grnReturnWorkflowController.onReturnRateChange(ph)}" />
+                                            <p:ajax event="blur" async="true" process="@this" update="@this txtLineReturnValue :#{p:resolveFirstComponentWithId('returnTotal',view).clientId}" listener="#{grnReturnWorkflowController.onReturnRateChange(ph)}" />
                                         </p:inputText>
                                         <h:outputText value="&nbsp;per Pack" rendered="#{ph.item.class eq 'class com.divudi.core.entity.pharmacy.Ampp'}" />
                                     </h:panelGroup>
@@ -215,7 +215,7 @@
                                             event="blur"
                                             async="true"
                                             process="@this"
-                                            update="txtLineReturnValue returnTotal messages :#{p:resolveFirstComponentWithId('panelReturnBillDetails',view).clientId}"
+                                            update="txtLineReturnValue :#{p:resolveFirstComponentWithId('returnTotal',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId} :#{p:resolveFirstComponentWithId('panelReturnBillDetails',view).clientId}"
                                             listener="#{grnReturnWorkflowController.onReturningTotalQtyChange(ph)}" />
                                     </p:inputText>
                                     <h:outputText value="&nbsp;Packs" rendered="#{ph.item.class eq 'class com.divudi.core.entity.pharmacy.Ampp'}" />
@@ -237,7 +237,7 @@
                                             process="@this"
                                             event="blur"
                                             async="true"
-                                            update="txtLineReturnValue returnTotal messages :#{p:resolveFirstComponentWithId('panelReturnBillDetails',view).clientId}"
+                                            update="txtLineReturnValue :#{p:resolveFirstComponentWithId('returnTotal',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId} :#{p:resolveFirstComponentWithId('panelReturnBillDetails',view).clientId}"
                                             listener="#{grnReturnWorkflowController.onReturningQtyChange(ph)}"
                                             />
                                     </p:inputText>
@@ -258,7 +258,7 @@
                                             event="blur"
                                             async="true"
                                             process="@this"
-                                            update="txtLineReturnValue returnTotal messages :#{p:resolveFirstComponentWithId('panelReturnBillDetails',view).clientId}"
+                                            update="txtLineReturnValue :#{p:resolveFirstComponentWithId('returnTotal',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId} :#{p:resolveFirstComponentWithId('panelReturnBillDetails',view).clientId}"
                                             listener="#{grnReturnWorkflowController.onReturningFreeQtyChange(ph)}" />
                                     </p:inputText>
                                     <p:keyFilter for="txtReturningFreeQty" mask="#{ph.item.allowFractions ? 'num' : 'int'}" />
@@ -280,7 +280,7 @@
                                         action="#{grnReturnWorkflowController.deleteReturnItem(ph)}"
                                         ajax="true"
                                         process="@this"
-                                        update="itemList returnTotal messages"
+                                        update="itemList :#{p:resolveFirstComponentWithId('returnTotal',view).clientId} :#{p:resolveFirstComponentWithId('messages',view).clientId}"
                                         style="padding: 0.2rem 0.4rem;">
                                         <p:confirm header="Confirm Delete" 
                                                    message="Are you sure you want to remove this item from the return?" 

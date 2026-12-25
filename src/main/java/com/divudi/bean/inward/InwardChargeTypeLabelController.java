@@ -34,6 +34,7 @@ public class InwardChargeTypeLabelController implements Serializable {
     private Map<String, String> finalBillOrderMap;
     private Map<String, String> finalBillGroupMap;
     private Map<String, String> vatPercentageMap;
+    private Map<String, Boolean> discountableMap;
 
     @PostConstruct
     public void init() {
@@ -43,6 +44,7 @@ public class InwardChargeTypeLabelController implements Serializable {
         finalBillOrderMap = new HashMap<>();
         finalBillGroupMap = new HashMap<>();
         vatPercentageMap = new HashMap<>();
+        discountableMap = new HashMap<>();
         // Batched: on a hospital's first visit to this page, most/all of these
         // ~187 x 4 rows are missing and would otherwise be lazily created one at
         // a time, each triggering its own synchronized full ConfigOption cache
@@ -64,6 +66,8 @@ public class InwardChargeTypeLabelController implements Serializable {
                 finalBillGroupMap.put(type.name(), configOptionApplicationController.getInwardChargeTypeFinalBillGroup(type));
                 // Read-only getter: shows 0 for a type that has no VAT key yet.
                 vatPercentageMap.put(type.name(), formatPercentage(configOptionApplicationController.getInwardVatPercentage(type)));
+                // Read-only getter: a type with no key is discountable (issue #26527).
+                discountableMap.put(type.name(), configOptionApplicationController.isInwardChargeTypeDiscountable(type));
             }
         });
     }
@@ -79,6 +83,7 @@ public class InwardChargeTypeLabelController implements Serializable {
             configOptionApplicationController.saveInwardChargeTypeFinalBillOrder(type, orderOrDefault(finalBillOrderMap, type));
             configOptionApplicationController.saveInwardChargeTypeFinalBillGroup(type, finalBillGroupMap.get(type.name()));
             saveVatPercentage(type);
+            saveDiscountable(type);
         }
     }
 
@@ -92,6 +97,18 @@ public class InwardChargeTypeLabelController implements Serializable {
         configOptionApplicationController.saveInwardChargeTypeFinalBillOrder(type, orderOrDefault(finalBillOrderMap, type));
         configOptionApplicationController.saveInwardChargeTypeFinalBillGroup(type, finalBillGroupMap.get(type.name()));
         saveVatPercentage(type);
+        saveDiscountable(type);
+    }
+
+    /**
+     * Saves the discountable flag of one charge type (issue #26527). Applies to
+     * the whole instance. A missing map entry leaves the stored value alone.
+     */
+    private void saveDiscountable(InwardChargeType type) {
+        Boolean value = discountableMap.get(type.name());
+        if (value != null) {
+            configOptionApplicationController.saveInwardChargeTypeDiscountable(type, value);
+        }
     }
 
     /**
@@ -209,6 +226,14 @@ public class InwardChargeTypeLabelController implements Serializable {
 
     public void setVatPercentageMap(Map<String, String> vatPercentageMap) {
         this.vatPercentageMap = vatPercentageMap;
+    }
+
+    public Map<String, Boolean> getDiscountableMap() {
+        return discountableMap;
+    }
+
+    public void setDiscountableMap(Map<String, Boolean> discountableMap) {
+        this.discountableMap = discountableMap;
     }
 
     public Map<String, String> getFinalBillGroupMap() {

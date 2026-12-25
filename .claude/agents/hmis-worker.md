@@ -28,4 +28,4 @@ Output contract (≤12 lines plus the PR text and one retro line, to the caller 
 
 Out of scope: merging anything, approving PRs, deploying, targeting `master` or deploy branches (hotfixes use the `hotfix-deploy` skill), changing bean scope or config-key meaning, writing to production.
 
-Stop conditions: stop and report when the PR is open and CI is green or red with a cause. Stop early if the approach is not settled by the brief, the work already exists, or a 🚨 rule would have to be broken.
+Stop conditions: before any `gh` command that posts text (PR, issue, comment, review), stop with `AWAITING GUARD` and return the text. Never post without the caller's guard PASS, even when the brief gives the text. After the PASS, stop and report when the PR is open and CI is green or red with a cause. Stop early if the approach is not settled by the brief, the work already exists, or a 🚨 rule would have to be broken.

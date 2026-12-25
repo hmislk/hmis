@@ -181,6 +181,10 @@ public class WebUserController implements Serializable {
     }
 
     public void removeMultipleUsers() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (itemsToRemove == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return;
@@ -275,6 +279,10 @@ public class WebUserController implements Serializable {
     }
 
     public void saveUser() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             return;
         }
@@ -359,7 +367,47 @@ public class WebUserController implements Serializable {
         }
     }
 
+    /**
+     * Hardening, tracked under #26862. True only for a normal web login whose user has the Admin privilege.
+     */
+    public boolean isLoggedAdmin() {
+        return getSessionController().isLogged()
+                && getSessionController().getLoggedUser() != null
+                && getSessionController().getLoggedUser().getId() != null
+                && hasPrivilege("Admin");
+    }
+
+    /**
+     * Hardening, tracked under #26862. True for a normal web login whose user
+     * has the Admin privilege or the given privilege (the one the page uses).
+     */
+    public boolean isLoggedAdminOr(String privilege) {
+        if (!getSessionController().isLogged()
+                || getSessionController().getLoggedUser() == null
+                || getSessionController().getLoggedUser().getId() == null) {
+            return false;
+        }
+        return hasPrivilege("Admin") || (privilege != null && hasPrivilege(privilege));
+    }
+
+    /**
+     * Hardening, tracked under #26862. True for a normal web login with the
+     * Admin or AdminManagingUsers privilege.
+     */
+    public boolean canManageUsers() {
+        if (!getSessionController().isLogged()
+                || getSessionController().getLoggedUser() == null
+                || getSessionController().getLoggedUser().getId() == null) {
+            return false;
+        }
+        return hasPrivilege("Admin") || hasPrivilege("AdminManagingUsers");
+    }
+
     public void removeUser() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (selected == null) {
             JsfUtil.addErrorMessage("Select a user to remove");
             return;
@@ -384,6 +432,10 @@ public class WebUserController implements Serializable {
     }
 
     public void cancelRetirement() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (selected == null) {
             JsfUtil.addErrorMessage("Please select a retired user to revert.");
             return;
@@ -688,6 +740,10 @@ public class WebUserController implements Serializable {
     }
 
     public String saveNewUser() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return "";
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing to save");
             return "";
@@ -870,6 +926,10 @@ public class WebUserController implements Serializable {
     }
 
     public void delete() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current != null) {
             current.setRetired(true);
             current.setRetiredAt(new Date());
@@ -1106,6 +1166,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addWebUserCodesFromUserNames() {
+        if (!isLoggedAdmin()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         output = null;
         String jpql = "select wu from WebUser wu "
                 + " where wu.retired=false "
@@ -1140,6 +1204,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addStaffCodesFromUserCodes() {
+        if (!isLoggedAdmin()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         output = null;
         String jpql = "select wu from WebUser wu "
                 + " where wu.retired=false "
@@ -1179,6 +1247,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addStaffStaffCodesFromCodes() {
+        if (!isLoggedAdmin()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         output = null;
         String jpql = "select s from Staff s "
                 + " where s.retired=false "
@@ -1405,6 +1477,10 @@ public class WebUserController implements Serializable {
     }
 
     public void addWebUserDashboard() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("User ?");
             return;
@@ -1421,6 +1497,10 @@ public class WebUserController implements Serializable {
     }
 
     public void removeWebUserDashboard() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (webUserDashboard == null) {
             JsfUtil.addErrorMessage("Dashboard ?");
             return;
@@ -1462,6 +1542,10 @@ public class WebUserController implements Serializable {
     }
 
     public String changeCurrentUserPassword() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return "";
+        }
         if (getCurrent() == null) {
             JsfUtil.addErrorMessage("Select a User");
             return "";
@@ -1499,6 +1583,10 @@ public class WebUserController implements Serializable {
     }
 
     public String forceChangePasswordOnNextLogin() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return "";
+        }
         if (getCurrent() == null) {
             JsfUtil.addErrorMessage("Select a User");
             return "";
@@ -1510,6 +1598,10 @@ public class WebUserController implements Serializable {
     }
 
     public String reverseChangePasswordOnNextLogin() {
+        if (!canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return "";
+        }
         if (getCurrent() == null) {
             JsfUtil.addErrorMessage("Select a User");
             return "";

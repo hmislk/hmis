@@ -35,8 +35,7 @@ public class AuditService {
             FacesContext context = FacesContext.getCurrentInstance();
             if (context != null && context.getExternalContext() != null) {
                 HttpServletRequest request = (HttpServletRequest) context.getExternalContext().getRequest();
-                String ipAddr = request.getHeader("X-Forwarded-For");
-                return (ipAddr == null) ? request.getRemoteAddr() : ipAddr;
+                return ApiUserAuthenticationService.clientIpOf(request);
             }
         } catch (Exception e) {
             // Fallback if we can't get the IP address
@@ -111,6 +110,33 @@ public class AuditService {
             audit.setEventStatus(eventStatus != null ? eventStatus : "Completed");
             audit.setIpAddress(getClientIpAddress());
 
+            auditEventService.saveAuditEvent(audit);
+        } catch (Exception e) {
+            LOGGER.log(Level.WARNING, "Failed to record audit event: " + eventTrigger, e);
+        }
+    }
+
+    /**
+     * Records an audit event for a change made through a REST API, where there
+     * is no JSF session: the caller passes the client address and the key
+     * owner. A null owner is recorded without a user id. A failure is logged
+     * and never thrown, so the change that is audited is not undone.
+     */
+    public void logApiAudit(Object before, Object after, WebUser user, String entityType,
+            String eventTrigger, Long objectId, String ipAddress) {
+        try {
+            AuditEvent audit = new AuditEvent();
+            audit.setEventDataTime(new Date());
+            if (user != null) {
+                audit.setWebUserId(user.getId());
+            }
+            audit.setEntityType(entityType);
+            audit.setEventTrigger(eventTrigger);
+            audit.setObjectId(objectId);
+            audit.setBeforeJson(before != null ? gson.toJson(before) : null);
+            audit.setAfterJson(after != null ? gson.toJson(after) : null);
+            audit.setEventStatus("Completed");
+            audit.setIpAddress(ipAddress);
             auditEventService.saveAuditEvent(audit);
         } catch (Exception e) {
             LOGGER.log(Level.WARNING, "Failed to record audit event: " + eventTrigger, e);
