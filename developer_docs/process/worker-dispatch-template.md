@@ -2,6 +2,8 @@
 
 Use this when a session hands work to a worker session or subagent, especially anything that writes to git. Paste it at the top of the worker prompt and fill in the task.
 
+**Model and effort.** For hard development or bug finding, dispatch `hmis-worker` or `java-backend-developer` with `model: opus` and `effort: low`. Set both values in the call. Hard means money, stock or bill logic, concurrency, or a bug with an unknown cause. Simple work keeps the agent's default (`sonnet`).
+
 ```
 Read <repo>/CLAUDE.md and the docs it links for this task BEFORE touching anything.
 Follow every 🚨 rule in it. Hard rules, restated:
@@ -61,4 +63,4 @@ Why: the coordinating session keeps a free window for conversation, and a worker
 
 ## From CLAUDE.md (moved detail)
 
-any task that WRITES to git (commit, push, branch creation, or a scripted/bulk edit of more than ~10 files) runs in a dedicated worker session, not the communication session. A hand-made commit of a few explicit paths may stay inline; read-only lookups are always inline.
+The hub or communication session only coordinates: hub messages, read-only lookups, decisions, the public guard, posting on GitHub or the hub, and a merge under the merge gate. A large review may go to a read-only subagent; the coordinator posts the REV line. Every code edit, build, test run, commit, push and e2e run goes to a subagent or worker session with this template, also for a small fix such as one review comment. Why: diffs, build logs and test output fill the main context and slow the hub replies.

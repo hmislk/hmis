@@ -277,7 +277,17 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
      */
     @Asynchronous
     public void archiveAsync(Date cutoff, int batchSize, int maxBatches) {
-        long candidates = countOlderThan(cutoff);
+        Date requestedAt = new Date();
+        long candidates;
+        try {
+            candidates = countOlderThan(cutoff);
+        } catch (Exception ex) {
+            // Publish a live error result so the page shows it and the Run guard clears at once.
+            LOGGER.log(Level.SEVERE, "Async ItemBatch archival count failed", ex);
+            tracker.finish(new ArchiveResult(false, 0, 0, 0, false,
+                    requestedAt, new Date(), "Error: " + ex.getMessage()));
+            return;
+        }
         tracker.start(candidates, maxBatches);
         try {
             ArchiveResult result = archive(cutoff, batchSize, maxBatches, false,

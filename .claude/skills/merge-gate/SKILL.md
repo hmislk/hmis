@@ -72,6 +72,8 @@ they return findings to you and never post):
 - `hmis-rules-reviewer`: always. *Trial (2026-11-07, dev-hub Q1): run it alongside
   `code-review` for 2 weeks, until 2026-11-21, then the team decides whether one
   replaces the other.*
+  When the diff changes money, stock or bill logic, dispatch it with `model: opus`
+  and `effort: medium`.
 - `hmis-security-reviewer`: when the diff touches auth, tokens, HMAC/signed links,
   `ws/`, privileges, `WebUser*`, filters or no-login (public) pages.
 - `hmis-ux-reviewer`: when the diff has `.xhtml`. Non-blocking: only its BLOCKING
@@ -80,6 +82,23 @@ they return findings to you and never post):
 
 Fold their findings into the classification below. Any of them you post as an
 inline comment goes through `hmis-public-guard` first.
+
+#### Break-it questions (money, stock and bill PRs only)
+
+Do this step only when the diff changes money, stock or bill code (bills, payments,
+stock or batch quantities, balances, fees, totals). The same reviewer answers in the
+review comment. Do not dispatch an extra subagent.
+
+1. What breaks first after the deploy?
+2. Which data can become wrong (bill, stock, balance)? Can we repair it?
+   Name each other bean that saves the same rows, also outside the diff, and check it
+   against the change.
+3. What happens on a double click, with two users or two tabs at once (for example,
+   two admissions in two tabs that overwrite totals), or when the save fails half-way?
+4. Which ONE test proves the change is safe? The e2e must run that test.
+
+A REV OK on such a PR without these 4 answers is not valid for the gate. Keep exploit
+and live-vulnerability detail off public GitHub (see the security rule in CLAUDE.md).
 
 **Before classifying anything, run the fallback below** to confirm every
 finding the sub-agent claims to have posted actually landed — do this
@@ -198,7 +217,8 @@ PR — don't attempt Phase 3 against a stale or undeployed build.
 
 Dispatch the `hmis-qa-verifier` subagent with the Phase 2 workflows and the two
 baseline checks below as its acceptance checks, plus the app root URL and
-environment. It runs the `playwright-e2e` workflow (login, department selection,
+environment. For a money, stock or bill PR, add the test named in break-it
+answer 4 to the acceptance checks. It must PASS before the gate records `PASSED`. It runs the `playwright-e2e` workflow (login, department selection,
 AJAX-aware waits, DB verification per its workflow doc). Its `FAIL` verdict is
 blocking (`BLOCKED-E2E`); `BLOCKED` means set up the environment and re-run. A `NOT REACHED` check is never a pass: do not post `PASSED` while one remains; record `BLOCKED-E2E`, naming the check, the page and the missing setup. **Reach every page through the
 menus, never by URL** — a URL-loaded page renders against uninitialised
@@ -238,8 +258,7 @@ Before posting `PASSED`, check that CodeRabbit has reviewed the PR's current hea
 (it must not be `pending`) and check that CodeRabbit's summary comment no longer says "review in progress".
 A rate-limited CodeRabbit still shows a green status, so read its status description for the head sha:
 `gh api repos/hmislk/hmis/commits/<head-sha>/statuses --jq '[.[]|select(.context|test("CodeRabbit";"i"))][0]|.state+" | "+.description'`
-(newest first). It counts as reviewed only if the state is `success` and the description doesn't match
-`rate limit`, `limit reached` or `in progress` (case-insensitive). Old comments don't count either way: the status is per sha.
+(newest first). It counts as reviewed only if the state is `success` and the description is exactly `Review completed`. Any other description ("Review rate limited", "in progress") is no review. Old comments don't count either way: the status is per sha.
 The only alternative: when CodeRabbit can't review (rate-limited or down), the PR carries a comment
 `CR skipped: <reason>` with a real reason. Then record PASSED with "CodeRabbit skipped: <reason>" in the status comment.
 Handle any new threads it posts the same way as Phase 1 findings. The `development` ruleset

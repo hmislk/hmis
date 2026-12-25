@@ -1,0 +1,18 @@
+{
+  "version": "v2.47.0",
+  "description": "Create the ANALYZERCONSUMPTION table for LIMS analyzer reagent consumption records",
+  "author": "H.K. Damith Deshan",
+  "date": "2026-12-16",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["analyzerconsumption"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps AnalyzerConsumption."
+  ],
+  "migrationSteps": [
+    {"description": "Create ANALYZERCONSUMPTION with indexes on the analyzer and the created time"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the table and deletes every analyzer consumption record."]
+}

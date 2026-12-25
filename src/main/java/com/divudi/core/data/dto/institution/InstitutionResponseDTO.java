@@ -41,6 +41,8 @@ public class InstitutionResponseDTO implements Serializable {
     // existing constructor signature; populated via setters.
     private String svgParentView;
     private String svgChildView;
+    // Code used in new bill numbers (issue #26747). Populated via setter.
+    private String institutionCode;
 
     public InstitutionResponseDTO() {
     }
@@ -223,6 +225,14 @@ public class InstitutionResponseDTO implements Serializable {
 
     public void setSvgParentView(String svgParentView) {
         this.svgParentView = svgParentView;
+    }
+
+    public String getInstitutionCode() {
+        return institutionCode;
+    }
+
+    public void setInstitutionCode(String institutionCode) {
+        this.institutionCode = institutionCode;
     }
 
     public String getSvgChildView() {
