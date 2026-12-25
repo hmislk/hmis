@@ -1324,6 +1324,7 @@ public enum Privileges {
     LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
     LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
     LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
+    LabApproveBypassSampleTests("Approve bypass-sample lab reports"),
     //</editor-fold>
     ;
 
@@ -1398,6 +1399,7 @@ public enum Privileges {
             case LabReportEdit:
             case LabReprinting:
             case LabAutherizing:
+            case LabApproveBypassSampleTests:
             case LabBillReprint:
             case LabEditPatient:
             case LabReportPrint:

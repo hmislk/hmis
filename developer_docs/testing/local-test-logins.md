@@ -13,6 +13,9 @@ Scope: databases on the developer's own machine only. Production rules do not ch
 8. Never scan the credentials files, never loop over or mask their lines, and never print a password.
 9. Set other variables before the cred-run helper. Put the program itself right after `--`, for example `HUSER=<QA login> cred-run.sh <file> <key> HPW -- node /abs/path/login.js`. The local credentials guard refuses `env`, `sh -c`, `export` and similar commands after `--`, because they can print the loaded value. The Playwright MCP tools cannot read an environment variable, so an e2e that logs in with the QA password uses a Node Playwright script.
 10. Run the QA password helper as the developer's own OS login. It writes the file for every local account that runs tests. A different OS login cannot read the developer's home folder, so the helper writes no file. The helper worked when it prints two `done:` lines.
+11. Every computer that runs tests has the shared QA user. To check it, do one real login through the app. Report only `QA login OK` or `QA login FAIL`, with the date, in one line on the team hub. A credentials file alone is not proof. If you write to the local database through `db-guard`, also check that the database has a `db-guard` target.
+12. Put this line in every brief for an e2e or QA run: `login = shared QA user via cred-run; never ask the user for a login; never use the developer's login`.
+13. Before you ask the user for a login or an access, run `git fetch` and read this page on `origin/development`. A checkout of a hotfix or deploy branch can hold an old copy or no copy: `git show origin/development:developer_docs/testing/local-test-logins.md`.
 
 ## Old deploy-branch wars: empty menu
 
