@@ -1558,8 +1558,6 @@
                                         icon="fas fa-file-invoice"
                                         rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtBilling')}"
                                         actionListener="#{pharmacySaleBhtController.resetAll()}"/>
-                            <p:menuitem  ajax="false" action="/store/store_search_sale_bill_item_bht?faces-redirect=true" actionListener="#{searchController.makeListNull}"
-                                         value="Search Issue Bill Items" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtSearchBillItem')}"/>
                         </p:submenu>
 
 
@@ -1614,8 +1612,6 @@
                                     rendered="#{webUserController.hasPrivilege('StoreIssueInwardBilling')}"
                                     icon="fas fa-file-invoice"
                                     actionListener="#{pharmacySaleBhtController.resetAll()}"/>
-                        <p:menuitem  ajax="false" action="/store/store_search_sale_bill_item_bht?faces-redirect=true" actionListener="#{searchController.makeListNull}"
-                                     value="Search Issue Bill Items" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('StoreIssueBillItems')}"/>
                     </p:submenu>
                     <p:submenu label="Unit Issue" icon="fas fa-dolly" rendered="#{webUserController.hasPrivilege('StoreIssue')}">
                         <p:menuitem  ajax="false" action="/store/store_issue?faces-redirect=true"
