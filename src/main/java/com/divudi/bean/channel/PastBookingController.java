@@ -10,6 +10,8 @@ import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.ConfigOptionController;
 import com.divudi.bean.common.ControllerWithPatient;
 import com.divudi.bean.common.DoctorSpecialityController;
+import com.divudi.service.channel.ChannelPatientChangeException;
+import com.divudi.service.channel.ChannelPatientChangeService;
 import com.divudi.bean.common.ItemForItemController;
 import com.divudi.bean.common.PatientController;
 import com.divudi.bean.common.PriceMatrixController;
@@ -79,6 +81,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.stream.Collectors;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -99,6 +103,13 @@ import org.primefaces.model.ScheduleModel;
 @SessionScoped
 public class PastBookingController implements Serializable, ControllerWithPatient {
 
+    private static final Logger LOGGER = Logger.getLogger(PastBookingController.class.getName());
+    static final String STALE_PAGE_MESSAGE = "The booking was changed. Open the booking again.";
+    static final String CHANGE_FAILED_MESSAGE = "The patient could not be changed. Please try again.";
+
+    /** Id of the booking the page showed, sent back by the page with Change Patient (#27094). */
+    private String shownBillSessionId;
+
     /**
      * EJBs
      */
@@ -118,6 +129,8 @@ public class PastBookingController implements Serializable, ControllerWithPatien
     private PersonFacade personFacade;
     @EJB
     private PatientFacade patientFacade;
+    @EJB
+    private ChannelPatientChangeService channelPatientChangeService;
     @EJB
     private BillFeeFacade billFeeFacade;
     @EJB
@@ -1445,7 +1458,7 @@ public class PastBookingController implements Serializable, ControllerWithPatien
                 }
 
                 // Check if the bill session is paid
-                if (bs.getPaidBillSession() != null) {
+                if (ChannelBookingCountRules.isPaid(bs)) {
                     paidPatientCount++;
                 }
             }
@@ -2338,6 +2351,97 @@ public class PastBookingController implements Serializable, ControllerWithPatien
     @Override
     public void setPatientDetailsEditable(boolean patientDetailsEditable) {
         this.patientDetailsEditable = patientDetailsEditable;
+    }
+
+    /**
+     * Change Patient on the booking this page shows (#27094). Same rules and
+     * service as the By Dates page: the booking is read again and only its
+     * patient changes. No bill is saved.
+     */
+    public String changePatient() {
+        if (selectedBillSession == null) {
+            JsfUtil.addErrorMessage("No Session Selected");
+            return null;
+        }
+        // This bean is session scoped: another tab may have opened a different booking.
+        if (!isShownBookingCurrent(shownBillSessionId, selectedBillSession)) {
+            JsfUtil.addErrorMessage(STALE_PAGE_MESSAGE);
+            return null;
+        }
+        String blocked = changePatientBlockedReason(selectedBillSession.getBill());
+        if (blocked != null) {
+            JsfUtil.addErrorMessage(blocked);
+            return null;
+        }
+        if (patient == null || patient.getPerson() == null
+                || patient.getPerson().getName() == null || patient.getPerson().getName().trim().isEmpty()) {
+            JsfUtil.addErrorMessage("Please Enter a Name");
+            return null;
+        }
+        String newPatientError = BookingControllerViewScope.newPatientErrorForChange(patient);
+        if (newPatientError != null) {
+            JsfUtil.addErrorMessage(newPatientError);
+            return null;
+        }
+        Long bookingBillId = selectedBillSession.getBill().getId();
+        Patient changed;
+        // Same lock as Settle.
+        synchronized (BookingControllerViewScope.settleLock(bookingBillId)) {
+            try {
+                changed = channelPatientChangeService.changePatient(bookingBillId, patient,
+                        getSessionController().getLoggedUser(), getSessionController().getInstitution());
+            } catch (ChannelPatientChangeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+                return null;
+            } catch (RuntimeException e) {
+                LOGGER.log(Level.SEVERE, "Change Patient failed for booking " + bookingBillId, e);
+                JsfUtil.addErrorMessage(CHANGE_FAILED_MESSAGE);
+                return null;
+            }
+        }
+        patient = changed;
+        selectedBillSession.getBill().setPatient(changed);
+        JsfUtil.addSuccessMessage("Patient Changed");
+        return navigateToManageBooking();
+    }
+
+    /**
+     * True when the booking id the page sent is the booking now selected in this session bean.
+     * A missing or different id means the page is stale.
+     */
+    static boolean isShownBookingCurrent(String shownId, BillSession selected) {
+        if (shownId == null || selected == null || selected.getId() == null) {
+            return false;
+        }
+        return shownId.trim().equals(String.valueOf(selected.getId()));
+    }
+
+    /** Page output: the booking this page shows. */
+    public String getShownBillSessionId() {
+        return selectedBillSession == null || selectedBillSession.getId() == null
+                ? null : String.valueOf(selectedBillSession.getId());
+    }
+
+    /** Page input: the booking id the page showed when it was drawn. */
+    public void setShownBillSessionId(String shownBillSessionId) {
+        this.shownBillSessionId = shownBillSessionId;
+    }
+
+    /**
+     * Returns why Change Patient is not allowed for this booking, or null.
+     * An online booking with no patient has no Change Patient, as on By Dates and By Month.
+     */
+    static String changePatientBlockedReason(Bill bookingBill) {
+        if (bookingBill == null || bookingBill.getId() == null) {
+            return "No Session Selected";
+        }
+        if (bookingBill.getPatient() == null) {
+            return "This booking has no patient. The patient can not be changed here.";
+        }
+        if (bookingBill.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
+            return "The patient of a completed online payment booking can not be changed.";
+        }
+        return null;
     }
 
     @Override

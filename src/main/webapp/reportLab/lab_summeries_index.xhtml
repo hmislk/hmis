@@ -324,6 +324,16 @@
                                                     action="#{laborataryReportController.navigateToInvestigationPriceListFromLabAnalytics()}"/>
                                                 <fav:favoriteStar reportKey="labAnalytics_priceList" label="Price List" category="Reference" accordionId="accPanel" />
                                             </h:panelGroup>
+
+                                            <h:panelGroup layout="block" styleClass="d-flex align-items-center gap-1 w-100" rendered="#{userFavoriteReportController.isFavorite('labAnalytics_analyzerEventReport')}">
+                                                <p:commandButton
+                                                    ajax="false"
+                                                    class="w-100"
+                                                    value="Analyzer Event Report"
+                                                    icon="fa fa-microscope"
+                                                    action="#{analyzerEventController.navigateToAnalyzerEventReport()}"/>
+                                                <fav:favoriteStar reportKey="labAnalytics_analyzerEventReport" label="Analyzer Event Report" category="Analyzer" accordionId="accPanel" />
+                                            </h:panelGroup>
                                         </div>
                                 </p:tab>
 
@@ -566,6 +576,21 @@
                                                     icon="fa fa-tags"
                                                     action="#{laborataryReportController.navigateToInvestigationPriceListFromLabAnalytics()}"/>
                                                 <fav:favoriteStar reportKey="labAnalytics_priceList" label="Price List" category="Reference" accordionId="accPanel"  visible="#{webUserController.hasPrivilege('LabAnalyticsPriceList')}"/>
+                                            </div>
+                                        </div>
+                                </p:tab>
+
+                                <p:tab title="Analyzer" >
+                                        <div class="d-grid gap-2">
+                                            <div class="d-flex align-items-center gap-1 w-100">
+                                                <p:commandButton
+                                                    ajax="false"
+                                                    class="w-100"
+                                                    value="Analyzer Event Report"
+                                                    icon="fa fa-microscope"
+                                                    title="Startup, maintenance, blank, wash and shutdown counts for each analyzer"
+                                                    action="#{analyzerEventController.navigateToAnalyzerEventReport()}"/>
+                                                <fav:favoriteStar reportKey="labAnalytics_analyzerEventReport" label="Analyzer Event Report" category="Analyzer" accordionId="accPanel" />
                                             </div>
                                         </div>
                                 </p:tab>

@@ -97,7 +97,7 @@
                         </h:panelGrid>
 
                         <p:spacer height="5"/>
-                        <p:dataTable 
+                        <p:dataTable styleClass="p-datatable-sm"
                             id="billed"  
                             value="#{commonReport.bills}"
                             var="b" 
@@ -158,7 +158,7 @@
 
 
                             <p:column headerText="Net Total">
-                                <ui:fragment rendered="#{b.netTotal ne 0.00}">
+                                <ui:fragment rendered="#{b.netTotal ne 0.00 and not (b.billType eq 'PharmacyTransferRequest' and configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false))}">
                                     <h:outputLabel value="#{b.netTotal}">
                                         <f:convertNumber pattern="#,##0.00"></f:convertNumber>
                                     </h:outputLabel>

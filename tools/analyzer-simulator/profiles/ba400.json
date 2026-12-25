@@ -1,0 +1,281 @@
+{
+ "analyzerType": "BA400",
+ "title": "BioSystems BA400, clinical chemistry",
+ "protocol": "hl7",
+ "specification": {
+  "middleware": [
+   "limsmw"
+  ],
+  "source": [
+   "limsmw (private repository)",
+   "this repository: src/main/java/com/divudi/ws/lims/LimsMiddlewareController.java"
+  ],
+  "why": "The middleware sends the complete message to the system, so the parser is in this repository. It has results and a request for orders."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5001,
+  "session": "message",
+  "encoding": "utf-8"
+ },
+ "hl7": {
+  "answer": "text",
+  "answerSeconds": 30,
+  "maxMessageBytes": 1024
+ },
+ "fields": {
+  "results": {
+   "sampleId": "SPM-2",
+   "code": "OBX-3.1",
+   "value": "OBX-5",
+   "unit": "OBX-6.1",
+   "time": "OBX-19"
+  },
+  "orders": {
+   "sampleId": "SPM-2",
+   "code": "OBR-4.1"
+  },
+  "query": {
+   "sampleId": "QPD-3"
+  }
+ },
+ "orderAnswer": {
+  "MSH-9.1": [
+   "RSP"
+  ],
+  "MSH-9.2": [
+   "K11"
+  ],
+  "QAK-2": [
+   "OK",
+   "NF"
+  ]
+ },
+ "tests": [
+  {
+   "code": "CREATININE",
+   "unit": "mg/dL",
+   "value": "1.02"
+  },
+  {
+   "code": "CHOLESTEROL",
+   "unit": "mg/dL",
+   "value": "177.5"
+  }
+ ],
+ "defaults": {
+  "specimenRole": "P",
+  "valueType": "NM",
+  "flag": "NONE"
+ },
+ "messages": {
+  "results": [
+   "MSH|^~\\&|BA400|Biosystems|Host|Host provider|{{now}}||OUL^R22^OUL_R22|{{controlId}}|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-29^IHE",
+   "SPM|1|{{sampleId}}||SER|||||||{{specimenRole}}|||||||",
+   {
+    "each": [
+     "OBR||\"\"||{{code}}^{{code}}^A400|||||||||||||||||||||||||",
+     "ORC|OK||||CM||||{{now}}",
+     "OBX|1|{{valueType}}|{{code}}^{{code}}^A400||{{value}}|{{unit}}^{{unit}}^A400||{{flag}}|||F|||||ADMIN||A400^Biosystems~000000001^Biosystems|{{now}}"
+    ]
+   }
+  ],
+  "short-results": [
+   "MSH|^~\\&|BA400|Biosystems|Host|Host provider|{{now}}||OUL^R22^OUL_R22|{{controlId}}|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-29^IHE",
+   "SPM|1|{{sampleId}}||SER|||||||{{specimenRole}}|||||||",
+   {
+    "each": [
+     "OBR||\"\"||{{code}}^{{code}}^A400|||||||||||||||||||||||||",
+     "ORC|OK||||CM||||{{now}}",
+     "OBX|1|{{valueType}}|{{code}}^{{code}}^A400||{{value}}|{{unit}}^{{unit}}^A400||{{flag}}|||F"
+    ]
+   }
+  ],
+  "no-type": [
+   "MSH|^~\\&|BA400|Biosystems|Host|Host provider|{{now}}|||{{controlId}}|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-29^IHE",
+   "SPM|1|{{sampleId}}||SER|||||||{{specimenRole}}|||||||"
+  ],
+  "query": [
+   "MSH|^~\\&|BA400|Biosystems|Host|Host provider|{{now}}||QBP^Q11^QBP_Q11|{{controlId}}|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-27^IHE",
+   "QPD|WOS^Work Order Step^IHE_LABTF|{{controlId}}|{{sampleId}}",
+   "RCP|I||R"
+  ]
+ },
+ "peer": {
+  "answer": [
+   "MSH|^~\\&|LIS|MWSIM|BA400|Biosystems|{{now}}||ACK^R22^ACK|{{controlId}}|P|2.5.1",
+   "MSA|AA|{{answeredId}}"
+  ],
+  "refusal": [
+   "MSH|^~\\&|LIS|MWSIM|BA400|Biosystems|{{now}}||ACK|{{controlId}}|P|2.5.1",
+   "MSA|AE|{{answeredId}}|Refused by the test peer"
+  ],
+  "orders": [
+   "MSH|^~\\&|LIS|MWSIM|BA400|Biosystems|{{now}}||RSP^K11^RSP_K11|{{controlId}}|P|2.5.1",
+   "MSA|AA|{{answeredId}}",
+   "QAK|{{answeredId}}|OK|WOS^Work Order Step^IHE_LABTF",
+   "QPD|WOS^Work Order Step^IHE_LABTF|{{answeredId}}|{{sampleId}}",
+   "PID|1||MWSIM-1||MWSIM^Patient",
+   {
+    "each": [
+     "SPM|{{n}}|{{sampleId}}||SER|||||||P",
+     "ORC|NW",
+     "OBR|1|{{sampleId}}||{{code}}^{{code}}^A400"
+    ]
+   }
+  ],
+  "noOrders": [
+   "MSH|^~\\&|LIS|MWSIM|BA400|Biosystems|{{now}}||RSP^K11^RSP_K11|{{controlId}}|P|2.5.1",
+   "MSA|AA|{{answeredId}}",
+   "QAK|{{answeredId}}|NF|WOS^Work Order Step^IHE_LABTF",
+   "QPD|WOS^Work Order Step^IHE_LABTF|{{answeredId}}|{{sampleId}}"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "Two results for one sample",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "CREATININE",
+       "value": "1.02"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "CREATININE",
+       "value": "1.31"
+      }
+     ]
+    }
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ]
+  },
+  "control": {
+   "title": "A control specimen: specimen role Q",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL",
+     "values": {
+      "specimenRole": "Q"
+     }
+    }
+   ]
+  },
+  "calibrator": {
+   "title": "A calibrator: specimen role C",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CALIBRATOR",
+     "values": {
+      "specimenRole": "C"
+     }
+    }
+   ]
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "CREATININE",
+       "value": "<0.10",
+       "valueType": "ST",
+       "flag": "L"
+      }
+     ]
+    }
+   ]
+  },
+  "order-request": {
+   "title": "Asks for the orders of a sample",
+   "steps": [
+    {
+     "message": "query"
+    }
+   ],
+   "knownDefects": [
+    {
+     "outcome": "wrong-answer",
+     "middleware": "limsmw",
+     "when": {
+      "MSH-8": "RSP^K11^RSP_K11",
+      "QAK-2": "OK"
+     }
+    }
+   ]
+  },
+  "error": {
+   "title": "A message with no message type",
+   "steps": [
+    {
+     "message": "no-type"
+    }
+   ],
+   "expect": [
+    "refused"
+   ],
+   "knownDefects": [
+    {
+     "outcome": "not-readable",
+     "middleware": "limsmw"
+    }
+   ]
+  },
+  "error-short-result": {
+   "title": "Result segments that are too short",
+   "steps": [
+    {
+     "message": "short-results"
+    }
+   ]
+  }
+ },
+ "notes": [
+  "The simulator makes a new connection for each message. A message of this profile can have 1024 bytes at most.",
+  "The simulator also accepts an answer with no MLLP frame, or with LF between the segments. It then shows a note."
+ ],
+ "notVerified": [
+  "How the real analyzer reacts to the answers of this middleware.",
+  "The message of the real analyzer for controls and calibrators. The roles Q and C come from HL7 table 0369.",
+  "The port. It is a setting of the middleware. 5001 is only our example.",
+  "The order answer of the test peer. It follows HL7."
+ ]
+}

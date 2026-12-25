@@ -296,7 +296,7 @@ public class VmpController implements Serializable {
         Map m = new HashMap();
         j = "Select vmp "
                 + " from VirtualProductIngredient viv join viv.vmp vmp"
-                + " where viv.inactive=:ret "
+                + " where viv.retired=:ret "
                 + " and viv.vtm=:vtm "
                 + " order by vmp.name";
         m.put("ret", false);

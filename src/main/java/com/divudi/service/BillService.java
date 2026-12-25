@@ -2378,12 +2378,15 @@ public class BillService {
                 + " coalesce(p.name, 'N/A'), " // Patient name from LEFT JOIN
                 + " coalesce(fs.name, 'N/A'), " // Doctor name from fromStaff only
                 + " coalesce(b.totalHospitalFee,0.0), coalesce(b.totalStaffFee,0.0), "
-                + " coalesce(b.netTotal,0.0), b.createdAt, b.paymentMethod, b.billTypeAtomic ) "
+                + " coalesce(b.netTotal,0.0), b.createdAt, b.paymentMethod, b.billTypeAtomic, "
+                + " refBill.deptId, origBill.deptId ) " // Original bill number of a cancellation
                 + " from Bill b "
                 + " LEFT JOIN b.patient pt "
                 + " LEFT JOIN pt.person p "
                 + " LEFT JOIN b.fromStaff fromStaff "
                 + " LEFT JOIN fromStaff.person fs "
+                + " LEFT JOIN b.referenceBill refBill "
+                + " LEFT JOIN b.billedBill origBill "
                 + " where b.retired=:ret "
                 + " and b.billTypeAtomic in :billTypesAtomics "
                 + " and b.createdAt between :fromDate and :toDate";
@@ -2470,7 +2473,8 @@ public class BillService {
                 + " b.createdAt, "                       // Bill date
                 + " b.paymentMethod, "                   // Payment method
                 + " b.billTypeAtomic, "                  // Bill type atomic
-                + " b.cancelled ) "                      // Whether bill is cancelled
+                + " b.cancelled, "                       // Whether bill is cancelled
+                + " refBill.deptId, origBill.deptId ) "  // Original bill number of a cancellation
                 + " from Bill b "
                 + " JOIN b.billItems bi "                // Join to BillItem (inner join)
                 + " LEFT JOIN bi.item i "                // Join to Item for item name
@@ -2478,6 +2482,8 @@ public class BillService {
                 + " LEFT JOIN pt.person p "
                 + " LEFT JOIN b.fromStaff fromStaff "
                 + " LEFT JOIN fromStaff.person fs "
+                + " LEFT JOIN b.referenceBill refBill "
+                + " LEFT JOIN b.billedBill origBill "
                 + " where b.retired=:ret "
                 + " and bi.retired=false "               // Filter non-retired BillItems
                 + " and b.createdAt between :fromDate and :toDate";
@@ -5468,6 +5474,139 @@ public class BillService {
         if (bill.getId() != null && bill.getId() != 0) {
             billFacade.edit(bill);
         }
+    }
+
+    /**
+     * Writes the finance details of one stock movement line (in memory only; the
+     * caller saves the bill item). The signed quantity decides the sign of all
+     * stock values: stock in is positive, stock out is negative. Rates come from the
+     * item batch (as the stock history uses them), else from the pharmaceutical
+     * bill item. The purchase rate is used as the cost rate ONLY when the cost
+     * rate is unknown (null, or no batch). Used by the stock-take approval and the ward return
+     * accept, which wrote no finance details before (#26965).
+     *
+     * @return the line cost, purchase and retail values and the quantity, signed,
+     * in that order, so the caller can add them to the bill totals
+     */
+    public BigDecimal[] populateSignedStockLineFinanceDetails(BillItem billItem, double signedQty) {
+        BigDecimal zero = BigDecimal.ZERO;
+        if (billItem == null || billItem.getPharmaceuticalBillItem() == null) {
+            return new BigDecimal[]{zero, zero, zero, zero};
+        }
+        PharmaceuticalBillItem pbi = billItem.getPharmaceuticalBillItem();
+        ItemBatch batch = pbi.getItemBatch();
+        double purchaseRate = 0.0;
+        double retailRate = 0.0;
+        double costRate = 0.0;
+        // An explicit batch cost rate of 0 (e.g. free-only stock) is kept, as the stock
+        // history keeps it; the purchase rate is used only when no cost rate is known.
+        boolean costRateKnown = false;
+        if (batch != null) {
+            purchaseRate = batch.getPurcahseRate();
+            retailRate = batch.getRetailsaleRate();
+            Double batchCost = batch.getCostRate();
+            if (batchCost != null && batchCost >= 0) {
+                costRate = batchCost;
+                costRateKnown = true;
+            }
+        }
+        if (purchaseRate <= 0) {
+            purchaseRate = pbi.getPurchaseRate();
+        }
+        if (retailRate <= 0) {
+            retailRate = pbi.getRetailRate();
+        }
+        if (!costRateKnown) {
+            costRate = purchaseRate;
+        }
+        BigDecimal qty = BigDecimal.valueOf(signedQty);
+        BigDecimal costValue = BigDecimal.valueOf(costRate).multiply(qty);
+        BigDecimal purchaseValue = BigDecimal.valueOf(purchaseRate).multiply(qty);
+        BigDecimal retailValue = BigDecimal.valueOf(retailRate).multiply(qty);
+
+        BillItemFinanceDetails bifd = billItem.getBillItemFinanceDetails();
+        if (bifd == null) {
+            bifd = new BillItemFinanceDetails();
+            bifd.setBillItem(billItem);
+            billItem.setBillItemFinanceDetails(bifd);
+        }
+        bifd.setQuantity(qty);
+        bifd.setQuantityByUnits(qty);
+        bifd.setFreeQuantity(zero);
+        bifd.setTotalQuantity(qty);
+        bifd.setCostRate(BigDecimal.valueOf(costRate));
+        bifd.setPurchaseRate(BigDecimal.valueOf(purchaseRate));
+        bifd.setRetailSaleRate(BigDecimal.valueOf(retailRate));
+        bifd.setValueAtCostRate(costValue);
+        bifd.setValueAtPurchaseRate(purchaseValue);
+        bifd.setValueAtRetailRate(retailValue);
+        if (bifd.getCreatedAt() == null) {
+            bifd.setCreatedAt(new Date());
+        }
+        return new BigDecimal[]{costValue, purchaseValue, retailValue, qty};
+    }
+
+    /**
+     * Writes the bill finance details of a stock-take adjustment bill from the
+     * finance details of its lines (in memory only; the caller saves the bill).
+     * Totals are signed like the stock movement: a count above the system stock is
+     * positive, below is negative. Gross is the absolute retail value and net the
+     * signed retail value, as the single stock adjustment writes them (#26965).
+     */
+    public void applyStockTakeAdjustmentFinanceDetails(Bill adjustmentBill, List<BillItem> movedItems) {
+        if (adjustmentBill == null) {
+            return;
+        }
+        BigDecimal[] t = sumLineFinanceDetails(movedItems);
+        BillFinanceDetails bfd = adjustmentBill.getBillFinanceDetails();
+        bfd.setTotalCostValue(t[0]);
+        bfd.setTotalPurchaseValue(t[1]);
+        bfd.setTotalRetailSaleValue(t[2]);
+        bfd.setTotalQuantity(t[3]);
+        bfd.setGrossTotal(t[2].abs());
+        bfd.setNetTotal(t[2]);
+    }
+
+    /**
+     * Writes the bill finance details of a ward return accept bill
+     * (ACCEPT_RETURN_MEDICINE_INWARD, the step that adds stock to the pharmacy
+     * department) from the finance details of its lines (in memory only; the caller
+     * saves the bill). Stock values and quantity are positive, the stock coming back
+     * in. Gross and net follow the bill totals the caller set (negative, the mirror
+     * of the issue) (#26965).
+     */
+    public void applyWardReturnAcceptFinanceDetails(Bill receivedBill, List<BillItem> acceptedItems) {
+        if (receivedBill == null) {
+            return;
+        }
+        BigDecimal[] t = sumLineFinanceDetails(acceptedItems);
+        BillFinanceDetails bfd = receivedBill.getBillFinanceDetails();
+        bfd.setTotalCostValue(t[0]);
+        bfd.setTotalPurchaseValue(t[1]);
+        bfd.setTotalRetailSaleValue(t[2]);
+        bfd.setTotalQuantity(t[3]);
+        bfd.setGrossTotal(BigDecimal.valueOf(receivedBill.getTotal()));
+        bfd.setNetTotal(BigDecimal.valueOf(receivedBill.getNetTotal()));
+    }
+
+    private BigDecimal[] sumLineFinanceDetails(List<BillItem> items) {
+        BigDecimal cost = BigDecimal.ZERO;
+        BigDecimal purchase = BigDecimal.ZERO;
+        BigDecimal retail = BigDecimal.ZERO;
+        BigDecimal qty = BigDecimal.ZERO;
+        if (items != null) {
+            for (BillItem bi : items) {
+                if (bi == null || !bi.hasBillItemFinanceDetails()) {
+                    continue;
+                }
+                BillItemFinanceDetails d = bi.getBillItemFinanceDetails();
+                cost = cost.add(d.getValueAtCostRate() == null ? BigDecimal.ZERO : d.getValueAtCostRate());
+                purchase = purchase.add(d.getValueAtPurchaseRate() == null ? BigDecimal.ZERO : d.getValueAtPurchaseRate());
+                retail = retail.add(d.getValueAtRetailRate() == null ? BigDecimal.ZERO : d.getValueAtRetailRate());
+                qty = qty.add(d.getQuantity() == null ? BigDecimal.ZERO : d.getQuantity());
+            }
+        }
+        return new BigDecimal[]{cost, purchase, retail, qty};
     }
 
     /**
