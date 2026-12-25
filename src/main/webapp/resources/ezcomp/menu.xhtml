@@ -1135,6 +1135,21 @@
                                             value="Report Search by Billing Department" 
                                             rendered="#{webUserController.hasPrivilege('LabReportPrint')}" >
                                         </p:menuitem>-->
+                    
+                    <p:menuitem
+                        ajax="false"
+                        action="#{analyzerEventController.navigateToAnalyzerEvents()}"
+                        value="Analyzer Events"
+                        icon="fa fa-fw fa-microscope" >
+                    </p:menuitem>
+
+                    <p:menuitem
+                        ajax="false"
+                        action="#{consumptionAnalysisController.navigateToConsumptionAnalysis()}"
+                        value="Consumption Analysis"
+                        icon="fa fa-fw fa-flask"
+                        rendered="#{webUserController.hasPrivilege('LabSummeries')}" >
+                    </p:menuitem>
 
                     <p:menuitem 
                         ajax="false" 
