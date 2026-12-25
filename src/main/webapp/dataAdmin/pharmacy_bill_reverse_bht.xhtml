@@ -43,7 +43,8 @@
                                             title="Reverse this bill"
                                             action="#{pharmacyBillSearch.reversePharmacyDirectIssueToBht()}" 
                                             rendered="#{pharmacyBillSearch.bill != null and pharmacyBillSearch.bill.cancelled == false}">
-                                        </p:commandButton> 
+                                            <f:param name="shownBillId" value="#{pharmacyBillSearch.bill.id}"/>
+                                        </p:commandButton>
                                     </div>
                                 </div>
                             </f:facet>

@@ -77,7 +77,7 @@ public class InpatientIssueCancelBillChangedTest {
         FutureTask<Void> task = new FutureTask<>(() -> {
             faces.install();
             try {
-                refused.set(page.cancelIssueToBhtOnceWithTypedReason(cancelled::add));
+                refused.set(page.cancelIssueToBhtOnceWithTypedReason((issue, typed) -> cancelled.add(typed)));
             } finally {
                 faces.uninstall();
             }

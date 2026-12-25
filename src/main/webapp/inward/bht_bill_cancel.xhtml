@@ -124,6 +124,12 @@
                                 <p:commandButton ajax="false" icon="fa fa-sync-alt" class="ui-button m-1"></p:commandButton>
                             </div>
 
+                            <!-- Outside the printed area -->
+                            <h:panelGroup layout="block" styleClass="m-2" rendered="#{not empty pharmacyBillSearch.bill.discountCommentText}">
+                                <h:outputText value="Cancel reason: " styleClass="fw-bold"/>
+                                <h:outputText value="#{pharmacyBillSearch.bill.discountCommentText}"/>
+                            </h:panelGroup>
+
                             <h:panelGroup id="gpBillPreview">
 
                                 <h:panelGroup  rendered="#{sessionController.departmentPreference.pharmacyBillPaperType eq 'PosPaper'}">

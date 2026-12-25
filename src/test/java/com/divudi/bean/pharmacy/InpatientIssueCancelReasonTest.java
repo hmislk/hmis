@@ -50,11 +50,12 @@ public class InpatientIssueCancelReasonTest {
         PharmacyBillSearch page = page(pageBill, stored);
         List<String> reasons = new ArrayList<>();
 
-        page.cancelIssueToBhtOnceWithTypedReason(typed -> {
+        page.cancelIssueToBhtOnceWithTypedReason((issue, typed) -> {
+            assertSame(stored, issue);
             assertSame(stored, page.getBill());
             assertNotSame(pageBill, page.getBill());
             reasons.add(typed);
-            PharmacyBillSearch.applyTypedCancelReason(page.getBill(), typed);
+            PharmacyBillSearch.applyTypedCancelReason(issue, typed);
             page.setPrintPreview(true);
         });
 
@@ -66,7 +67,7 @@ public class InpatientIssueCancelReasonTest {
     public void aCancelThatDoesNotHappenKeepsTheTypedReasonOnThePage() {
         PharmacyBillSearch page = page(issue(1L, "typed reason"), issue(1L, "issue comment"));
 
-        page.cancelIssueToBhtOnceWithTypedReason(typed -> {
+        page.cancelIssueToBhtOnceWithTypedReason((issue, typed) -> {
         });
 
         assertEquals("typed reason", page.getBill().getComments());
@@ -85,7 +86,7 @@ public class InpatientIssueCancelReasonTest {
     @Test
     public void theReasonOfOneBillIsNotUsedForTheNext() {
         PharmacyBillSearch page = page(issue(1L, "typed reason"), issue(1L, null));
-        page.cancelIssueToBhtOnceWithTypedReason(typed -> page.setPrintPreview(true));
+        page.cancelIssueToBhtOnceWithTypedReason((issue, typed) -> page.setPrintPreview(true));
 
         page.setBill(issue(2L, null));
 
