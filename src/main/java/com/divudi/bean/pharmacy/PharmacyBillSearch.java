@@ -3813,11 +3813,15 @@ public class PharmacyBillSearch implements Serializable {
      * for the database copy, so it is read first (#27290). The page edits only
      * the part of the comments before any data correction record.
      *
+     * @param shownBillId the id of the bill that the submitted page shows
      * @return true when the session holds a different bill, so nothing was done
      */
-    boolean cancelIssueToBhtOnceWithTypedReason(BiConsumer<Bill, String> cancel) {
-        // One reference for both: the id and the text must be of the same bill.
+    boolean cancelIssueToBhtOnceWithTypedReason(Long shownBillId, BiConsumer<Bill, String> cancel) {
+        // One reference for the check, the id and the text: all must be of the same bill.
         final Bill typedPage = getBill();
+        if (com.divudi.core.util.ShownBillCheck.refuse(shownBillId, typedPage)) {
+            return true;
+        }
         final Long typedBillId = typedPage == null ? null : typedPage.getId();
         final String typedComments = typedPage == null ? null : typedPage.getDiscountCommentText();
         try {
@@ -3854,7 +3858,7 @@ public class PharmacyBillSearch implements Serializable {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return null;
         }
-        if (cancelIssueToBhtOnceWithTypedReason(this::cancelPharmacyDirectIssueToBhtUnderLock)) {
+        if (cancelIssueToBhtOnceWithTypedReason(shownBillIdFromRequest(), this::cancelPharmacyDirectIssueToBhtUnderLock)) {
             keepMessagesOverRedirect();
             return BHT_ISSUE_CANCEL_REFUSED_OUTCOME;
         }
@@ -3957,7 +3961,7 @@ public class PharmacyBillSearch implements Serializable {
         }
         // Same once-only claim as the BHT issue cancel: a concurrent reverse or
         // cancel of this bill waits, then finds it cancelled.
-        if (cancelIssueToBhtOnceWithTypedReason(this::reversePharmacyDirectIssueToBhtUnderLock)) {
+        if (cancelIssueToBhtOnceWithTypedReason(shownBillIdFromRequest(), this::reversePharmacyDirectIssueToBhtUnderLock)) {
             // This page would now render the other bill's reversal form.
             keepMessagesOverRedirect();
             return BHT_ISSUE_CANCEL_REFUSED_OUTCOME;
@@ -4013,6 +4017,8 @@ public class PharmacyBillSearch implements Serializable {
         issue.setCancelledBill(reversalBill);
         billBean.refreshSurgeryHeaderAfterChildChange(issue.getForwardReferenceBill());
 
+        // The result view shows the reversed bill, also when another bill was opened meanwhile.
+        setBill(issue);
         JsfUtil.addSuccessMessage("Bill Reversed Successfully. Reversal Bill No: " + reversalBill.getDeptId());
         printPreview = true;
     }
@@ -4029,7 +4035,7 @@ public class PharmacyBillSearch implements Serializable {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return null;
         }
-        if (cancelIssueToBhtOnceWithTypedReason(this::cancelPharmacyRequestIssueToBhtUnderLock)) {
+        if (cancelIssueToBhtOnceWithTypedReason(shownBillIdFromRequest(), this::cancelPharmacyRequestIssueToBhtUnderLock)) {
             keepMessagesOverRedirect();
             return BHT_ISSUE_CANCEL_REFUSED_OUTCOME;
         }
@@ -4093,6 +4099,8 @@ public class PharmacyBillSearch implements Serializable {
                 && issue.getReferenceBill() != null) {
             reopenPharmacyRequestAfterIssueCancellation(issue.getReferenceBill());
         }
+        // The result view shows the cancelled bill, also when another bill was opened meanwhile.
+        setBill(issue);
         JsfUtil.addSuccessMessage("Cancelled");
 
         printPreview = true;

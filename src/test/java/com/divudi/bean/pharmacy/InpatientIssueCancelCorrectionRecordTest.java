@@ -61,7 +61,7 @@ public class InpatientIssueCancelCorrectionRecordTest {
     }
 
     private static boolean cancel(PharmacyBillSearch page) {
-        return page.cancelIssueToBhtOnceWithTypedReason((issue, typed) -> {
+        return page.cancelIssueToBhtOnceWithTypedReason(1L, (issue, typed) -> {
             PharmacyBillSearch.applyTypedCancelReason(issue, typed);
             page.setPrintPreview(true);
         });
@@ -228,7 +228,7 @@ public class InpatientIssueCancelCorrectionRecordTest {
         faces.install();
         boolean refused;
         try {
-            refused = holder[0].cancelIssueToBhtOnceWithTypedReason((issue, typed) -> cancelled.add(typed));
+            refused = holder[0].cancelIssueToBhtOnceWithTypedReason(1L, (issue, typed) -> cancelled.add(typed));
         } finally {
             faces.uninstall();
         }
@@ -249,7 +249,7 @@ public class InpatientIssueCancelCorrectionRecordTest {
         IllegalStateException failure = new IllegalStateException("stock");
 
         IllegalStateException thrown = assertThrows(IllegalStateException.class,
-                () -> page.cancelIssueToBhtOnceWithTypedReason((issue, typed) -> {
+                () -> page.cancelIssueToBhtOnceWithTypedReason(1L, (issue, typed) -> {
                     throw failure;
                 }));
 

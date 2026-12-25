@@ -234,6 +234,70 @@ public class InpatientIssueCancelLockedBillTest {
         assertFalse(stocked.contains(other));
     }
 
+    private void assertResultViewShows(Bill processed) {
+        assertSame(processed, page.getBill());
+        assertTrue(page.isPrintPreview());
+    }
+
+    /**
+     * Another eligible bill is opened after the action's first check of the
+     * shown bill id and before the bill to cancel is taken from the session.
+     */
+    private void assertRefusedWhenOpenedAfterTheFirstCheck(BillTypeAtomic atomic,
+            Function<PharmacyBillSearch, String> action) {
+        Bill pageBill = new PreBill() {
+            @Override
+            public BillTypeAtomic getBillTypeAtomic() {
+                // The cancellation bill check, which follows the first check.
+                openOtherBill();
+                return atomic;
+            }
+        };
+        pageBill.setId(1L);
+        open(pageBill, issue(1L, atomic, "issue comment"));
+
+        String outcome = click("1", action);
+
+        assertEquals(PharmacyBillSearch.BHT_ISSUE_CANCEL_REFUSED_OUTCOME, outcome);
+        assertEquals(Collections.singletonList(ShownBillCheck.DIFFERENT_BILL_MESSAGE), faces.messages);
+        assertSame(other, page.getBill());
+        assertTrue(stocked.isEmpty());
+        assertTrue(saved.isEmpty());
+        assertOtherBillUntouched();
+    }
+
+    @Test
+    public void aBillOpenedAfterTheFirstCheckIsNotCancelledAsARequestIssue() {
+        assertRefusedWhenOpenedAfterTheFirstCheck(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD,
+                PharmacyBillSearch::cancelPharmacyRequestIssueToBht);
+    }
+
+    @Test
+    public void aBillOpenedAfterTheFirstCheckIsNotCancelledAsADirectIssue() {
+        assertRefusedWhenOpenedAfterTheFirstCheck(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE,
+                PharmacyBillSearch::cancelPharmacyDirectIssueToBht);
+    }
+
+    @Test
+    public void theCapturedBillMustBeTheShownBill() {
+        Bill stored = issue(1L, BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE, "issue comment");
+        open(issue(1L, BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE, "typed reason"), stored);
+        openOtherBill();
+        List<Bill> run = new ArrayList<>();
+        faces.install();
+        boolean refused;
+        try {
+            refused = page.cancelIssueToBhtOnceWithTypedReason(1L, (issue, typed) -> run.add(issue));
+        } finally {
+            faces.uninstall();
+        }
+
+        assertTrue(refused);
+        assertTrue(run.isEmpty());
+        assertEquals(Collections.singletonList(ShownBillCheck.DIFFERENT_BILL_MESSAGE), faces.messages);
+        assertOtherBillUntouched();
+    }
+
     @Test
     public void aRequestIssueCancelChangesOnlyTheCheckedBill() {
         Bill stored = issue(1L, BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD, "issue comment");
@@ -248,6 +312,7 @@ public class InpatientIssueCancelLockedBillTest {
         assertTrue(stored.isCancelled());
         assertSame(cancellation, stored.getCancelledBill());
         assertEquals("typed reason", stored.getComments());
+        assertResultViewShows(stored);
         assertOtherBillUntouched();
     }
 
@@ -264,7 +329,7 @@ public class InpatientIssueCancelLockedBillTest {
         assertSame(stored, cancellation.getReferenceBill());
         assertTrue(stored.isCancelled());
         assertEquals("typed reason", stored.getComments());
-        assertSame(stored, page.getBill());
+        assertResultViewShows(stored);
         assertOtherBillUntouched();
     }
 
@@ -278,6 +343,7 @@ public class InpatientIssueCancelLockedBillTest {
         assertEquals(Collections.singletonList(1L), reversed);
         assertTrue(stored.isCancelled());
         assertSame(cancellation, stored.getCancelledBill());
+        assertResultViewShows(stored);
         assertOtherBillUntouched();
     }
 
