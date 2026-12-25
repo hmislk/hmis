@@ -283,6 +283,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage(BhtIssueReversalService.REVERSAL_OF_REVERSAL_MESSAGE);
             return null;
         }
+        printPreview = false;
         return "/dataAdmin/pharmacy_bill_reverse_bht?faces-redirect=true";
     }
 
@@ -490,6 +491,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         bill = tb;
+        printPreview = false;
         return "/pharmacy/pharmacy_reprint_purchase?faces-redirect=true";
     }
 
@@ -920,6 +922,7 @@ public class PharmacyBillSearch implements Serializable {
         }
 
         this.bill = bill;
+        printPreview = false;
 
         if (bill.getBillType() == BillType.PurchaseReturn) {
             return "/pharmacy/pharmacy_reprint_purchase_return?faces-redirect=true";
@@ -6002,6 +6005,8 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setBillId(Long billId) {
         this.billId = billId;
+        // A list selects another bill through this setter: its pages start without the preview.
+        printPreview = false;
         if (billId != null) {
             this.bill = billService.reloadBill(billId);
         } else {
@@ -6662,7 +6667,10 @@ public class PharmacyBillSearch implements Serializable {
             sql += " AND b.toDepartment.name LIKE :toDep";
             m.put("toDep", "%" + searchController.getSearchKeyword().getDepartment().trim() + "%");
         }
-        if (searchController.getSearchKeyword().getNetTotal() != null
+        // The search panel does not show the Net Total filter when the option hides
+        // request values, so a value left from another search is ignored.
+        if (!configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false)
+                && searchController.getSearchKeyword().getNetTotal() != null
                 && !searchController.getSearchKeyword().getNetTotal().trim().isEmpty()) {
             sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", searchController.getSearchKeyword().getNetTotal(), "Net Total", m);
         }

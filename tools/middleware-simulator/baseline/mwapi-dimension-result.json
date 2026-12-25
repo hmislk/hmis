@@ -1,0 +1,65 @@
+{
+ "case": "mwapi-dimension-result",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "mwapi-dimension-result",
+   "address": "GET /faces/requests/mwapi.xhtml",
+   "response": {"status": 200, "contentType": "text/html;charset=UTF-8", "body": "#{success=true|toAnalyzer=bytes of [<STX>M<FS>A<FS><FS>{{checksum, 2 digits}}<ETX>]}"},
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM dimension", "component": "MWSIM dimension main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM dimension",
+       "status": "9 SAMPLE_INTERFACED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": "{{loginUser}}",
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM dimension",
+         "reportType": "GENARATE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": "{{loginUser}}",
+         "dataEntry": {
+          "entered": true,
+          "at": "set",
+          "user": null,
+          "department": "{{loginDepartment}}",
+          "institution": "{{loginInstitution}}",
+          "comments": "Initial Results were taken from Analyzer through Middleware"
+         },
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": "{{sampleId}} ",
+         "values": [
+          {"item": "GLU", "strValue": "98", "doubleValue": 98.0, "retired": false},
+          {"item": "CRE2", "strValue": "1.02", "doubleValue": 1.02, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}
