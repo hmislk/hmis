@@ -1994,6 +1994,10 @@ public class PatientReportController implements Serializable {
         return "";
     }
 
+    private static boolean hasText(String text) {
+        return text != null && !text.trim().isEmpty();
+    }
+
     public BooleanMessage canApproveThePatientReport(PatientReport prForApproval) {
         //System.out.println("canApproveThePatientReport");
         BooleanMessage bm = new BooleanMessage();
@@ -2017,7 +2021,8 @@ public class PatientReportController implements Serializable {
                         }
                     }
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Double) {
-                        if (temIv.getDoubleValue() == null) {
+                        // A text result has no number, but it is not empty.
+                        if (temIv.getDoubleValue() == null && !hasText(temIv.getStrValue())) {
                             flag = false;
                             appMgs.append(temii.getEmptyValueWarning()).append("\n");
                         }
@@ -2034,19 +2039,22 @@ public class PatientReportController implements Serializable {
                     Double tv = null;
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Double) {
                         tv = temIv.getDoubleValue();
+                        // A result with no number (text, or no text at all, from an analyzer) is compared as 0.0
+                        if (tv == null) {
+                            tv = 0.0;
+                        }
                     }
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Varchar) {
                         tv = CommonFunctions.getDouble(temIv.getStrValue());
                     }
                     //System.out.println("tv = " + tv);
-                    // A result with no number (text from an analyzer) cannot be compared with the limits.
-                    if (tv != null && temii.isCanNotApproveIfValueIsAboveAbsoluteHighValue()) {
+                    if (temii.isCanNotApproveIfValueIsAboveAbsoluteHighValue()) {
                         if (tv > temii.getAbsoluteHighValue()) {
                             flag = false;
                             appMgs.append(temii.getAboveAbsoluteWarning()).append("\n");
                         }
                     }
-                    if (tv != null && temii.isCanNotApproveIfValueIsBelowAbsoluteLowValue()) {
+                    if (temii.isCanNotApproveIfValueIsBelowAbsoluteLowValue()) {
                         if (tv < temii.getAbsoluteLowValue()) {
                             flag = false;
                             appMgs.append(temii.getBelowAbsoluteWarning()).append("\n");
