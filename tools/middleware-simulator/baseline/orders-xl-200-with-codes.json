@@ -1,0 +1,41 @@
+{
+ "case": "orders-xl-200-with-codes",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "orders-xl-200-with-codes",
+   "address": "POST /api/middleware/test_orders_for_sample_requests",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"patientRecord\":{\"frameNumber\":0,\"patientId\":\"123\",\"additionalId\":\"{{sampleId}}\",\"patientName\":\"Mr. MWSIM Patient\",\"patientSecondName\":\"\",\"patientSex\":\"Male\",\"race\":\"\",\"patientAddress\":\"TEST ADDRESS\",\"patientPhoneNumber\":\"0000000000\",\"attendingDoctor\":\"\"},\"resultsRecords\":[],\"orderRecords\":[{\"frameNumber\":0,\"sampleId\":\"{{sampleId}}\",\"testNames\":[\"GLU\",\"BUN\"],\"specimenCode\":\"S\",\"orderDateTime\":\"{{time MMM d, yyyy, h:mm:ss a}}\",\"orderDateTimeStr\":\"{{time yyyyMMddHHmmss}}\",\"testInformation\":\"testInformation\"}],\"queryRecords\":[]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM xl-200", "component": "MWSIM xl-200 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "9 SAMPLE_INTERFACED"},
+     "investigations": [
+      {
+       "name": "MWSIM xl-200",
+       "status": "9 SAMPLE_INTERFACED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}
