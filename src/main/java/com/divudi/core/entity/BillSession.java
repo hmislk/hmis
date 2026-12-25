@@ -201,14 +201,63 @@ public class BillSession implements Serializable, RetirableEntity  {
         if (bill == null) {
             return null;
         }
+        return onlineBookingOfSession(bill.getSingleBillSession(), bill);
+    }
+
+    /**
+     * Same as onlineBookingOfBill, for a bill session whose bill is known. A booking that
+     * was not rescheduled costs no extra reads: only a session that has a
+     * rescheduledFromBillSession walks the chain.
+     */
+    public static OnlineBooking onlineBookingOfSession(BillSession session, Bill bill) {
+        if (bill == null) {
+            return null;
+        }
         if (bill.getReferenceBill() != null && bill.getReferenceBill().getOnlineBooking() != null) {
             return bill.getReferenceBill().getOnlineBooking();
         }
-        Bill origin = onlineOriginBill(bill.getSingleBillSession());
+        if (session == null || session.getRescheduledFromBillSession() == null) {
+            return null;
+        }
+        Bill origin = onlineOriginBill(session);
         if (origin == null || origin == bill || origin.getReferenceBill() == null) {
             return null;
         }
         return origin.getReferenceBill().getOnlineBooking();
+    }
+
+    /**
+     * The online booking to print on a booking or cancel receipt: the one behind the bill, or
+     * behind the bill that a cancel bill cancels (also after a reschedule). Null for a
+     * booking that staff made.
+     */
+    public static OnlineBooking onlineBookingForPrint(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        OnlineBooking ob = onlineBookingOfBill(bill);
+        if (ob != null) {
+            return ob;
+        }
+        Bill billed = bill.getBilledBill();
+        if (billed == null || billed == bill) {
+            return null;
+        }
+        return onlineBookingOfBill(billed);
+    }
+
+    /**
+     * The online booking behind this bill session (its own, or the one of the first bill of
+     * a reschedule chain), or null for a booking that staff made. Static methods cannot be
+     * called from EL, so pages read this as bs.onlineBookingOfBillSession.
+     */
+    public OnlineBooking getOnlineBookingOfBillSession() {
+        Bill b = getBill();
+        // A moved booking whose bill has a patient: staff replaced the patient (Change Patient), so the pages show that patient.
+        if (b != null && getRescheduledFromBillSession() != null && b.getPatient() != null) {
+            return null;
+        }
+        return onlineBookingOfSession(this, b);
     }
 
     public void copy(BillSession billSession) {
