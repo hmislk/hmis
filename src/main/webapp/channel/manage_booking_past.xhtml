@@ -460,6 +460,7 @@
 
                             <p:commandButton
                                 id="setBtn"
+                                title="Choose the payment method and settle this credit booking"
                                 class="ui-button-success mt-2"
                                 icon="fa-solid fa-check"
                                 value="Settle Credit Booking"
@@ -484,6 +485,8 @@
                                             or channelBillController.billSession.bill.cancelled==true
                                             or  channelBillController.billSession.bill.paidAmount ne 0}"
                                 />
+                            <!-- After a refused settle, shows the booking as it is now. -->
+                            <p:remoteCommand name="refreshAfterSettleRefusal" process="@this" update="@form" />
                             <p:dialog 
                                 id="dialogChannelPreSettle"
                                 closable="true"
@@ -492,69 +495,57 @@
                                 width="900"
                                 height="200"
                                 modal="true">
-                                <div class="row">
-                                    <p:spacer height="40px" />
+                                <style>
+                                    .settle-method-button .fa-money-bill,
+                                    .settle-method-button .fa-credit-card,
+                                    .settle-method-button .fa-file-invoice-dollar {
+                                        font-size: 25px !important;
+                                    }
+                                </style>
+                                <div class="row mt-4">
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn1"  
-                                            class="ui-button-success mt-2 btn-lg" 
+                                            id="setBtn1"
+                                            title="Settle this credit booking with cash"
+                                            class="ui-button-success mt-2 settle-method-button #{channelBillController.billSession.bill.paidAmount ne 0 or channelBillController.billSession.bill.cancelled==true ? 'ui-state-disabled' : ''}" 
                                             icon="fa-solid fa-money-bill"
                                             value="Settle with Cash"
                                             style="height: 90px; width: 250px;"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn1"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCash}" 
-                                            disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
-                                                        or channelBillController.billSession.bill.cancelled==true
-                                                        or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
-                                            <style>
-                                                .fa-money-bill {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
+                                            disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow'}" 
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); } else { PF('dlgPreSettle').hide(); refreshAfterSettleRefusal(); }">
                                         </p:commandButton>
                                     </div>
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn2"  
-                                            class="ui-button-warning mt-2 btn-lg" 
+                                            id="setBtn2"
+                                            title="Settle this credit booking with card"
+                                            class="ui-button-warning mt-2 settle-method-button #{channelBillController.billSession.bill.paidAmount ne 0 or channelBillController.billSession.bill.cancelled==true ? 'ui-state-disabled' : ''}" 
                                             icon="fa-solid fa-credit-card"
                                             value="Settle With Card"
                                             style="height: 90px; width: 250px"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn2"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCard}" 
-                                            disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
-                                                        or channelBillController.billSession.bill.cancelled==true
-                                                        or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
-                                         <style>
-                                                .fa-credit-card {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
+                                            disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow'}" 
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); } else { PF('dlgPreSettle').hide(); refreshAfterSettleRefusal(); }">
                                         </p:commandButton>
                                     </div>
                                     <div class="col-4">
                                         <p:commandButton 
-                                            id="setBtn3"  
-                                            class="ui-button-danger mt-2 btn-lg"
+                                            id="setBtn3"
+                                            title="Settle this credit booking on credit"
+                                            class="ui-button-secondary mt-2 settle-method-button #{channelBillController.billSession.bill.paidAmount ne 0 or channelBillController.billSession.bill.cancelled==true ? 'ui-state-disabled' : ''}"
                                             icon="fa-solid fa-file-invoice-dollar"
                                             value="Settle With Credit"
                                             style="height: 90px; width: 250px"
                                             process="cmbSettlePs settleAgent2 settleAgRefTxt setBtn3"
-                                            update="gpSettlePrint"
+                                            update="gpSettlePrint :growl"
                                             action="#{channelBillController.settleCreditWithCredit}" 
-                                            disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow' 
-                                                        or channelBillController.billSession.bill.cancelled==true
-                                                        or  channelBillController.billSession.bill.paidAmount ne 0}" 
-                                            oncomplete="PF('dlgSettle').show();">
-                                         <style>
-                                                .fa-file-invoice-dollar {
-                                                    font-size: 25px !important;
-                                                }
-                                            </style>
+                                            disabled="#{channelBillController.billSession.bill.billType.parent ne 'ChannelCreditFlow'}" 
+                                            oncomplete="if (args &amp;&amp; args.settled) { PF('dlgSettle').show(); } else { PF('dlgPreSettle').hide(); refreshAfterSettleRefusal(); }">
                                         </p:commandButton>
                                     </div>
                                 </div>
@@ -574,8 +565,9 @@
 
                                     <div class="d-flex justify-content-between">
                                         <p:commandButton
-                                            class="ui-button-secondary mx-2"
+                                            class="ui-button-info ui-button-outlined mx-2"
                                             icon="fa-solid fa-arrow-left"
+                                            title="Go back to channel booking"
                                             action="#{pastBookingController.navigateBackToBookings()}"
                                             value="Back to Channel Booking"
                                             process="@this"
@@ -633,16 +625,17 @@
                     <p:tab
                         title="Change Patient"
                         id="change"
-                        rendered="#{webUserController.hasPrivilege('ChannelBookingChange')}">
+                        rendered="#{webUserController.hasPrivilege('ChannelBookingChange') and pastBookingController.selectedBillSession.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and pastBookingController.selectedBillSession.bill.patient ne null}">
                         <p:panelGrid columns="2" class="w-100">
                             <f:facet name="header" >
                                 <p:outputLabel value="Change Current Patient with a new Patient" ></p:outputLabel>
-                                <p:commandButton ajax="false" value="Change Patient" action="#{bookingController.changePatient()}" ></p:commandButton>
+                                <h:inputHidden id="shownBillSessionId" value="#{pastBookingController.shownBillSessionId}" />
+                                <p:commandButton ajax="false" value="Change Patient" icon="fa fa-user-edit" styleClass="ui-button-warning" title="Replace the patient of this booking" action="#{pastBookingController.changePatient()}" ></p:commandButton>
                             </f:facet>
                             <p:panel header="Current Patient for Booking" >
-                                <ezcommon:patient patient="#{bookingController.selectedBillSession.bill.patient}" ></ezcommon:patient>
+                                <ezcommon:patient patient="#{pastBookingController.selectedBillSession.bill.patient}" ></ezcommon:patient>
                             </p:panel>
-                            <ezcommon:patient_details controller="#{bookingController}" ></ezcommon:patient_details>
+                            <ezcommon:patient_details controller="#{pastBookingController}" ></ezcommon:patient_details>
                         </p:panelGrid>
                     </p:tab>
 

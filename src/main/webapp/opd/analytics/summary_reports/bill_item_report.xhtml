@@ -9,10 +9,6 @@
     <h:body>
         <ui:composition template="/opd/analytics/index.xhtml">
             <ui:define name="subcontent">
-                <f:metadata>
-                    <f:viewAction action="#{opdReportController.generateBillItemReport()}" />
-                </f:metadata>
-
                 <!-- Enhanced CSS for nested grouping -->
                 <style>
                     .table-responsive {
@@ -285,14 +281,14 @@
                                 value="Process"
                                 ajax="false"
                                 action="#{opdReportController.generateBillItemReport()}"
-                                styleClass="ui-button-success m-1"
+                                styleClass="ui-button-success"
                                 icon="pi pi-cog">
                             </p:commandButton>
 
                             <p:commandButton
                                 value="To Print"
                                 action="bill_item_report_print?faces-redirect=true"
-                                styleClass="ui-button-warning m-1"
+                                styleClass="ui-button-warning"
                                 icon="pi pi-print"
                                 rendered="#{opdReportController.billItemReportDtos != null and not empty opdReportController.billItemReportDtos}">
                             </p:commandButton>
@@ -304,7 +300,7 @@
                             <p:panel header="Summary by Payment Method" styleClass="mt-3">
                                 <p:dataTable
                                     id="summaryTbl"
-                                    styleClass="ui-datatable-borderless ui-datatable-sm compact-datatable"
+                                    styleClass="ui-datatable-borderless p-datatable-sm compact-datatable"
                                     value="#{opdReportController.billItemReportBundle.paymentMethodGroups.entrySet()}" var="entry"
                                     emptyMessage="No data available">
 
