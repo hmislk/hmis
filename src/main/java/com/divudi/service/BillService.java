@@ -2372,12 +2372,15 @@ public class BillService {
                 + " coalesce(p.name, 'N/A'), " // Patient name from LEFT JOIN
                 + " coalesce(fs.name, 'N/A'), " // Doctor name from fromStaff only
                 + " coalesce(b.totalHospitalFee,0.0), coalesce(b.totalStaffFee,0.0), "
-                + " coalesce(b.netTotal,0.0), b.createdAt, b.paymentMethod, b.billTypeAtomic ) "
+                + " coalesce(b.netTotal,0.0), b.createdAt, b.paymentMethod, b.billTypeAtomic, "
+                + " refBill.deptId, origBill.deptId ) " // Original bill number of a cancellation
                 + " from Bill b "
                 + " LEFT JOIN b.patient pt "
                 + " LEFT JOIN pt.person p "
                 + " LEFT JOIN b.fromStaff fromStaff "
                 + " LEFT JOIN fromStaff.person fs "
+                + " LEFT JOIN b.referenceBill refBill "
+                + " LEFT JOIN b.billedBill origBill "
                 + " where b.retired=:ret "
                 + " and b.billTypeAtomic in :billTypesAtomics "
                 + " and b.createdAt between :fromDate and :toDate";
@@ -2464,7 +2467,8 @@ public class BillService {
                 + " b.createdAt, "                       // Bill date
                 + " b.paymentMethod, "                   // Payment method
                 + " b.billTypeAtomic, "                  // Bill type atomic
-                + " b.cancelled ) "                      // Whether bill is cancelled
+                + " b.cancelled, "                       // Whether bill is cancelled
+                + " refBill.deptId, origBill.deptId ) "  // Original bill number of a cancellation
                 + " from Bill b "
                 + " JOIN b.billItems bi "                // Join to BillItem (inner join)
                 + " LEFT JOIN bi.item i "                // Join to Item for item name
@@ -2472,6 +2476,8 @@ public class BillService {
                 + " LEFT JOIN pt.person p "
                 + " LEFT JOIN b.fromStaff fromStaff "
                 + " LEFT JOIN fromStaff.person fs "
+                + " LEFT JOIN b.referenceBill refBill "
+                + " LEFT JOIN b.billedBill origBill "
                 + " where b.retired=:ret "
                 + " and bi.retired=false "               // Filter non-retired BillItems
                 + " and b.createdAt between :fromDate and :toDate";
