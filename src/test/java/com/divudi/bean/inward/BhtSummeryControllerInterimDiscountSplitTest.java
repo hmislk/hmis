@@ -152,6 +152,7 @@ class BhtSummeryControllerInterimDiscountSplitTest {
         set(c, "chargeItemTotals", rows);
         set(c, "billLevelDiscount", interimDiscount);
         // The split as createTables() built it, before the item discounts were applied.
+        c.setPageEncounterId(pe.getId());
         c.updateTotal();
         // Then calculateDiscount() puts the item discounts on the rows.
         row.setDiscount(itemDiscounts);

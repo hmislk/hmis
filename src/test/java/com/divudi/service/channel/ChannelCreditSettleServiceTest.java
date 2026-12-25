@@ -350,7 +350,7 @@ class ChannelCreditSettleServiceTest {
     void changedAmountIsRefused() {
         ChannelCreditSettleRequest r = request(PaymentMethod.Cash);
         r.setExpectedNetTotal(NET - 0.02);
-        assertRefused("The booking amount was changed. Reload.", r);
+        assertRefused("The booking amount was changed. Open the booking again.", r);
         r.setExpectedNetTotal(NET - 0.005);
         service.settle(r);
     }

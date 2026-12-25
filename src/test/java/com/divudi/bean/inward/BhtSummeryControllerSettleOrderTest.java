@@ -132,6 +132,7 @@ class BhtSummeryControllerSettleOrderTest {
     private BhtSummeryController withEditedFallbackRow() {
         BhtSummeryController c = new BhtSummeryController();
         c.setPatientEncounter(encounter(7L));
+        c.setPageEncounterId(7L);
         List<ChargeItemTotal> rows = new ArrayList<>();
         rows.add(new ChargeItemTotal());
         c.setChargeItemTotals(rows);
