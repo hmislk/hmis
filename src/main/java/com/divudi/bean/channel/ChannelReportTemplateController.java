@@ -138,18 +138,22 @@ public class ChannelReportTemplateController implements Serializable {
         this.selectedOnlineBookingAgents = selectedOnlineBookingAgents;
     }
 
+    private static final String ALL_ONLINE_BOOKING_AGENTS_LABEL = "All agents";
+
     private String selectedOnlineBookingAgentNames() {
         if (selectedOnlineBookingAgents == null || selectedOnlineBookingAgents.isEmpty()) {
-            return "All";
+            return ALL_ONLINE_BOOKING_AGENTS_LABEL;
         }
         List<String> names = new ArrayList<>();
         for (Institution a : selectedOnlineBookingAgents) {
-            names.add(a.getName());
+            if (a != null && a.getName() != null && !a.getName().isBlank()) {
+                names.add(a.getName().trim());
+            }
         }
-        return String.join(", ", names);
+        return names.isEmpty() ? ALL_ONLINE_BOOKING_AGENTS_LABEL : String.join(", ", names);
     }
 
-    private String processedOnlineBookingAgentNames = "All";
+    private String processedOnlineBookingAgentNames = ALL_ONLINE_BOOKING_AGENTS_LABEL;
 
     public String getSelectedOnlineBookingAgentNamesText() {
         return processedOnlineBookingAgentNames;
@@ -1226,6 +1230,7 @@ public class ChannelReportTemplateController implements Serializable {
         m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
 
         onlineBookingDetialRows = (List<OnlineBookingDetialRow>) billFacade.findLightsByJpql(j, m, TemporalType.TIMESTAMP);
+        onlineBookingSessionsSC = getFiltersForOnlineBookingCountReports();
 
         if (onlineBookingDetialRows == null || onlineBookingDetialRows.isEmpty()) {
             return;
@@ -1237,8 +1242,6 @@ public class ChannelReportTemplateController implements Serializable {
             }
             totalNetTotalInOBReport += row.getPaidAmount();
         }
-        
-        onlineBookingSessionsSC = getFiltersForOnlineBookingCountReports();
     }
 
     public void fillDailyDoctorCounts() {
