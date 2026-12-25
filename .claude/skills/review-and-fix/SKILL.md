@@ -241,6 +241,7 @@ In parallel, dispatch the same read-only reviewers `merge-gate` Phase 1 uses:
 `hmis-rules-reviewer` always, `hmis-security-reviewer` when the diff touches
 auth, tokens, signed links, `ws/`, privileges or no-login pages, and
 `hmis-ux-reviewer` (non-blocking) when the diff has `.xhtml`.
+For money, stock or bill logic, run `hmis-rules-reviewer` with `model: opus` and `effort: medium`.
 
 Collect the findings they all return with their categories.
 

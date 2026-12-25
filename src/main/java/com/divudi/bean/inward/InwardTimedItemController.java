@@ -359,6 +359,12 @@ public class InwardTimedItemController implements Serializable {
      * memory cannot be refused after the fact.
      */
     private void applyTimedServiceUpdate(BillFee bf) {
+        if (isStartTimeMissing(bf.getPatientItem())) {
+            JsfUtil.addErrorMessage("Enter the Start Time.");
+            // Reload so the row does not keep the cleared time on screen.
+            reloadSurgeryTimedComponents();
+            return;
+        }
         if (bf.getPatientItem().getToTime() != null && bf.getPatientItem().getFromTime() != null) {
             if (bf.getPatientItem().getToTime().before(bf.getPatientItem().getFromTime())) {
                 JsfUtil.addErrorMessage("Service Not Finalize check Service Start Time & End Time");
@@ -377,6 +383,12 @@ public class InwardTimedItemController implements Serializable {
         surgeryBillController.refreshTimedEncounterComponents();
     }
 
+    /** Reloads the list this page renders from stored values, so a refused change shows no unsaved edit. */
+    private void reloadSurgeryTimedComponents() {
+        surgeryBillController.refreshTimedEncounterComponents();
+        selectSurgeryBillListener();
+    }
+
     /**
      * Stops a running surgery timed service now: records the current time as
      * its End Time and re-prices it. The service stays on the bill (#23940).
@@ -393,6 +405,12 @@ public class InwardTimedItemController implements Serializable {
             return;
         }
         if (generalChecking()) {
+            return;
+        }
+        // Check the Start Time before End Time is assigned, so a refusal leaves no unsaved End Time.
+        if (isStartTimeMissing(bf.getPatientItem())) {
+            JsfUtil.addErrorMessage("Enter the Start Time.");
+            reloadSurgeryTimedComponents();
             return;
         }
         Date now = new Date();
@@ -452,6 +470,9 @@ public class InwardTimedItemController implements Serializable {
     }
 
     public void removePatientItem(PatientItem patientItem) {
+        if (BhtSummeryController.stalePostWasRefused()) {
+            return;
+        }
         if (patientItem != null && isLockedForChanges(patientItem.getPatientEncounter())) {
             return;
         }
@@ -985,7 +1006,21 @@ public class InwardTimedItemController implements Serializable {
         }
     }
 
+    /**
+     * A timed service cannot be priced or saved without a Start Time. A null
+     * Stopped Time is allowed: the service is still running.
+     */
+    static boolean isStartTimeMissing(PatientItem pic) {
+        return pic != null && pic.getFromTime() == null;
+    }
+
     public void finalizeService(PatientItem pic) {
+        if (isStartTimeMissing(pic)) {
+            JsfUtil.addErrorMessage("Enter the Start Time.");
+            // Reload so the row does not keep the cleared time on screen.
+            createPatientItems();
+            return;
+        }
         if (pic != null && isLockedForChanges(pic.getPatientEncounter())) {
             return;
         }

@@ -74,6 +74,11 @@ Each developer machine configures its own Payara JDBC pools and JNDI names. Comm
 asadmin create-jdbc-connection-pool \
   --datasourceclassname com.mysql.cj.jdbc.MysqlDataSource \
   --restype javax.sql.DataSource \
+  --isconnectvalidatereq=true \
+  --failconnection=true \
+  --validationmethod=table \
+  --validationtable=DUAL \
+  --idletimeout=300 \
   --property "serverName=localhost:portNumber=3306:databaseName=<db>:user=<user>:password=<pass>:useSSL=false:allowPublicKeyRetrieval=true" \
   <poolName>
 
@@ -81,6 +86,20 @@ asadmin create-jdbc-connection-pool \
 asadmin create-jdbc-resource --connectionpoolid <poolName> jdbc/<jndiName>
 
 # Test
+asadmin ping-connection-pool <poolName>
+```
+
+Connection validation makes Payara test a pooled connection with a real query (`SELECT COUNT(*) FROM DUAL`) before it hands the connection to the application. A dead connection is dropped and replaced. Keep `--idletimeout` (seconds; Payara default 300) shorter than the MySQL `wait_timeout`, so the pool closes idle connections before MySQL does. Read the MySQL value with `SHOW VARIABLES LIKE 'wait_timeout';` (often 28800).
+
+To update an existing pool, run the `set` commands in this order (the table name must be set before validation is switched on):
+
+```bash
+POOL=resources.jdbc-connection-pool.<poolName>
+asadmin set $POOL.validation-table-name=DUAL
+asadmin set $POOL.connection-validation-method=table
+asadmin set $POOL.fail-all-connections=true
+asadmin set $POOL.idle-timeout-in-seconds=300
+asadmin set $POOL.is-connection-validation-required=true
 asadmin ping-connection-pool <poolName>
 ```
 
