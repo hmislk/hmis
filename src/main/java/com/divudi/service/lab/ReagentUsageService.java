@@ -30,8 +30,12 @@ import javax.ejb.Stateless;
  * <li>Analyzer with no test code: counted one time for each run. It adds to
  * level 1. When level 1 counted a rule of the same reagent and the same rule
  * usage type in the run, the rule for each run is not counted.</li>
- * <li>Investigation: only when the analyzer has no rule at all, and for manual
- * methods. Counted one time for each patient investigation of the run.</li>
+ * <li>Investigation: for manual methods, for an analyzer with no rule, and for the
+ * tests that have no rule when the analyzer has rules for some test codes only.
+ * Counted one time for each patient investigation of the run, also when more than
+ * one of its tests has no rule. A reagent that level 1 counted for a test of the
+ * investigation is not counted again. An analyzer with a rule for each run does
+ * not use this level.</li>
  * </ol>
  *
  * The usage type is the type of the run. For level 1 in a patient test or repeat
@@ -45,8 +49,8 @@ import javax.ejb.Stateless;
  *
  * To get a total, add the lines by reagent AND unit: rules of one reagent can have
  * different units. The caller leaves out duplicate messages, retired runs, ignored
- * results, and runs that have ignored results only. A run with no results still
- * counts at levels 2 and 3.
+ * results, and runs that have ignored results only, and links each result to its
+ * investigations. A run with no results still counts at levels 2 and 3.
  */
 @Stateless
 public class ReagentUsageService {
@@ -98,8 +102,10 @@ public class ReagentUsageService {
             Map<String, List<ReagentRuleValue>> rulesOfAnalyzer = run.getMachineId() == null ? null : analyzerRules.get(run.getMachineId());
             if (rulesOfAnalyzer != null) {
                 addAnalyzerUsage(lines, run, rulesOfAnalyzer);
-            } else {
-                addInvestigationUsage(lines, run, investigationRules);
+            }
+            if (rulesOfAnalyzer == null || !rulesOfAnalyzer.containsKey(null)) {
+                addInvestigationUsage(lines, run, investigationRules,
+                        rulesOfAnalyzer == null ? Collections.emptyMap() : rulesOfAnalyzer);
             }
         }
         return lines;
@@ -130,16 +136,68 @@ public class ReagentUsageService {
         }
     }
 
-    private static void addInvestigationUsage(List<ReagentUsageLine> lines, LabRunUsageInput run, Map<Long, List<ReagentRuleValue>> rules) {
+    private static void addInvestigationUsage(List<ReagentUsageLine> lines, LabRunUsageInput run, Map<Long, List<ReagentRuleValue>> rules,
+            Map<String, List<ReagentRuleValue>> testCodeRules) {
         Map<Long, Long> counts = new LinkedHashMap<>();
         for (Long investigationId : run.getInvestigationIds()) {
             counts.merge(investigationId, 1L, Long::sum);
         }
         counts.forEach((investigationId, count) -> {
+            List<LabRunUsageInput.Result> results = resultsOf(run, investigationId);
             for (ReagentRuleValue rule : rulesFor(run.getRunType(), rules.get(investigationId))) {
-                lines.add(toLine(rule, ReagentRuleLevel.INVESTIGATION, run, investigationId, null, run.getRunType(), count));
+                if (!isReplaced(rule, run, results, testCodeRules)) {
+                    lines.add(toLine(rule, ReagentRuleLevel.INVESTIGATION, run, investigationId, null, run.getRunType(), count));
+                }
             }
         });
+    }
+
+    /**
+     * The results that the caller linked to the investigation. When it linked
+     * none, the results with no link, because each of them can belong to it.
+     */
+    private static List<LabRunUsageInput.Result> resultsOf(LabRunUsageInput run, Long investigationId) {
+        List<LabRunUsageInput.Result> linked = new ArrayList<>();
+        List<LabRunUsageInput.Result> noLink = new ArrayList<>();
+        for (LabRunUsageInput.Result result : run.getResults()) {
+            if (result.getInvestigationIds().contains(investigationId)) {
+                linked.add(result);
+            } else if (result.getInvestigationIds().isEmpty()) {
+                noLink.add(result);
+            }
+        }
+        return linked.isEmpty() ? noLink : linked;
+    }
+
+    /**
+     * True when the test code rules replace this investigation rule in the run:
+     * each result of the investigation has its own rule, or a test code rule
+     * counted the same reagent for one of the results.
+     */
+    private static boolean isReplaced(ReagentRuleValue rule, LabRunUsageInput run, List<LabRunUsageInput.Result> results,
+            Map<String, List<ReagentRuleValue>> testCodeRules) {
+        boolean eachResultHasARule = !results.isEmpty();
+        for (LabRunUsageInput.Result result : results) {
+            List<ReagentRuleValue> own = testCodeRules.get(codeKey(result.getTestCode()));
+            if (own == null || own.stream().noneMatch(o -> replaces(o, rule))) {
+                eachResultHasARule = false;
+            } else if (rulesFor(resultUsageType(run.getRunType(), result), own).stream()
+                    .anyMatch(o -> replaces(o, rule) && o.getReagentId().equals(rule.getReagentId()))) {
+                return true;
+            }
+        }
+        return eachResultHasARule;
+    }
+
+    /**
+     * A rule replaces a rule of the same usage type. A Patient Test rule also
+     * replaces a Repeat rule, because a repeat of a test with no Repeat rule adds
+     * nothing. A Repeat rule does not replace a Patient Test rule.
+     */
+    private static boolean replaces(ReagentRuleValue own, ReagentRuleValue rule) {
+        return own.getUsageType() == rule.getUsageType()
+                || (own.getUsageType() == InvestigationConsumptionUsageType.PATIENT_TEST
+                && rule.getUsageType() == InvestigationConsumptionUsageType.REPEAT);
     }
 
     private static InvestigationConsumptionUsageType resultUsageType(InvestigationConsumptionUsageType runType, LabRunUsageInput.Result result) {

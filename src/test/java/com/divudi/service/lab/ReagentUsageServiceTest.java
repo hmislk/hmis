@@ -63,6 +63,10 @@ public class ReagentUsageServiceTest {
         return new LabRunUsageInput.Result(testCode, repeatNo);
     }
 
+    private static LabRunUsageInput.Result resultOf(String testCode, int repeatNo, Long... investigationIds) {
+        return new LabRunUsageInput.Result(testCode, repeatNo, Arrays.asList(investigationIds));
+    }
+
     private static LabRunUsageInput run(Long machineId, InvestigationConsumptionUsageType type, List<Long> investigationIds,
             LabRunUsageInput.Result... results) {
         return new LabRunUsageInput(machineId, type, investigationIds, Arrays.asList(results));
@@ -152,10 +156,132 @@ public class ReagentUsageServiceTest {
     }
 
     @Test
-    public void analyzerWithAnyRuleDoesNotUseTheInvestigationRule() {
+    public void testWithNoRuleOfTheAnalyzerUsesItsInvestigationRule() {
+        analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
+        investigationRule(FBC, CUVETTE, PATIENT_TEST, 7);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+
+        List<ReagentUsageLine> lines = service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Arrays.asList(FBC, LIPID),
+                resultOf("GLU", 0, FBC), resultOf("CHOL", 0, LIPID)));
+
+        assertEquals(2, lines.size());
+        assertEquals(0.2, total(lines, GLUCOSE_REAGENT), 1e-9);
+        assertEquals(1, total(lines, CUVETTE), 1e-9);
+        assertEquals(ReagentRuleLevel.INVESTIGATION, lines.get(1).getLevel());
+        assertEquals(Long.valueOf(LIPID), lines.get(1).getInvestigationId());
+    }
+
+    @Test
+    public void investigationWithARuleForEachOfItsTestsDoesNotUseItsInvestigationRule() {
         analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
         investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
-        assertTrue(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID), result("CHOL", 0))).isEmpty());
+        investigationRule(LIPID, CUVETTE, REPEAT, 4);
+        // The unmatched code is not a test of the investigation.
+        assertEquals(0, total(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID),
+                resultOf("glu ", 0, LIPID), result("UNKNOWN", 0))), CUVETTE), 1e-9);
+        assertEquals(0, total(service.calculateUsage(run(CHEMISTRY, REPEAT, Collections.singletonList(LIPID),
+                resultOf("GLU", 1, LIPID))), CUVETTE), 1e-9);
+        // The caller gave no link between the result and the investigation.
+        assertEquals(0, total(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID),
+                result("GLU", 0))), CUVETTE), 1e-9);
+    }
+
+    @Test
+    public void reagentInBothRulesCountsOneTimeForOneInvestigation() {
+        analyzerRule(CHEMISTRY, "GLU", CUVETTE, PATIENT_TEST, 0.2);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        investigationRule(LIPID, CUVETTE, REPEAT, 0.5);
+        investigationRule(LIPID, DILUENT, PATIENT_TEST, 5);
+
+        for (InvestigationConsumptionUsageType type : Arrays.asList(PATIENT_TEST, REPEAT)) {
+            List<ReagentUsageLine> lines = service.calculateUsage(run(CHEMISTRY, type, Collections.singletonList(LIPID),
+                    resultOf("GLU", type == REPEAT ? 1 : 0, LIPID), resultOf("CHOL", type == REPEAT ? 1 : 0, LIPID)));
+            assertEquals(0.2, total(lines, CUVETTE), 1e-9);
+            assertEquals(5, total(lines, DILUENT), 1e-9);
+        }
+    }
+
+    @Test
+    public void newRuleOfOneInvestigationDoesNotRemoveTheReagentOfAnother() {
+        analyzerRule(CHEMISTRY, "GLU", CUVETTE, PATIENT_TEST, 0.2);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        List<ReagentUsageLine> lines = service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Arrays.asList(FBC, LIPID),
+                resultOf("GLU", 0, FBC), resultOf("CHOL", 0, LIPID)));
+        assertEquals(1.2, total(lines, CUVETTE), 1e-9);
+    }
+
+    @Test
+    public void repeatOfATestWithNoRuleAddsTheRepeatQuantityOfItsInvestigation() {
+        analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        investigationRule(LIPID, CUVETTE, REPEAT, 0.5);
+        List<ReagentUsageLine> lines = service.calculateUsage(Arrays.asList(
+                run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID), resultOf("GLU", 0, LIPID), resultOf("CHOL", 0, LIPID)),
+                run(CHEMISTRY, REPEAT, Collections.singletonList(LIPID), resultOf("CHOL", 1, LIPID))));
+        assertEquals(0.2, total(lines, GLUCOSE_REAGENT), 1e-9);
+        assertEquals(2.5, total(lines, CUVETTE), 1e-9);
+        assertEquals(0.5, partOfRepeat(lines, CUVETTE, REPEAT), 1e-9);
+    }
+
+    @Test
+    public void testsOfOneInvestigationWithNoRuleCountItOneTime() {
+        analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        LabRunUsageInput.Result[] results = {resultOf("GLU", 0, LIPID), resultOf("CHOL", 0, LIPID), resultOf("TG", 0, LIPID)};
+        assertEquals(1, total(service.calculateUsage(
+                run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID), results)), CUVETTE), 1e-9);
+        // Two patient investigations, as with no analyzer rule
+        assertEquals(2, total(service.calculateUsage(
+                run(CHEMISTRY, PATIENT_TEST, Arrays.asList(LIPID, LIPID), results)), CUVETTE), 1e-9);
+    }
+
+    /**
+     * A test has a rule only for the usage types that its rules name. A Repeat
+     * rule or a QC rule does not switch off the patient test quantity.
+     */
+    @Test
+    public void ruleOfAnotherUsageTypeDoesNotReplaceTheInvestigationRule() {
+        analyzerRule(CHEMISTRY, "GLU", CUVETTE, REPEAT, 0.3);
+        analyzerRule(CHEMISTRY, "GLU", CUVETTE, QC, 0.4);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        investigationRule(LIPID, CUVETTE, REPEAT, 0.5);
+        assertEquals(1, total(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID),
+                resultOf("GLU", 0, LIPID))), CUVETTE), 1e-9);
+        assertEquals(1.3, total(service.calculateUsage(run(CHEMISTRY, REPEAT, Collections.singletonList(LIPID),
+                resultOf("GLU", 1, LIPID))), CUVETTE), 1e-9);
+        assertEquals(0.4, total(service.calculateUsage(run(CHEMISTRY, QC, null, result("GLU", 0))), CUVETTE), 1e-9);
+    }
+
+    @Test
+    public void analyzerWithARuleForEachRunDoesNotUseTheInvestigationRule() {
+        analyzerRule(HAEMATOLOGY, null, DILUENT, PATIENT_TEST, 25);
+        investigationRule(FBC, CUVETTE, PATIENT_TEST, 1);
+        List<ReagentUsageLine> lines = service.calculateUsage(
+                run(HAEMATOLOGY, PATIENT_TEST, Collections.singletonList(FBC), resultOf("WBC", 0, FBC)));
+        assertEquals(1, lines.size());
+        assertEquals(25, total(lines, DILUENT), 1e-9);
+    }
+
+    @Test
+    public void linkOfAResultChangesNothingWhenTheAnalyzerHasNoRule() {
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        investigationRule(LIPID, CUVETTE, REPEAT, 0.5);
+        for (InvestigationConsumptionUsageType type : Arrays.asList(PATIENT_TEST, REPEAT)) {
+            List<Long> ids = Arrays.asList(LIPID, LIPID, FBC);
+            double withLink = total(service.calculateUsage(run(CHEMISTRY, type, ids, resultOf("GLU", 0, LIPID), resultOf("CHOL", 1, FBC))), CUVETTE);
+            double noLink = total(service.calculateUsage(run(CHEMISTRY, type, ids, result("GLU", 0), result("CHOL", 1))), CUVETTE);
+            double noResults = total(service.calculateUsage(run(CHEMISTRY, type, ids)), CUVETTE);
+            assertEquals(type == REPEAT ? 3 : 2, withLink, 1e-9);
+            assertEquals(withLink, noLink, 1e-9);
+            assertEquals(withLink, noResults, 1e-9);
+        }
+    }
+
+    @Test
+    public void runWithNoResultsCountsItsInvestigation() {
+        analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
+        investigationRule(LIPID, CUVETTE, PATIENT_TEST, 1);
+        assertEquals(1, total(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, Collections.singletonList(LIPID))), CUVETTE), 1e-9);
     }
 
     @Test

@@ -66,6 +66,7 @@ public class LabRunUsageInput implements Serializable {
 
         private final String testCode;
         private final int repeatNo;
+        private List<Long> investigationIds = Collections.emptyList();
 
         /**
          * @param testCode the test code as received
@@ -76,12 +77,28 @@ public class LabRunUsageInput implements Serializable {
             this.repeatNo = repeatNo;
         }
 
+        /**
+         * @param testCode the test code as received
+         * @param repeatNo 0 for the first run of the test, more for a repeat
+         * @param investigationIds the investigations of the run that use this
+         * result. One result can serve two investigations, and it is still one
+         * entry. Empty when the result matches no investigation.
+         */
+        public Result(String testCode, int repeatNo, Collection<Long> investigationIds) {
+            this(testCode, repeatNo);
+            this.investigationIds = copy(investigationIds);
+        }
+
         public String getTestCode() {
             return testCode;
         }
 
         public int getRepeatNo() {
             return repeatNo;
+        }
+
+        public List<Long> getInvestigationIds() {
+            return investigationIds;
         }
     }
 }
