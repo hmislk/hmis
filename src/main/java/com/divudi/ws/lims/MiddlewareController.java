@@ -251,22 +251,22 @@ public class MiddlewareController {
     }
 
     public Response processDimensionClinicalChemistrySystem(DataBundle dataBundle) {
-        saveResultsOfDataBundle("Dimension_Clinical_Chemistry_System", dataBundle);
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Dimension Clinical Chemistry System processed successfully.\"}").build();
     }
 
     public Response processGalleryIndiko(DataBundle dataBundle) {
-        saveResultsOfDataBundle("Gallery_Indiko", dataBundle);
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Gallery Indiko processed successfully.\"}").build();
     }
 
     public Response processCelltacMEK(DataBundle dataBundle) {
-        saveResultsOfDataBundle("Celltac_MEK", dataBundle);
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Celltac MEK processed successfully.\"}").build();
     }
 
     public Response processBA400(DataBundle dataBundle) {
-        saveResultsOfDataBundle("BA400", dataBundle);
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"BA400 processed successfully.\"}").build();
     }
 
@@ -276,7 +276,7 @@ public class MiddlewareController {
      * same whatever the outcome: a result that is not saved is written to the
      * server log (by addResultToReport), and only a fault of the server (an exception) gives an error.
      */
-    private void saveResultsOfDataBundle(String analyzerName, DataBundle dataBundle) {
+    private void saveResultsOfDataBundle(DataBundle dataBundle) {
         if (dataBundle.getResultsRecords() == null) {
             return;
         }
