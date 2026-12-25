@@ -16,73 +16,77 @@
                 <h:form>
 
                     <p:panel header="Patient Results - Single Test" >
-                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
-                            <p:outputLabel value="From" for="calFrom" />
-                            <p:calendar id="calFrom" value="#{patientInvestigationController.fromDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" styleClass="w-100" inputStyleClass="w-100" />
-                            <p:spacer width="50" />
-                            <p:outputLabel value="To" for="calTo" />
-                            <p:calendar id="calTo" value="#{patientInvestigationController.toDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" styleClass="w-100" inputStyleClass="w-100" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
+                        <p:panelGrid columns="2" styleClass="alignTop" style="width: 100%;">
+                            <p:panel header="Filters" >
 
-                            <p:outputLabel value="Report" for="acPt" />
-                            <p:autoComplete widgetVar="aPt" id="acPt" forceSelection="true" converter="ixcon"
-                                            value="#{investigationItemController.currentInvestigation}" 
-                                            completeMethod="#{investigationController.completeInvestigationsOfCurrentInstitution}" 
-                                            var="apt" itemLabel="#{apt.name}" 
-                                            itemValue="#{apt}" size="30" maxResults="10"  styleClass="w-100" inputStyleClass="w-100">
-                                <p:column headerText="Name" >
-                                    <h:outputLabel value="#{apt.name}" ></h:outputLabel>
-                                </p:column>
-                                <p:column headerText="Code" >
-                                    <h:outputLabel value="#{apt.code}" ></h:outputLabel>
-                                </p:column>
-                                <p:column headerText="Printing Name" >
-                                    <h:outputLabel value="#{apt.printName}" ></h:outputLabel>
-                                </p:column>
-                                <p:column headerText="Fill Name" >
-                                    <h:outputLabel value="#{apt.fullName}" ></h:outputLabel>
-                                </p:column>
-                                <p:ajax event="itemSelect" process="acPt" 
-                                        update=":#{p:resolveFirstComponentWithId('dtbItem',view).clientId}"/>
-                            </p:autoComplete>
-                            <p:spacer width="50" />
-                            <p:outputLabel value="Test" for="dtbItem" />
-                            <p:selectOneMenu  id="dtbItem" value="#{patientInvestigationController.currentInvestigationItem}" styleClass="w-100" >
-                                <f:selectItem itemLabel="Select" />
-                                <f:selectItems value="#{investigationItemController.userChangableItems}" var="ii" itemLabel="#{ii.name} - #{ii.ixItemType }" itemValue="#{ii}" />
-                            </p:selectOneMenu>
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-                        </h:panelGrid>
+                                <p:panelGrid columns="2" >
+                                    <p:commandButton ajax="false" value="Process" action="#{patientInvestigationController.listPatientReportItemValuesForASingleSelectedTest()}" >
+                                    </p:commandButton>
+                                    <p:commandButton ajax="false" value="Excel" 
+                                                      >
+                                        <p:dataExporter target="tbl" type="xlsx" fileName="Results" ></p:dataExporter>
+                                    </p:commandButton>
 
-                        <div class="d-flex flex-wrap my-2">
-                            <p:commandButton ajax="false" value="Process" icon="fas fa-cogs" styleClass="ui-button-success m-1"
-                                             action="#{patientInvestigationController.listPatientReportItemValuesForASingleSelectedTest()}" />
-                            <p:commandButton ajax="false" value="Excel" icon="fas fa-file-excel" styleClass="ui-button-info m-1">
-                                <p:dataExporter target="tbl" type="xlsx" fileName="Results" ></p:dataExporter>
-                            </p:commandButton>
-                        </div>
+                                    <h:outputLabel value="From" ></h:outputLabel>
+                                    <p:calendar value="#{patientInvestigationController.fromDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" ></p:calendar>
 
-                        <p:dataTable id="tbl" styleClass="p-datatable-sm" value="#{patientInvestigationController.patientReportItemValues}" var="v" >
-                            <p:column headerText="Age">
-                                <p:outputLabel value="#{v.patient.ageOnBilledDate(v.patientReport.patientInvestigation.billItem.bill.billDate)}" ></p:outputLabel>
+                                    <h:outputLabel value="To" ></h:outputLabel>
+                                    <p:calendar value="#{patientInvestigationController.toDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" ></p:calendar>
+
+                                    <h:outputLabel value="Report" ></h:outputLabel>
+                                    <p:autoComplete widgetVar="aPt" id="acPt" forceSelection="true" converter="ixcon"
+                                                    value="#{investigationItemController.currentInvestigation}" 
+                                                    completeMethod="#{investigationController.completeInvestigationsOfCurrentInstitution}" 
+                                                    var="apt" itemLabel="#{apt.name}" 
+                                                    itemValue="#{apt}" size="30" maxResults="10"  style="width: 400px;">
+                                        <p:column headerText="Name" >
+                                            <h:outputLabel value="#{apt.name}" ></h:outputLabel>
+                                        </p:column>
+                                        <p:column headerText="Code" >
+                                            <h:outputLabel value="#{apt.code}" ></h:outputLabel>
+                                        </p:column>
+                                        <p:column headerText="Printing Name" >
+                                            <h:outputLabel value="#{apt.printName}" ></h:outputLabel>
+                                        </p:column>
+                                        <p:column headerText="Fill Name" >
+                                            <h:outputLabel value="#{apt.fullName}" ></h:outputLabel>
+                                        </p:column>
+                                        <p:ajax event="itemSelect" process="acPt" 
+                                                update=":#{p:resolveFirstComponentWithId('dtbItem',view).clientId}"/>
+                                    </p:autoComplete> 
+
+                                    <h:outputLabel value="Test" ></h:outputLabel>
+                                    <p:selectOneMenu  id="dtbItem" value="#{patientInvestigationController.currentInvestigationItem}" style="width: 270px;" >
+                                        <f:selectItem itemLabel="Select" />
+                                        <f:selectItems value="#{investigationItemController.userChangableItems}" var="ii" itemLabel="#{ii.name} - #{ii.ixItemType }" itemValue="#{ii}" />
+                                    </p:selectOneMenu>
+
+                                </p:panelGrid>
+                            </p:panel>
+                            <p:panel header="Results" >
+                                <p:dataTable id="tbl" value="#{patientInvestigationController.patientReportItemValues}" var="v" >
+                                    <p:column headerText="Age">
+                                        <p:outputLabel value="#{v.patient.ageOnBilledDate(v.patientReport.patientInvestigation.billItem.bill.billDate)}" ></p:outputLabel>
                                       
-                            </p:column>
-                            <p:column headerText="Age in days">
-                                <p:outputLabel value="#{v.patient.ageInDaysOnBilledDate}" ></p:outputLabel>
-                            </p:column>
+                                    </p:column>
+                                    <p:column headerText="Age in days">
+                                        <p:outputLabel value="#{v.patient.ageInDaysOnBilledDate}" ></p:outputLabel>
+                                    </p:column>
                                     
-                            <p:column headerText="Sex">
-                                <p:outputLabel value="#{v.patient.person.sex}" ></p:outputLabel>
-                            </p:column>
-                            <p:column headerText="Value">
-                                <p:outputLabel value="#{v.value}" rendered="#{empty v.textWithoutNumber}" ></p:outputLabel>
-                                <p:outputLabel value="#{v.textWithoutNumber}" rendered="#{not empty v.textWithoutNumber}" ></p:outputLabel>
-                            </p:column>
-                        </p:dataTable>
+                                    <p:column headerText="Sex">
+                                        <p:outputLabel value="#{v.patient.person.sex}" ></p:outputLabel>
+                                    </p:column>
+                                    <p:column headerText="Value">
+                                        <p:outputLabel value="#{v.value}" ></p:outputLabel>
+                                    </p:column>
+                                </p:dataTable>
+
+
+                            </p:panel>
+
+
+                        </p:panelGrid>
+
                     </p:panel>
 
                 </h:form>

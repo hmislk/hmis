@@ -15,38 +15,31 @@
                 <h:form>
                     <p:panel header="Investigation Results" >
 
-                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
-                            <p:outputLabel value="Date From" for="calFrom" />
-                            <p:calendar id="calFrom" value="#{patientInvestigationController.fromDate}" pattern="yyyy-MM-dd" styleClass="w-100" inputStyleClass="w-100" />
-                            <p:spacer width="50" />
-                            <p:outputLabel value="Date To" for="calTo" />
-                            <p:calendar id="calTo" value="#{patientInvestigationController.toDate}" pattern="yyyy-MM-dd" styleClass="w-100" inputStyleClass="w-100" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-
-                            <p:outputLabel value="ID From" for="txtIdFrom" />
-                            <p:inputText id="txtIdFrom" value="#{patientInvestigationController.fromId}" styleClass="w-100" />
-                            <p:spacer width="50" />
-                            <p:outputLabel value="ID To" for="txtIdTo" />
-                            <p:inputText id="txtIdTo" value="#{patientInvestigationController.toId}" styleClass="w-100" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-                            <p:spacer width="50" />
-                        </h:panelGrid>
-
-                        <div class="d-flex flex-wrap align-items-center my-2">
+                        <p:panelGrid columns="2" >
+                            <p:outputLabel value="Date From" />
+                            <p:calendar value="#{patientInvestigationController.fromDate}" pattern="yyyy-MM-dd" />
+                            <p:outputLabel value="Date To" />
+                            <p:calendar value="#{patientInvestigationController.toDate}" pattern="yyyy-MM-dd" />
+                            <p:outputLabel value="ID From" />
+                            <p:inputText value="#{patientInvestigationController.fromId}" />
+                            <p:outputLabel value="ID To" />
+                            <p:inputText value="#{patientInvestigationController.toId}" />
+                            <p:spacer></p:spacer>
                             <p:commandButton ajax="false"
-                                             icon="fas fa-cogs"
-                                             styleClass="ui-button-success m-1"
                                              action="#{patientInvestigationController.fillPatientReportItemValues(patientInvestigationController.fromId, patientInvestigationController.toId, patientInvestigationController.fromDate, patientInvestigationController.toDate)}"
                                              value="Fill" />
-                            <p:commandButton value="Export" ajax="false" icon="fas fa-file-excel" styleClass="ui-button-info m-1">
+                            <p:spacer></p:spacer>
+                            <p:commandButton value="Export" ajax="false">
                                 <p:dataExporter target="tbl" type="xlsx" fileName="test_results" ></p:dataExporter>
+
                             </p:commandButton>
-                            <h:outputText value="Passed Time" styleClass="mx-2" />
+
+                            <p:outputLabel value="Passed Time" ></p:outputLabel>
                             <h:outputText id="txt_count" value="#{patientInvestigationController.number} - #{patientInvestigationController.patientReportItemValues eq null}" />
-                        </div>
+
+                        </p:panelGrid>
+
+
 
                         <p:poll interval="3" listener="#{patientInvestigationController.increment}" update="txt_count" />
 
@@ -55,8 +48,6 @@
 
                         <p:dataTable
                             id="tbl"
-                            styleClass="p-datatable-sm"
-                            paginatorPosition="bottom"
                             var="v" value="#{patientInvestigationController.patientReportItemValues}" rows="10"
                             rowKey="#{v.id}"
                             rowIndexVar="n"
@@ -99,8 +90,7 @@
                             </p:column>
 
                             <p:column headerText="Value">
-                                <h:outputText value="#{v.value}" rendered="#{empty v.textWithoutNumber}" />
-                                <h:outputText value="#{v.textWithoutNumber}" rendered="#{not empty v.textWithoutNumber}" />
+                                <h:outputText value="#{v.value}" />
                             </p:column>
 
 
