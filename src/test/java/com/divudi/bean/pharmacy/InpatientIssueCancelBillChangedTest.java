@@ -14,6 +14,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.ReentrantLock;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -62,19 +63,21 @@ public class InpatientIssueCancelBillChangedTest {
         return ((Map<Long, ReentrantLock>) f.get(null)).computeIfAbsent(billId, k -> new ReentrantLock());
     }
 
+    private final AtomicBoolean refused = new AtomicBoolean();
+
     /**
      * Starts the cancel while this thread holds the bill's lock, runs
      * {@code duringWait} once the cancel is queued on the lock, and then
      * releases the lock. Returns the messages of the cancel.
      */
-    private static List<String> cancelAfterWaiting(PharmacyBillSearch page, Long billId,
+    private List<String> cancelAfterWaiting(PharmacyBillSearch page, Long billId,
             Runnable duringWait, List<String> cancelled)
             throws ReflectiveOperationException, InterruptedException, ExecutionException, TimeoutException {
         RecordingFacesContext faces = new RecordingFacesContext();
         FutureTask<Void> task = new FutureTask<>(() -> {
             faces.install();
             try {
-                page.cancelIssueToBhtOnceWithTypedReason(cancelled::add);
+                refused.set(page.cancelIssueToBhtOnceWithTypedReason(cancelled::add));
             } finally {
                 faces.uninstall();
             }
@@ -109,6 +112,7 @@ public class InpatientIssueCancelBillChangedTest {
         List<String> messages = cancelAfterWaiting(page, 11L, () -> page.setBill(other), cancelled);
 
         assertEquals(Collections.singletonList(ShownBillCheck.DIFFERENT_BILL_MESSAGE), messages);
+        assertTrue(refused.get());
         assertTrue(cancelled.isEmpty());
         assertTrue(reads.isEmpty());
         assertEquals("other comment", other.getComments());
@@ -125,6 +129,7 @@ public class InpatientIssueCancelBillChangedTest {
         }, cancelled);
 
         assertTrue(messages.isEmpty());
+        assertFalse(refused.get());
         assertEquals(Collections.singletonList("typed reason"), cancelled);
         assertEquals(Collections.singletonList(13L), reads);
     }
