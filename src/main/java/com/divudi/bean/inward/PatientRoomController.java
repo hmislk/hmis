@@ -44,6 +44,9 @@ public class PatientRoomController implements Serializable {
     String selectText = "";
 
     public void edit(PatientRoom patientRoom) {
+        if (BhtSummeryController.stalePostWasRefused()) {
+            return;
+        }
         getFacade().edit(patientRoom);
     }
 

@@ -38,6 +38,26 @@ public class PaymentProcessingService {
         return payment;
     }
 
+    /**
+     * Fills one part of a Multiple Payment Methods payment. A Staff Welfare
+     * part saves the amount typed for that part, read with
+     * {@link ComponentDetail#amountForPaymentMethod()}. Other methods use the
+     * same rules as a single-method payment.
+     */
+    private void populatePartOfMultiplePayment(Payment payment, ComponentDetail part) {
+        PaymentMethod method = part.getPaymentMethod();
+        PaymentMethodData data = part.getPaymentMethodData();
+        if (method == PaymentMethod.Staff_Welfare) {
+            payment.setPaidValue(part.amountForPaymentMethod());
+            if (data != null) {
+                payment.setToStaff(data.getStaffWelfare().getToStaff());
+                payment.setComments(data.getStaffWelfare().getComment());
+            }
+            return;
+        }
+        populatePaymentDetails(payment, data, method);
+    }
+
     private void populatePaymentDetails(Payment payment, PaymentMethodData data, PaymentMethod method) {
         switch (method) {
             case Card:
@@ -119,7 +139,7 @@ public class PaymentProcessingService {
         if (method == PaymentMethod.MultiplePaymentMethods) {
             for (ComponentDetail cd : data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
                 Payment p = initPayment(bill, institution, department, creater, cd.getPaymentMethod());
-                populatePaymentDetails(p, cd.getPaymentMethodData(), cd.getPaymentMethod());
+                populatePartOfMultiplePayment(p, cd);
                 paymentFacade.create(p);
                 payments.add(p);
             }
