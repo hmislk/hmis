@@ -5,6 +5,7 @@ import static com.divudi.core.data.lab.InvestigationConsumptionUsageType.PATIENT
 import static com.divudi.core.data.lab.InvestigationConsumptionUsageType.QC;
 import static com.divudi.core.data.lab.InvestigationConsumptionUsageType.REPEAT;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.divudi.core.data.lab.InvestigationConsumptionAnalysisRow;
@@ -419,6 +420,39 @@ public class ReagentUsageServiceTest {
 
         assertEquals(0.7, total(lines, GLUCOSE_REAGENT), 1e-9);
         assertEquals(0.3, total(lines, CREATININE_REAGENT), 1e-9);
+    }
+
+    @Test
+    public void investigationRepeatQuantityIsReplacedWhenEachCodeHasItsOwnRepeatRule() {
+        // Section 8.4: each result has its own Repeat rule, so the investigation Repeat quantity is replaced.
+        analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, REPEAT, 0.3);
+        analyzerRule(CHEMISTRY, "CREA", CREATININE_REAGENT, REPEAT, 0.4);
+        investigationRule(LIPID, DILUENT, PATIENT_TEST, 1);
+        investigationRule(LIPID, DILUENT, REPEAT, 0.5);
+
+        List<ReagentUsageLine> lines = service.calculateUsage(
+                run(CHEMISTRY, REPEAT, Collections.singletonList(LIPID), resultOf("GLU", 0, LIPID), resultOf("CREA", 1, LIPID)));
+
+        assertEquals(1.0, total(lines, DILUENT), 1e-9);
+    }
+
+    @Test
+    public void testCodeMatchIgnoresUpperAndLowerCaseAndShowsUpperCase() {
+        analyzerRule(CHEMISTRY, "GLU", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
+        List<ReagentUsageLine> lines = service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, null, result("glu", 0)));
+        assertEquals(0.2, total(lines, GLUCOSE_REAGENT), 1e-9);
+        assertEquals("GLU", lines.get(0).getTestCode());
+    }
+
+    @Test
+    public void testCodeMatchIsTheSameAsEqualsIgnoreCaseForSharpSAndDottedI() {
+        analyzerRule(CHEMISTRY, "SS", GLUCOSE_REAGENT, PATIENT_TEST, 0.2);
+        assertFalse("\u00df".equalsIgnoreCase("SS"));
+        assertEquals(0.0, total(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, null, result("\u00df", 0))), GLUCOSE_REAGENT), 1e-9);
+
+        analyzerRule(CHEMISTRY, "i", CREATININE_REAGENT, PATIENT_TEST, 0.3);
+        assertTrue("\u0130".equalsIgnoreCase("i"));
+        assertEquals(0.3, total(service.calculateUsage(run(CHEMISTRY, PATIENT_TEST, null, result("\u0130", 0))), CREATININE_REAGENT), 1e-9);
     }
 
     @Test

@@ -114,9 +114,12 @@ public class ReagentUsageService {
     private static void addAnalyzerUsage(List<ReagentUsageLine> lines, LabRunUsageInput run, Map<String, List<ReagentRuleValue>> rules) {
         // Test code to (usage type to number of results)
         Map<String, Map<InvestigationConsumptionUsageType, Long>> counts = new LinkedHashMap<>();
+        // Key to the test code as the line shows it: the first received spelling, in upper case
+        Map<String, String> shown = new HashMap<>();
         for (LabRunUsageInput.Result result : run.getResults()) {
             String code = codeKey(result.getTestCode());
             if (code != null) {
+                shown.putIfAbsent(code, AnalyzerTestConsumptionService.normalizeTestCode(result.getTestCode()).toUpperCase(Locale.ROOT));
                 counts.computeIfAbsent(code, k -> new LinkedHashMap<>())
                         .merge(resultUsageType(run.getRunType(), result), 1L, Long::sum);
             }
@@ -125,7 +128,7 @@ public class ReagentUsageService {
         Map<InvestigationConsumptionUsageType, Set<Long>> counted = new EnumMap<>(InvestigationConsumptionUsageType.class);
         counts.forEach((code, byType) -> byType.forEach((usageType, count) -> {
             for (ReagentRuleValue rule : rulesFor(usageType, rules.get(code))) {
-                lines.add(toLine(rule, ReagentRuleLevel.ANALYZER_TEST, run, null, code, usageType, count));
+                lines.add(toLine(rule, ReagentRuleLevel.ANALYZER_TEST, run, null, shown.get(code), usageType, count));
                 counted.computeIfAbsent(rule.getUsageType(), k -> new HashSet<>()).add(rule.getReagentId());
             }
         }));
@@ -226,8 +229,7 @@ public class ReagentUsageService {
     }
 
     private static String codeKey(String testCode) {
-        String code = AnalyzerTestConsumptionService.normalizeTestCode(testCode);
-        return code == null ? null : code.toUpperCase(Locale.ROOT);
+        return AnalyzerTestConsumptionService.testCodeKey(testCode);
     }
 
     List<ReagentRuleValue> fetchAnalyzerRules(Set<Long> machineIds) {

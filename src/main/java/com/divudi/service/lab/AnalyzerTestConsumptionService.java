@@ -268,7 +268,7 @@ public class AnalyzerTestConsumptionService {
             if (code == null) {
                 continue;
             }
-            String key = code.toUpperCase(Locale.ROOT);
+            String key = testCodeKey(code);
             spelling.putIfAbsent(key, code);
             List<String> list = names.computeIfAbsent(key, k -> new ArrayList<>());
             String name = codeAndName[1] == null ? "" : ((String) codeAndName[1]).trim();
@@ -335,9 +335,27 @@ public class AnalyzerTestConsumptionService {
      * received result to a report item.
      */
     static boolean sameTestCode(String a, String b) {
-        String x = normalizeTestCode(a);
-        String y = normalizeTestCode(b);
-        return x == null ? y == null : x.equalsIgnoreCase(y);
+        return Objects.equals(testCodeKey(a), testCodeKey(b));
+    }
+
+    /**
+     * The key to compare test codes: the code without spaces at the ends, and
+     * each character as String.equalsIgnoreCase sees it. So two codes have the
+     * same key exactly when sameTestCode is true. Do not use String.toUpperCase
+     * here: it changes the length and the letters of some characters.
+     *
+     * @return the key, or null when the code is empty
+     */
+    static String testCodeKey(String testCode) {
+        String code = normalizeTestCode(testCode);
+        if (code == null) {
+            return null;
+        }
+        StringBuilder key = new StringBuilder(code.length());
+        for (int i = 0; i < code.length(); i++) {
+            key.append(Character.toLowerCase(Character.toUpperCase(code.charAt(i))));
+        }
+        return key.toString();
     }
 
     /**
@@ -349,7 +367,9 @@ public class AnalyzerTestConsumptionService {
         m.put("id", r.getId());
         m.put("analyzerId", r.getMachine() == null ? null : r.getMachine().getId());
         m.put("analyzer", r.getMachine() == null ? null : r.getMachine().getName());
-        m.put("testCode", r.getTestCode() == null ? EACH_RUN : r.getTestCode());
+        // The real value, null included. The scope says what a null code means.
+        m.put("testCode", r.getTestCode());
+        m.put("scope", r.getTestCode() == null ? EACH_RUN : "Test code");
         m.put("reagentId", r.getReagent() == null ? null : r.getReagent().getId());
         m.put("reagent", r.getReagent() == null ? null : r.getReagent().getName());
         m.put("usageType", r.getUsageType() == null ? null : r.getUsageType().name());

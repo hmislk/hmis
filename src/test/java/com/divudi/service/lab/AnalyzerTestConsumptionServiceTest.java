@@ -1,6 +1,8 @@
 package com.divudi.service.lab;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -120,12 +122,60 @@ public class AnalyzerTestConsumptionServiceTest {
     }
 
     @Test
-    public void auditOfARuleForEachRunNamesTheEmptyTestCode() {
+    public void auditOfARuleForEachRunKeepsTheTestCodeEmptyAndNamesTheScope() {
         service.add(values(null, "", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
         service.update(opened(1L), values(1L, "GLU", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
-        assertEquals("Each run", ((Map<?, ?>) auditAfter.get(0)).get("testCode"));
-        assertEquals("Each run", ((Map<?, ?>) auditBefore.get(1)).get("testCode"));
+        Map<?, ?> created = (Map<?, ?>) auditAfter.get(0);
+        assertNull(created.get("testCode"));
+        assertEquals("Each run", created.get("scope"));
+        assertEquals("Each run", ((Map<?, ?>) auditBefore.get(1)).get("scope"));
+        assertNull(((Map<?, ?>) auditBefore.get(1)).get("testCode"));
         assertEquals("GLU", ((Map<?, ?>) auditAfter.get(1)).get("testCode"));
+        assertEquals("Test code", ((Map<?, ?>) auditAfter.get(1)).get("scope"));
+        // The JSON writer of the audit service leaves out null, so the scope must show it
+        assertTrue(new com.google.gson.Gson().toJson(created).contains("\"scope\":\"Each run\""));
+    }
+
+    @Test
+    public void changeFromNoTestCodeToTheTextEachRunIsAudited() {
+        service.add(values(null, null, 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+        service.update(opened(1L), values(1L, "Each run", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+        assertEquals(2, audit.size());
+        assertEquals("Analyzer Reagent Rule Update 1", audit.get(1));
+        assertEquals("Each run", ((Map<?, ?>) auditAfter.get(1)).get("testCode"));
+        assertNull(((Map<?, ?>) auditBefore.get(1)).get("testCode"));
+    }
+
+    @Test
+    public void changeFromTheTextEachRunToNoTestCodeIsAudited() {
+        service.add(values(null, "Each run", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+        service.update(opened(1L), values(1L, null, 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+        assertEquals(2, audit.size());
+        assertEquals("Each run", ((Map<?, ?>) auditBefore.get(1)).get("testCode"));
+        assertNull(((Map<?, ?>) auditAfter.get(1)).get("testCode"));
+    }
+
+    @Test
+    public void testCodesAreEqualExactlyWhenEqualsIgnoreCaseSaysSo() {
+        assertTrue(AnalyzerTestConsumptionService.sameTestCode("GLU", "glu"));
+        assertTrue(AnalyzerTestConsumptionService.sameTestCode("\u0130", "i"));
+        assertFalse(AnalyzerTestConsumptionService.sameTestCode("\u00df", "SS"));
+        assertEquals(AnalyzerTestConsumptionService.testCodeKey("GLU"), AnalyzerTestConsumptionService.testCodeKey(" glu "));
+        assertEquals(AnalyzerTestConsumptionService.testCodeKey("\u0130"), AnalyzerTestConsumptionService.testCodeKey("i"));
+        assertNotEquals(AnalyzerTestConsumptionService.testCodeKey("\u00df"), AnalyzerTestConsumptionService.testCodeKey("SS"));
+        assertNull(AnalyzerTestConsumptionService.testCodeKey("  "));
+    }
+
+    @Test
+    public void suggestedCodesThatDifferOnlyByEqualsIgnoreCaseShowOnce() {
+        List<Object[]> rows = new ArrayList<>();
+        rows.add(new Object[]{"glu", "A"});
+        rows.add(new Object[]{"GLU", "B"});
+        rows.add(new Object[]{"\u00df", "C"});
+        rows.add(new Object[]{"SS", "D"});
+        Map<String, String> codes = AnalyzerTestConsumptionService.describeTestCodes(rows, new ArrayList<>());
+        assertEquals(3, codes.size());
+        assertTrue(codes.containsKey("glu"));
     }
 
     @Test
