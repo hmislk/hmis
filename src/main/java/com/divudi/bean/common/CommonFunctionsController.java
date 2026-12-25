@@ -64,7 +64,7 @@ public class CommonFunctionsController {
     
     public static String getDateTimeFormat(Date date) {
         String s = "";
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd hh:mm:ss a");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd hh:mm:ss a");
         s = d.format(date);
         return s;
     }

@@ -170,7 +170,7 @@ public class CommonFunctions {
     //----------Date Time Formats
     public static String getDateFormat(Date date) {
         String s = "";
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd");
         s = d.format(date);
         return s;
     }
