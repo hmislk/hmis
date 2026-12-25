@@ -7,12 +7,10 @@ package com.divudi.core.data.lab;
  */
 public enum AnalyzerConsumptionUsageType {
     STARTUP("Startup"),
-    QC("QC"),
-    CALIBRATION("Calibration"),
-    PATIENT_TEST("Patient Test"),
-    REPEAT("Repeat"),
+    MAINTENANCE("Maintenance"),
     BLANK("Blank"),
-    WASH("Wash");
+    WASH("Wash"),
+    SHUTDOWN("Shutdown");
 
     private final String label;
 

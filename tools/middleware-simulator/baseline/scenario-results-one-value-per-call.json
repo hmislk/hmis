@@ -1,0 +1,877 @@
+{
+ "case": "scenario-results-one-value-per-call",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"WBC\",\"resultValue\":0.0,\"resultValueString\":\"6.42\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "HGB", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "HCT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCV", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCH", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"RBC\",\"resultValue\":0.0,\"resultValueString\":\"4.61\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "HCT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCV", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCH", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"HGB\",\"resultValue\":0.0,\"resultValueString\":\"13.5\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCV", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCH", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"HCT\",\"resultValue\":0.0,\"resultValueString\":\"39.8\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCH", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"MCV\",\"resultValue\":0.0,\"resultValueString\":\"86.3\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"MCH\",\"resultValue\":0.0,\"resultValueString\":\"28.6\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"MCHC\",\"resultValue\":0.0,\"resultValueString\":\"33.2\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"PLT\",\"resultValue\":0.0,\"resultValueString\":\"251\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251", "doubleValue": 251.0, "retired": false},
+          {"item": "NEUT%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"NEUT%\",\"resultValue\":0.0,\"resultValueString\":\"55.1\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251", "doubleValue": 251.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"LYMPH%\",\"resultValue\":0.0,\"resultValueString\":\"33.0\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251", "doubleValue": 251.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"MONO%\",\"resultValue\":0.0,\"resultValueString\":\"8.1\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251", "doubleValue": 251.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "8.1", "doubleValue": 8.1, "retired": false},
+          {"item": "EO%", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"EO%\",\"resultValue\":0.0,\"resultValueString\":\"3.2\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251", "doubleValue": 251.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "8.1", "doubleValue": 8.1, "retired": false},
+          {"item": "EO%", "strValue": "3.2", "doubleValue": 3.2, "retired": false},
+          {"item": "BASO%", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "results-humacount5d",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"BASO%\",\"resultValue\":0.0,\"resultValueString\":\"0.6\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "6.42", "doubleValue": 6.42, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.5", "doubleValue": 13.5, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251", "doubleValue": 251.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "8.1", "doubleValue": 8.1, "retired": false},
+          {"item": "EO%", "strValue": "3.2", "doubleValue": 3.2, "retired": false},
+          {"item": "BASO%", "strValue": "0.6", "doubleValue": 0.6, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

@@ -1,0 +1,829 @@
+{
+ "cases": [
+  {
+   "id": "scenario-results-same-message-again",
+   "title": "The same message two times",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    },
+    {
+     "send": "results-indiko-plus",
+     "note": "same body and same analyzer time"
+    }
+   ],
+   "expected": "Same answer. One report, one value."
+  },
+  {
+   "id": "scenario-results-repeat-new-value",
+   "title": "A repeat with a new value",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    },
+    {
+     "send": "results-indiko-plus",
+     "replace": [
+      [
+       "\"resultValueString\":\"98.4\"",
+       "\"resultValueString\":\"105.2\""
+      ]
+     ],
+     "minutesLater": 30
+    }
+   ],
+   "expected": "One report. The new value is in place of the first value."
+  },
+  {
+   "id": "scenario-results-repeat-same-value",
+   "title": "A repeat with the same value and a later analyzer time",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    },
+    {
+     "send": "results-indiko-plus",
+     "minutesLater": 30
+    }
+   ],
+   "expected": "Same answer. One report, one value."
+  },
+  {
+   "id": "scenario-results-one-value-per-call",
+   "title": "A blood count in 13 calls",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-humacount5d"
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"RBC\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"4.61\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"HGB\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"13.5\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"HCT\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"39.8\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"MCV\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"86.3\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"MCH\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"28.6\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"MCHC\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"33.2\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"PLT\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"251\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"NEUT%\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"55.1\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"LYMPH%\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"33.0\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"MONO%\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"8.1\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"EO%\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"3.2\""
+      ]
+     ]
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"testCode\":\"WBC\"",
+       "\"testCode\":\"BASO%\""
+      ],
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"0.6\""
+      ]
+     ]
+    }
+   ],
+   "expected": "All values are in one report."
+  },
+  {
+   "id": "scenario-results-one-value-per-call-repeat",
+   "title": "One value for each call, then the same value again and a new value, with no analyzer time",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-humacount5d"
+    },
+    {
+     "send": "results-humacount5d"
+    },
+    {
+     "send": "results-humacount5d",
+     "replace": [
+      [
+       "\"resultValueString\":\"6.42\"",
+       "\"resultValueString\":\"7.10\""
+      ]
+     ]
+    }
+   ],
+   "expected": "One report. The last value is saved."
+  },
+  {
+   "id": "scenario-results-two-investigations",
+   "title": "One sample with two investigations. GLU is in both, UREA is in one",
+   "samples": {
+    "sampleId": [
+     "xl-200",
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-xl-200"
+    }
+   ],
+   "expected": "200 Success. One report for each investigation, and GLU is in both."
+  },
+  {
+   "id": "scenario-results-partly-known-codes",
+   "title": "One message with a known and an unknown test code",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-xl-200"
+    }
+   ],
+   "expected": "200. GLU Success, UREA Failure."
+  },
+  {
+   "id": "scenario-results-after-approval",
+   "title": "A result after the report is approved",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    },
+    {
+     "action": "approveReports"
+    },
+    {
+     "send": "results-indiko-plus",
+     "replace": [
+      [
+       "\"resultValueString\":\"98.4\"",
+       "\"resultValueString\":\"105.2\""
+      ]
+     ],
+     "minutesLater": 30
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235.",
+   "note": "The step approveReports sets the columns that the approval page sets. The server keeps rows in memory, so the approved investigation is a copy with a new number on the same sample."
+  },
+  {
+   "id": "scenario-results-same-message-after-approval",
+   "title": "The same message after the report is approved",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    },
+    {
+     "action": "approveReports"
+    },
+    {
+     "send": "results-indiko-plus"
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235.",
+   "note": "The step approveReports sets the columns that the approval page sets. The server keeps rows in memory, so the approved investigation is a copy with a new number on the same sample."
+  },
+  {
+   "id": "scenario-results-text-then-number",
+   "title": "A text result, then a number",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "special-results-text-value"
+    },
+    {
+     "send": "results-humacount5d"
+    }
+   ],
+   "expected": "One report. First the text with 0.0, then the number."
+  },
+  {
+   "id": "scenario-results-old-library-after-value",
+   "title": "A value, then a message of an old library with no resultValueString",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    },
+    {
+     "send": "library-1.1.1-to-1.1.3"
+    }
+   ],
+   "expected": "200 Success. As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "scenario-results-non-ascii-unit",
+   "title": "A unit with a letter that is not ASCII",
+   "samples": {
+    "sampleId": [
+     "humastar600"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-humastar600",
+     "replace": [
+      [
+       "\"resultValueString\":\"\\u003c2.3\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"mg/dL\"",
+       "\"resultValueString\":\"\\u003c2.3\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"µmol/L\""
+      ]
+     ]
+    }
+   ],
+   "expected": "200 Success. The answer has the same unit.",
+   "note": "The HumaStar600 program copies the unit of the analyzer and sends the body as UTF-8."
+  },
+  {
+   "id": "scenario-results-reported-as",
+   "title": "An investigation that is reported as another one",
+   "samples": {
+    "sampleId": [
+     "reported-as-indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "results-indiko-plus"
+    }
+   ],
+   "expected": "200 Success. The report has the format of the other investigation."
+  },
+  {
+   "id": "scenario-results-two-time-points",
+   "title": "Two samples of one investigation with two time points and the same test code",
+   "samples": {
+    "sampleId": [
+     "two-time-points/Fasting"
+    ],
+    "sampleId2": [
+     "two-time-points/After 2 hours"
+    ]
+   },
+   "steps": [
+    {
+     "send": "special-results-several-samples"
+    }
+   ],
+   "expected": "200 Success. One report. Each value is in the row of its own time point.",
+   "oneBill": true
+  },
+  {
+   "id": "scenario-orders-then-results",
+   "title": "The analyzer asks for the orders, then it sends the results",
+   "samples": {
+    "sampleId": [
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "orders-indiko-plus"
+    },
+    {
+     "send": "results-indiko-plus"
+    }
+   ],
+   "expected": "The order answer has the test codes. Then the result is saved."
+  },
+  {
+   "id": "scenario-observation-same-message-again",
+   "title": "The same HbA1c two times",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "steps": [
+    {
+     "send": "observation-d10-a1c"
+    },
+    {
+     "send": "observation-d10-a1c",
+     "minutesLater": 1,
+     "note": "the program sends a new issuedDate"
+    }
+   ],
+   "expected": "201 two times. One report."
+  },
+  {
+   "id": "scenario-observation-repeat-new-value",
+   "title": "HbA1c with a new value",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "steps": [
+    {
+     "send": "observation-d10-a1c"
+    },
+    {
+     "send": "observation-d10-a1c",
+     "replace": [
+      [
+       "\"observationValue\":\"5.6\"",
+       "\"observationValue\":\"6.1\""
+      ]
+     ],
+     "minutesLater": 30
+    }
+   ],
+   "expected": "201 two times. One report with the new value."
+  },
+  {
+   "id": "scenario-observation-after-approval",
+   "title": "HbA1c after the report is approved",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "steps": [
+    {
+     "send": "observation-d10-a1c"
+    },
+    {
+     "action": "approveReports"
+    },
+    {
+     "send": "observation-d10-a1c",
+     "replace": [
+      [
+       "\"observationValue\":\"5.6\"",
+       "\"observationValue\":\"6.1\""
+      ]
+     ],
+     "minutesLater": 30
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235.",
+   "note": "The step approveReports sets the columns that the approval page sets. The server keeps rows in memory, so the approved investigation is a copy with a new number on the same sample."
+  },
+  {
+   "id": "scenario-observation-d10-full-set",
+   "title": "The complete set that the newest D10 program sends for one sample",
+   "samples": {
+    "sampleId": [
+     "d10"
+    ]
+   },
+   "steps": [
+    {
+     "send": "observation-d10-a1c"
+    },
+    {
+     "send": "observation-d10-peak-time"
+    },
+    {
+     "send": "observation-d10-peak-height"
+    },
+    {
+     "send": "observation-d10-peak-area"
+    },
+    {
+     "send": "observation-d10-peak-areapct"
+    },
+    {
+     "send": "observation-d10-peak-total-area"
+    },
+    {
+     "send": "observation-d10-header-number"
+    },
+    {
+     "send": "observation-d10-header-text"
+    },
+    {
+     "send": "observation-d10-chromatogram"
+    }
+   ],
+   "expected": "201 for each number and for the image, 400 for the text. All values are in one report."
+  },
+  {
+   "id": "scenario-observation-two-investigations",
+   "title": "One sample with a D10 investigation and an investigation of another analyzer",
+   "samples": {
+    "sampleId": [
+     "d10",
+     "indiko"
+    ]
+   },
+   "steps": [
+    {
+     "send": "observation-d10-a1c"
+    }
+   ],
+   "expected": "201. Only the D10 investigation gets a report."
+  },
+  {
+   "id": "scenario-limsmw-oul-same-message-again",
+   "title": "The same BA 400 message two times",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "steps": [
+    {
+     "send": "limsmw-oul-r22-ba400"
+    },
+    {
+     "send": "limsmw-oul-r22-ba400"
+    }
+   ],
+   "expected": "200 two times. One report."
+  },
+  {
+   "id": "scenario-limsmw-oul-repeat-new-value",
+   "title": "A BA 400 repeat with a new value",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "steps": [
+    {
+     "send": "limsmw-oul-r22-ba400"
+    },
+    {
+     "send": "limsmw-oul-r22-ba400",
+     "replace": [
+      [
+       "||1.02|",
+       "||1.35|"
+      ]
+     ],
+     "minutesLater": 30
+    }
+   ],
+   "expected": "200 two times. One report with the new value."
+  },
+  {
+   "id": "scenario-limsmw-oul-text-value",
+   "title": "A BA 400 text value",
+   "samples": {
+    "sampleId": [
+     "ba400"
+    ]
+   },
+   "steps": [
+    {
+     "send": "limsmw-oul-r22-ba400",
+     "replace": [
+      [
+       "||1.02|",
+       "||<0.10|"
+      ]
+     ]
+    }
+   ],
+   "expected": "200. The text is saved with 0.0."
+  },
+  {
+   "id": "scenario-sysmex-tcpip-same-message-again",
+   "title": "The same Sysmex message two times",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "sysmex-tcpip-full-count"
+    },
+    {
+     "send": "sysmex-tcpip-full-count"
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "scenario-sysmex-tcpip-child-investigation",
+   "title": "The analyzer is on a child investigation",
+   "samples": {
+    "sampleId": [
+     "parent-of-blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "sysmex-tcpip-full-count"
+    }
+   ],
+   "expected": "200. The report has the format of the child."
+  },
+  {
+   "id": "scenario-mwapi-sysmex-two-messages",
+   "title": "The 191 byte message, then the 255 byte message two times",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-sysmex-191-bytes"
+    },
+    {
+     "send": "mwapi-sysmex-255-bytes"
+    },
+    {
+     "send": "mwapi-sysmex-255-bytes"
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "scenario-mwapi-sysmex-unknown-sample",
+   "title": "A Sysmex sample number that does not exist",
+   "samples": {
+    "sampleId": [
+     "blood-count"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-sysmex-255-bytes",
+     "replace": [
+      [
+       "{{sampleIdPadded15}}",
+       "{{unknownSampleIdPadded15}}"
+      ]
+     ]
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "scenario-mwapi-dimension-same-message-again",
+   "title": "The same Dimension result two times",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-dimension-result"
+    },
+    {
+     "send": "mwapi-dimension-result"
+    }
+   ],
+   "expected": "Accepted two times. One report."
+  },
+  {
+   "id": "scenario-mwapi-dimension-repeat-new-value",
+   "title": "A Dimension repeat with a new value",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-dimension-result"
+    },
+    {
+     "send": "mwapi-dimension-result",
+     "replace": [
+      [
+       "\u001c98\u001c",
+       "\u001c105\u001c"
+      ]
+     ],
+     "minutesLater": 30
+    }
+   ],
+   "expected": "Accepted two times. One report with the new value."
+  },
+  {
+   "id": "scenario-mwapi-dimension-unknown-sample",
+   "title": "A Dimension result with a sample number that does not exist",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-dimension-result",
+     "replace": [
+      [
+       "{{sampleId}}",
+       "{{unknownSampleId}}"
+      ]
+     ]
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "scenario-mwapi-dimension-control-number",
+   "title": "A Dimension result with a control number that is not a number",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-dimension-result",
+     "replace": [
+      [
+       "{{sampleId}}",
+       "MWSIMQC"
+      ]
+     ]
+    }
+   ],
+   "expected": "As recorded in the baseline. Hardening, tracked under #27235."
+  },
+  {
+   "id": "scenario-mwapi-dimension-poll-waiting-sample",
+   "title": "A Dimension poll when one sample waits",
+   "samples": {
+    "sampleId": [
+     "dimension"
+    ]
+   },
+   "steps": [
+    {
+     "send": "mwapi-dimension-poll-ready"
+    },
+    {
+     "send": "mwapi-dimension-poll-ready"
+    }
+   ],
+   "expected": "The first answer has the orders, the second answer has none.",
+   "waitingForDimension": true
+  }
+ ]
+}

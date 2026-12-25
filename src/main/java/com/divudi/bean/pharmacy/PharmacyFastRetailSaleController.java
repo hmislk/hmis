@@ -1349,6 +1349,12 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
             return true;
         }
 
+        String staffWelfarePartError = staffWelfarePartError(getPaymentMethod(), paymentMethodData);
+        if (staffWelfarePartError != null) {
+            JsfUtil.addErrorMessage(staffWelfarePartError);
+            return true;
+        }
+
         if (configOptionApplicationController.getBooleanValueByKey("Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)) {
             if (paymentMethod == PaymentMethod.Cash) {
                 if (cashPaid == 0.0) {
@@ -1363,6 +1369,38 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         }
 
         return false;
+    }
+
+    /**
+     * Checks each Staff Welfare part of a Multiple Payment Methods payment
+     * with the same rules and messages as PharmacySaleController: the part
+     * needs an amount and a staff member, and the amount must fit in the
+     * staff member's annual welfare. Returns the error message, or null when
+     * all parts are valid or the payment is not Multiple Payment Methods.
+     */
+    static String staffWelfarePartError(PaymentMethod method, PaymentMethodData data) {
+        if (method != PaymentMethod.MultiplePaymentMethods || data == null) {
+            return null;
+        }
+        List<ComponentDetail> parts = data.getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails();
+        if (parts == null) {
+            return null;
+        }
+        for (ComponentDetail cd : parts) {
+            if (cd == null || cd.getPaymentMethod() != PaymentMethod.Staff_Welfare) {
+                continue;
+            }
+            ComponentDetail welfare = cd.getPaymentMethodData() == null ? null : cd.getPaymentMethodData().getStaffWelfare();
+            if (welfare == null || welfare.getTotalValue() == 0.0 || welfare.getToStaff() == null) {
+                return "Please fill the Paying Amount and Staff Name";
+            }
+            Staff welfareStaff = welfare.getToStaff();
+            double utilized = Math.abs(welfareStaff.getAnnualWelfareUtilized());
+            if (utilized + welfare.getTotalValue() > welfareStaff.getAnnualWelfareQualified()) {
+                return "No enough credit.";
+            }
+        }
+        return null;
     }
 
     private void savePreBillFinallyForRetailSale(Patient pt) {
