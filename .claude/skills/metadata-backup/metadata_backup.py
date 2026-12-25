@@ -8,14 +8,16 @@ import argparse
 import datetime
 import gzip
 import os
+import secrets
 import shutil
 import socket
 import subprocess
 import sys
+import tempfile
 
 # Tables copied in full. A table that is in no list gets its structure only.
 FULL = set("""
-agentsfees allowedpaymentmethod appointmentscheduledateoverride appointmentscheduleinstance
+agentsfees allowedpaymentmethod appointmentscheduledateoverride
 appointmentscheduletemplate area category categoryitem componentasignment databasemigration
 defaultservicedepartment denomination department departmentmachine designcomponent
 designcomponentassignment designcomponentchoice documenttemplate fee feevalue hrmvariables
@@ -50,8 +52,26 @@ PARTIAL = {
     "triggersubscription": "WEBUSER_ID IN ({u})",
 }
 
-SECRET_KEYS = r"(- Username|- Password|Email Gateway - URL|API Key|GitHub Token|Client ID|Client Secret)$"
+SECRET_KEYS = (r"(- Username|- Password|Gateway Username|Gateway API Password|- Access Token|- Refresh Token"
+               r"|API Key|GitHub Token|Client ID|Client Secret|Merchant ID|(SMS|Email|Payment).*Gateway.*URL)$")
 SECRET_COLUMNS = r"(PASSWORD$|SENDINGUSERNAME$|^SMSUSERNAME$|^ENCRPTIONKEY$|APIKEY$)"
+
+# Two-factor enrollment of the kept user: the secret is tied to the source server's key.
+TWO_FACTOR = {"TWOFACTORREQUIRED": "0", "TWOFACTORENROLLED": "0", "TWOFACTORSECRET": "NULL",
+              "TWOFACTORENROLLEDAT": "NULL", "TWOFACTORLASTUSEDSTEP": "NULL", "TWOFACTORFAILEDATTEMPTS": "0",
+              "TWOFACTORLOCKED": "0", "TWOFACTORLOCKEDAT": "NULL", "TWOFACTORMOBILE": "NULL",
+              "TWOFACTORMOBILEVERIFIEDAT": "NULL", "TWOFACTORSETUPWINDOWSTARTEDAT": "NULL"}
+
+
+def in_git_tree(path):
+    path = os.path.realpath(path)
+    while True:
+        if os.path.exists(os.path.join(path, ".git")):
+            return True
+        parent = os.path.dirname(path)
+        if parent == path:
+            return False
+        path = parent
 
 p = argparse.ArgumentParser(description=__doc__)
 p.add_argument("--db", required=True, help="local source schema")
@@ -59,6 +79,9 @@ p.add_argument("--user", required=True, help="HMIS web user to keep")
 p.add_argument("--mysql-user", required=True)
 p.add_argument("--out", default=os.path.expanduser("~/hmis-metadata-backups"))
 a = p.parse_args()
+if in_git_tree(a.out):
+    sys.exit("--out is inside a git working tree: refused")
+os.umask(0o077)  # backup files are for this account only
 
 if not os.environ.get("MYSQL_PWD"):
     sys.exit("MYSQL_PWD is not set (use cred-run.sh)")
@@ -115,14 +138,16 @@ tables = [t for t in tables if t not in scratch_tables]
 full = [t for t in tables if t.lower() in FULL]
 partial = [t for t in tables if t.lower() in PARTIAL]
 
-os.makedirs(a.out, exist_ok=True)
-stamp = datetime.datetime.now().strftime("%Y%m%d-%H%M")
-base = os.path.join(a.out, "%s-metadata-%s" % (a.db, stamp)).replace("\\", "/")
-raw, clean, final = base + ".raw.sql", base + ".sql", base + ".sql.gz"
-tmp = "zz_metabk_%d" % os.getpid()
+os.makedirs(a.out, mode=0o700, exist_ok=True)
+name = "%s-metadata-%s-%s.sql.gz" % (a.db, datetime.datetime.now().strftime("%Y%m%d-%H%M%S"), secrets.token_hex(3))
+final = os.path.join(a.out, name).replace("\\", "/")
+# Intermediate files (the raw one holds secrets) live in a private directory that is always removed.
+work = tempfile.mkdtemp(prefix=".work-", dir=a.out)
+raw, clean, packed = (os.path.join(work, f).replace("\\", "/") for f in ("raw.sql", "clean.sql", "clean.sql.gz"))
+tmp = "zz_metabk_%d_%s" % (os.getpid(), secrets.token_hex(3))
 
-sql("CREATE DATABASE %s" % tmp)
 try:
+    sql("CREATE DATABASE %s" % tmp)
     with open(raw, "wb") as out:
         dump(["--no-data"] + ["--ignore-table=%s.%s" % (a.db, t) for t in scratch_tables] + [a.db], out)
         dump(["--no-create-info", "--skip-triggers", a.db] + full, out)
@@ -148,34 +173,47 @@ try:
             fix.append("UPDATE `%s` SET `%s`=NULL;" % (t, c))
     fix.append("UPDATE configoption SET OPTIONVALUE='' WHERE OPTIONKEY REGEXP '%s';" % SECRET_KEYS)
     fix.append("UPDATE configoption SET OPTIONVALUE='false' WHERE OPTIONKEY LIKE 'SMS Sent Using%';")
+    fix.append("UPDATE configoption SET OPTIONVALUE='false' WHERE OPTIONKEY IN "
+               "('Enable authenticator app two-factor login',"
+               "'Require authenticator app two-factor login for all users');")
+    for t, c in sql("SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS "
+                    "WHERE TABLE_SCHEMA='%s' AND LOWER(TABLE_NAME)='webuser'" % tmp):
+        if c.upper() in TWO_FACTOR:
+            fix.append("UPDATE `%s` SET `%s`=%s;" % (t, c, TWO_FACTOR[c.upper()]))
     sql("\n".join(fix), tmp)
+    count = lambda t, db: int(sql("SELECT COUNT(*) FROM `%s`" % t, db)[0][0])
+    staged = {t: count(t, tmp) for t in tables}  # what the file must give back
 
     with open(clean, "wb") as out:
         dump([tmp], out)
-    with open(clean, "rb") as src, gzip.open(final, "wb") as dst:
+    with open(clean, "rb") as src, gzip.open(packed, "wb") as dst:
         shutil.copyfileobj(src, dst)
     os.remove(clean)
 
     # Check the file itself: load it into the emptied temporary schema.
     sql("DROP DATABASE %s; CREATE DATABASE %s" % (tmp, tmp))
-    load(final, tmp, gzip.open)
-    count = lambda t, db: int(sql("SELECT COUNT(*) FROM `%s`" % t, db)[0][0])
+    load(packed, tmp, gzip.open)
     failed, rows = [], {}
     for t in tables:
-        rows[t] = count(t, tmp)
-        if t in full and rows[t] != count(t, a.db):
-            failed.append("%s: %d rows, source differs" % (t, rows[t]))
-        if t not in filled and rows[t]:
-            failed.append("%s must be empty: %d rows" % (t, rows[t]))
+        n = rows[t.lower()] = count(t, tmp)
+        if n != staged[t]:
+            failed.append("%s: %d rows, expected %d" % (t, n, staged[t]))
+        if t not in filled and n:
+            failed.append("%s must be empty: %d rows" % (t, n))
     if rows.get("webuser") != len(users):
         failed.append("webuser rows: %s" % rows.get("webuser"))
+    if not failed:
+        os.rename(packed, final)  # only a checked file is published
 finally:
-    sql("DROP DATABASE IF EXISTS %s" % tmp)
-    for f in (raw, clean):
-        if os.path.exists(f):
-            os.remove(f)
+    try:
+        sql("DROP DATABASE IF EXISTS %s" % tmp)
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+        if os.path.exists(work):
+            print("WARNING: delete by hand, it may hold secrets: " + work, file=sys.stderr)
 
-print("backup: %s (%.1f MB)" % (final, os.path.getsize(final) / 1048576))
+if not failed:
+    print("backup: %s (%.1f MB)" % (final, os.path.getsize(final) / 1048576))
 print("tables: %d, with data: %d" % (len(tables), sum(1 for n in rows.values() if n)))
 for t in ("item", "category", "fee", "feevalue", "reportitem", "itembatch", "stock",
           "institution", "department", "configoption", "webuser", "person", "staff",

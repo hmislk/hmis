@@ -14,7 +14,7 @@ bash ~/.claude/hooks/cred-run.sh <credentials-file> <mysql-password-key> MYSQL_P
   python -I .claude/skills/metadata-backup/metadata_backup.py --db <schema> --mysql-user <mysql-user> --user <hmis-web-user>
 ```
 
-Option: `--out` (default `~/hmis-metadata-backups`, keep it outside every repo). Exit code 0 and `check: PASS` mean the file loaded again and the counts are correct.
+Option: `--out` (default `~/hmis-metadata-backups`; a path inside a git working tree is refused). Exit code 0 and `check: PASS` mean the file loaded again and the counts are correct. A failed check writes no file.
 
 It refuses a server that is not on this machine. Never point it at staging or production.
 
@@ -27,7 +27,7 @@ It refuses a server that is not on this machine. Never point it at staging or pr
 | The chosen web user, that person and staff record, privileges, departments, preferences | Only that user |
 | Patients, other persons, doctors, other users, bills, payments, drawers, histories, logins, audit, SMS, email | Structure only |
 
-References to removed rows are set to NULL. Passwords, API keys and gateway user names are cleared, and SMS sending is switched off. The chosen user's password hash stays, so that user can sign in.
+References to removed rows are set to NULL. Passwords, API keys, tokens and gateway user names are cleared, and SMS sending is switched off. The chosen user's password hash stays, so that user can sign in. Two-factor login is switched off and that user's enrollment is removed, because it works only on the source server.
 
 ## Restore
 
