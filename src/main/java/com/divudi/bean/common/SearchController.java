@@ -232,6 +232,8 @@ public class SearchController implements Serializable {
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Controllers">
     @Inject
+    private SmsController smsController;
+    @Inject
     private BillBeanController billBean;
     @Inject
     private BillController billController;
@@ -1268,6 +1270,7 @@ public class SearchController implements Serializable {
     }
 
     public String navigateToFailedSmsList() {
+        smsController.cancelResend();
         return "/analytics/sms_faild?faces-redirect=true";
     }
 
