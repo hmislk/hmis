@@ -8,7 +8,8 @@
 --
 -- UNIVERSAL: detects actual table-name case via INFORMATION_SCHEMA so this works on both
 -- case-sensitive (Linux, lower_case_table_names=0) and case-insensitive (Windows/Azure) MySQL.
--- The new table is created in the same case as the existing WEBUSER table.
+-- The new table is created in the same case as the existing WEBUSER table (HEX makes the
+-- comparison case-sensitive with every collation).
 -- No foreign keys, like the other hand-made tables. utf8mb4, because an analyzer can send
 -- a test code with letters that latin1 does not have.
 
@@ -19,7 +20,7 @@ SET @webuser_table = (
     WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'WEBUSER' LIMIT 1
 );
 
-SET @atc_table = IF(@webuser_table = UPPER(@webuser_table), 'ANALYZERTESTCONSUMPTION', 'analyzertestconsumption');
+SET @atc_table = IF(HEX(@webuser_table) = HEX(UPPER(@webuser_table)), 'ANALYZERTESTCONSUMPTION', 'analyzertestconsumption');
 SET @exists = (
     SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
     WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZERTESTCONSUMPTION'
