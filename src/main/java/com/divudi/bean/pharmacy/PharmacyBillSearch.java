@@ -4083,7 +4083,7 @@ public class PharmacyBillSearch implements Serializable {
         // reAddToStock moves the original's link; keep the surgery header to recompute it after.
         final Bill headerBeforeCancel = issue.getForwardReferenceBill();
         Bill newlyCreatedCancellationBill = getPharmacyBean().reAddToStock(issue, getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PHISSCAN);
-        newlyCreatedCancellationBill.setForwardReferenceBill(issue.getForwardReferenceBill());
+        newlyCreatedCancellationBill.setForwardReferenceBill(headerBeforeCancel);
         newlyCreatedCancellationBill.setBillTypeAtomic(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
         newlyCreatedCancellationBill.setDeptId(deptId);
         newlyCreatedCancellationBill.setReferenceBill(issue);
