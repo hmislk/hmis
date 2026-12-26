@@ -175,6 +175,10 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
+    private com.divudi.core.facade.BillFinanceDetailsFacade billFinanceDetailsFacade;
+    @EJB
+    private com.divudi.core.facade.BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
+    @EJB
     private ItemFacade itemFacade;
     @EJB
     private StockFacade stockFacade;
@@ -3096,6 +3100,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return null;
         }
         savePreBillItemsFinally(tmpBillItems);
+        recordPreBillFinanceDetails();
         setPrintBill(getBillFacade().find(getPreBill().getId()));
         if (configOptionController.getBooleanValueByKey("Enable token system in sale for cashier", false)) {
             if (getPatient() != null) {
@@ -3319,6 +3324,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
             return;
         }
         savePreBillItemsFinally(tmpBillItems);
+        recordPreBillFinanceDetails();
         Long id = getPreBill().getId();
         if (id == null) {
             JsfUtil.addErrorMessage("Pre-bill is not persisted; cannot load for printing");
@@ -4086,6 +4092,47 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         t.setBill(getPreBill());
         tokenController.save(t);
     }
+
+    public com.divudi.core.facade.BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
+    }
+
+    public com.divudi.core.facade.BillItemFinanceDetailsFacade getBillItemFinanceDetailsFacade() {
+        return billItemFinanceDetailsFacade;
+    }
+
+    /**
+     * Writes BillFinanceDetails and BillItemFinanceDetails on the PRE_TO_SETTLE_AT_CASHIER pre-bill,
+     * with the same values and signs as the sale bill (stock out = negative), so F-15 can count the
+     * sale stock value on the pre-bill day (#26965). Uses updateRetailSaleFinanceDetails.
+     */
+    private void recordPreBillFinanceDetails() {
+        Bill pb = getPreBill();
+        if (pb == null || pb.getBillItems() == null || pb.getBillItems().isEmpty()) {
+            return;
+        }
+        updateRetailSaleFinanceDetails(pb);
+        // A new finance details row is saved with create() before it is linked; edit() would save a
+        // copy and leave the original without an id, so a later edit saved one more copy (#26965).
+        // The link is set after create(), so the persist does not cascade to the detached bill.
+        for (BillItem bi : pb.getBillItems()) {
+            if (bi.hasBillItemFinanceDetails() && bi.getBillItemFinanceDetails().getId() == null) {
+                BillItemFinanceDetails newBifd = bi.getBillItemFinanceDetails();
+                newBifd.setBillItem(null);
+                getBillItemFinanceDetailsFacade().create(newBifd);
+                bi.setBillItemFinanceDetails(newBifd);
+            }
+            getBillItemFacade().edit(bi);
+        }
+        BillFinanceDetails newBfd = pb.getBillFinanceDetails();
+        if (newBfd != null && newBfd.getId() == null) {
+            newBfd.setBill(null);
+            getBillFinanceDetailsFacade().create(newBfd);
+            pb.setBillFinanceDetails(newBfd);
+        }
+        getBillFacade().edit(pb);
+    }
+
 
     /**
      * Updates BillFinanceDetails for retail sales by calculating from existing

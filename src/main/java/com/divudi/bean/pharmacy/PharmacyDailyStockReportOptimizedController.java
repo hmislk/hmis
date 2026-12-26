@@ -247,6 +247,12 @@ public class PharmacyDailyStockReportOptimizedController implements Serializable
                 startOfTheDay, endOfTheDay, null, null, department, null, null, null);
         dailyStockBalanceReport.setPreBillStockMovementsBundle(preBillBundle);
 
+        // STEP 4C: Sales stock side for the closing check (#26965). Stock counts on the day it
+        // moved: pre-bill, put back to stock, items-only return. Money columns are not changed.
+        PharmacyBundle salesStockBundle = pharmacyService.fetchPharmacyF15SalesStockBundleDto(
+                startOfTheDay, endOfTheDay, null, null, department, null, null, null);
+        dailyStockBalanceReport.setSalesStockBundle(salesStockBundle);
+
         // STEP 5: Fetch Purchase Data (only completed bills)
         stepStartTime = System.currentTimeMillis();
         System.out.println("\n🔄 STEP 5: Fetching PURCHASE data (completed=true only)...");

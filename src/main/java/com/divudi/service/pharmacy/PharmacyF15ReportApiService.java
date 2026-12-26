@@ -102,6 +102,11 @@ public class PharmacyF15ReportApiService {
                 .fetchPharmacyF15StockMovementBundleDto(
                         startOfDay, endOfDay, null, null, department, null, null, null);
 
+        // Sales stock side for the closing check: stock counts on the day it moved (#26965)
+        PharmacyBundle salesStockBundle = pharmacyService
+                .fetchPharmacyF15SalesStockBundleDto(
+                        startOfDay, endOfDay, null, null, department, null, null, null);
+
         // Closing stock (same as Step 8 in JSF controller)
         double closingRetail = stockHistoryFacade.calculateStockValueAtRetailRateOptimized(nextDayStart, departmentId);
         double closingCost = stockHistoryFacade.calculateStockValueAtCostRateOptimized(nextDayStart, departmentId);
@@ -120,7 +125,7 @@ public class PharmacyF15ReportApiService {
         dto.setClosingStock(new StockValueDTO(closingRetail, closingCost, closingPurchase));
         dto.setBalanceCheck(buildBalanceCheck(
                 openingRetail, closingRetail,
-                salesBundle, purchasesBundle, transfersBundle, adjustmentsBundle));
+                salesBundle, salesStockBundle, purchasesBundle, transfersBundle, adjustmentsBundle));
         dto.setPreBillStockMovements(buildBundleDTO(preBillBundle));
 
         return dto;
@@ -188,10 +193,11 @@ public class PharmacyF15ReportApiService {
 
     private BalanceCheckDTO buildBalanceCheck(
             double openingRetail, double closingRetail,
-            PharmacyBundle sales, PharmacyBundle purchases,
+            PharmacyBundle sales, PharmacyBundle salesStock, PharmacyBundle purchases,
             PharmacyBundle transfers, PharmacyBundle adjustments) {
 
-        double salesRetail = bundleTotalRetail(sales);
+        double salesRetail = round2(com.divudi.core.data.pharmacy.DailyStockBalanceReport.salesStockValueForClosingCheck(
+                sales, salesStock, com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate));
         double purchasesRetail = bundleTotalRetail(purchases);
         double transfersRetail = bundleTotalRetail(transfers);
         double adjustmentsRetail = bundleTotalRetail(adjustments);
