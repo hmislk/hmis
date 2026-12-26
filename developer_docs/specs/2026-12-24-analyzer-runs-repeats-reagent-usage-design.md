@@ -248,7 +248,7 @@ An investigation such as a lipid profile has several analytes, and each has its 
 
 1. **Analyzer and test code** (`AnalyzerTestConsumption` with a test code). Counted for each run result with that code. For chemistry and immunoassay.
 2. **Analyzer, no test code** (`AnalyzerTestConsumption` with a null test code). Counted one time for each run. For haematology: one aspiration that gives 20 values counts one time.
-3. **Investigation** (the existing `InvestigationConsumption`). The fallback when the analyzer has no rule, and the rule for manual methods. Counted one time for each run for each patient investigation.
+3. **Investigation** (the existing `InvestigationConsumption`). The rule for manual methods, for an analyzer with no rule, and for the tests that have no rule when the analyzer has rules for some test codes only. Counted one time for each run for each patient investigation. An analyzer with a level 2 rule does not use level 3.
 4. **Analyzer tasks** (the existing `AnalyzerConsumption` and `AnalyzerEvent` counts). No change.
 
 ### 8.4 Usage calculation [P]
@@ -257,7 +257,16 @@ Usage = the sum, over the runs in the period, of rule quantity multiplied by the
 
 Duplicate messages, IGNORED results, retired runs and plain edits never count.
 
-Manual methods: usage = baseline manual runs multiplied by the PATIENT_TEST quantity, plus "Record repeat" runs multiplied by the REPEAT quantity. If there is no REPEAT rule, use the PATIENT_TEST quantity. A partial manual repeat counts as one repeat of the investigation.
+A repeat uses all PATIENT_TEST rules in full, and adds all REPEAT rules. The REPEAT quantity is only what a repeat uses in addition. If there is no REPEAT rule, a repeat uses the PATIENT_TEST rules only. This is the same at levels 1, 2 and 3 and for manual methods. Example: PATIENT_TEST is 1 mL and REPEAT is 0.5 mL. One test and one repeat use 1 + (1 + 0.5) = 2.5 mL.
+
+An analyzer with rules for some test codes only:
+
+- A test code has its own rule for a usage type when level 1 has a rule of that type for it. A PATIENT_TEST rule is also the rule for a repeat. A REPEAT rule does not replace the PATIENT_TEST quantity.
+- The investigation rule counts when one or more tests of the investigation in the run have no rule of their own. It counts one time, not one time for each test.
+- A reagent that level 1 counted for a test of the investigation does not count again at level 3 for that investigation in that run.
+- Example: GLU has a rule of 0.2 mL of reagent A. The investigation has a rule of 1 mL of A and 5 mL of B. A run with GLU and UREA uses 0.2 mL of A and 5 mL of B.
+
+Manual methods: a baseline manual run counts as a patient test. A "Record repeat" run counts as a repeat. A partial manual repeat counts as one repeat of the investigation.
 
 Example: a report has values from analyzer A (10 tests) and analyzer B (3 tests). B repeats. The result is one more run for B, with three results that have `repeatNo = 1`. Only the rules of B apply again.
 

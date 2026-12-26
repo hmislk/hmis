@@ -1,0 +1,394 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/admin/lims/index.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+
+    <ui:define name="subcontent">
+
+        <h:panelGroup rendered="#{not analyzerTestConsumptionController.authorized}">
+            <h:outputText value="You need the Lab Administration privilege for this page." />
+        </h:panelGroup>
+
+        <h:panelGroup rendered="#{analyzerTestConsumptionController.authorized}">
+            <style>
+                /* A long name ends before the arrow of the closed box. */
+                #frmReagentRules .ui-selectonemenu-label, #frmEditRule .ui-selectonemenu-label {
+                    text-overflow: ellipsis;
+                }
+                /* The fields scroll in a low window. The title and the buttons stay visible. */
+                .rule-dialog {
+                    display: flex;
+                    flex-direction: column;
+                    max-height: calc(100vh - 8rem);
+                }
+                .rule-dialog-fields {
+                    flex: 0 1 auto;
+                    min-height: 0;
+                    overflow-y: auto;
+                    padding: 0 .25rem;
+                }
+            </style>
+            <h:outputScript>
+                // The typed test code stays, unless the user selects a row with a click, or with the arrow keys and Enter.
+                function keepTypedTestCode(event, input) {
+                    var list = $(PrimeFaces.escapeClientId(input.id.replace(/_input$/, '_panel')));
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        input.rowByArrow = true;
+                    } else if (event.key === 'Enter' || event.key === 'NumpadEnter') {
+                        if (!input.rowByArrow) {
+                            // The mouse pointer can highlight a row without a click.
+                            list.find('.ui-state-highlight').removeClass('ui-state-highlight');
+                        }
+                        input.rowByArrow = false;
+                    } else if (event.key === 'Escape') {
+                        if (list.is(':visible')) {
+                            // Close the list only, not the window.
+                            event.stopPropagation();
+                        }
+                    } else {
+                        input.rowByArrow = false;
+                    }
+                }
+            </h:outputScript>
+
+            <h:form id="frmReagentRules">
+                <p:growl id="growl" />
+
+                <p:panel>
+                    <f:facet name="header">
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-flask" />
+                                <h:outputText value="Analyzer Reagent Rules" />
+                            </div>
+                        </div>
+                    </f:facet>
+
+                    <div class="mb-2">
+                        <h:outputText id="txtHelp"
+                                      value="Enter a test code for chemistry and immunoassay (counts each result). Keep the test code empty for haematology (counts one time for each run)." />
+                        <h:outputText id="txtHelpOrder"
+                                      styleClass="d-block"
+                                      value="For the same reagent and usage type, a rule with a test code is used before an each-run rule." />
+                        <h:outputText id="txtHelpRepeat"
+                                      styleClass="d-block"
+                                      value="For Repeat, enter only what a repeat uses in addition to the Patient Test quantity." />
+                    </div>
+
+                    <div class="row">
+
+                        <div class="col-12 col-xl-4">
+                            <p:panel id="gpDetail" styleClass="w-100">
+                                <f:facet name="header">
+                                    <div class="d-flex justify-content-between align-items-center w-100">
+                                        <h:outputText value="Rule Details" />
+                                        <p:commandButton id="btnAdd"
+                                                         value="Add New"
+                                                         icon="fa fa-plus"
+                                                         title="Clear the form to add a new rule"
+                                                         styleClass="ui-button-secondary"
+                                                         action="#{analyzerTestConsumptionController.prepareAdd()}"
+                                                         process="@this"
+                                                         update=":frmReagentRules:gpDetail :frmReagentRules:growl">
+                                            <p:resetInput target=":frmReagentRules:gpDetail" />
+                                        </p:commandButton>
+                                    </div>
+                                </f:facet>
+                                <p:panelGrid columns="2" layout="tabular"
+                                             style="table-layout: fixed"
+                                             columnClasses="col-4, col-8" styleClass="w-100 ui-noborder">
+
+                                    <p:outputLabel for="cmbAnalyzer" value="Analyzer" />
+                                    <p:selectOneMenu id="cmbAnalyzer"
+                                                     autoWidth="false"
+                                                     value="#{analyzerTestConsumptionController.current.machine}"
+                                                     filter="true"
+                                                     filterMatchMode="contains"
+                                                     styleClass="w-100">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{machineController.items}" var="m" itemValue="#{m}" itemLabel="#{m.name}" />
+                                        <p:ajax event="change"
+                                                listener="#{analyzerTestConsumptionController.onAnalyzerChange()}"
+                                                process="@this"
+                                                update=":frmReagentRules:tbl" />
+                                    </p:selectOneMenu>
+
+                                    <p:outputLabel for="acTestCode" value="Test Code" />
+                                    <p:autoComplete id="acTestCode"
+                                                    value="#{analyzerTestConsumptionController.current.testCode}"
+                                                    completeMethod="#{analyzerTestConsumptionController.completeTestCode}"
+                                                    var="testCode"
+                                                    itemLabel="#{testCode}"
+                                                    itemValue="#{testCode}"
+                                                    forceSelection="false"
+                                                    autoHighlight="false"
+                                                    autoSelection="false"
+                                                    onkeydown="keepTypedTestCode(event, this)"
+                                                    minQueryLength="1"
+                                                    maxResults="20"
+                                                    maxlength="255"
+                                                    placeholder="Empty = each run"
+                                                    title="The code that the analyzer sends with the result. Keep it empty for a rule for each run."
+                                                    styleClass="w-100" inputStyleClass="w-100">
+                                        <p:column>
+                                            <h:outputText value="#{testCode}" />
+                                        </p:column>
+                                        <p:column>
+                                            <h:outputText value="#{analyzerTestConsumptionController.testCodeSource(testCode)}" />
+                                        </p:column>
+                                    </p:autoComplete>
+
+                                    <p:outputLabel for="acReagent" value="Reagent" />
+                                    <p:autoComplete id="acReagent"
+                                                    value="#{analyzerTestConsumptionController.current.reagent}"
+                                                    completeMethod="#{analyzerTestConsumptionController.completeReagent}"
+                                                    var="reagent"
+                                                    itemLabel="#{reagent.name}"
+                                                    itemValue="#{reagent}"
+                                                    forceSelection="true"
+                                                    minQueryLength="2"
+                                                    maxResults="30"
+                                                    placeholder="Type the reagent name or code"
+                                                    styleClass="w-100" inputStyleClass="w-100" />
+
+                                    <p:outputLabel for="cmbUsageType" value="Usage Type" />
+                                    <p:selectOneMenu id="cmbUsageType"
+                                                     autoWidth="false"
+                                                     value="#{analyzerTestConsumptionController.current.usageType}"
+                                                     styleClass="w-100">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{analyzerTestConsumptionController.usageTypes}" var="ut" itemValue="#{ut}" itemLabel="#{ut.label}" />
+                                    </p:selectOneMenu>
+
+                                    <p:outputLabel for="txtQuantity" value="Quantity" />
+                                    <p:inputNumber id="txtQuantity"
+                                                   value="#{analyzerTestConsumptionController.current.quantity}"
+                                                   decimalPlaces="10"
+                                                   padControl="false"
+                                                   autocomplete="off"
+                                                   styleClass="w-100"
+                                                   inputStyleClass="w-100 text-end" />
+
+                                    <p:outputLabel for="cmbUnit" value="Unit" />
+                                    <p:selectOneMenu id="cmbUnit"
+                                                     autoWidth="false"
+                                                     value="#{analyzerTestConsumptionController.current.unit}"
+                                                     filter="true"
+                                                     filterMatchMode="contains"
+                                                     styleClass="w-100">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{measurementUnitController.issueUnits}" var="u" itemValue="#{u}" itemLabel="#{u.name}" />
+                                    </p:selectOneMenu>
+                                </p:panelGrid>
+
+                                <div class="d-flex justify-content-end mt-2">
+                                    <p:commandButton id="btnSave"
+                                                     value="Save"
+                                                     icon="fa fa-save"
+                                                     title="Save the rule"
+                                                     styleClass="ui-button-success"
+                                                     style="min-width:120px"
+                                                     action="#{analyzerTestConsumptionController.save()}"
+                                                     process="gpDetail"
+                                                     update="gpDetail tbl growl" />
+                                    <p:defaultCommand target="btnSave" scope="gpDetail" />
+                                </div>
+                            </p:panel>
+                        </div>
+
+                        <div class="col-12 col-xl-8">
+                            <p:dataTable id="tbl"
+                                         widgetVar="tblRules"
+                                         summary="Reagent rules of the selected analyzer"
+                                         value="#{analyzerTestConsumptionController.items}"
+                                         var="rule"
+                                         rowKey="#{rule.id}"
+                                         rows="20"
+                                         paginator="true"
+                                         paginatorPosition="bottom"
+                                         rowsPerPageTemplate="20,50,100"
+                                         emptyMessage="No rules. Select an analyzer to see its rules."
+                                         styleClass="p-datatable-sm"
+                                         tableStyle="table-layout: auto"
+                                         size="small">
+                                <f:facet name="header">
+                                    <h:outputText id="txtRulesOf"
+                                                  styleClass="text-break"
+                                                  value="#{empty analyzerTestConsumptionController.current.machine ? 'Rules' : 'Rules of '.concat(analyzerTestConsumptionController.current.machine.name)}" />
+                                </f:facet>
+                                <p:column headerText="Test Code" sortBy="#{rule.testCode}" filterBy="#{empty rule.testCode ? 'Each run' : rule.testCode}" filterMatchMode="contains" styleClass="text-break" width="19%">
+                                    <h:outputText value="#{empty rule.testCode ? 'Each run' : rule.testCode}" />
+                                </p:column>
+                                <p:column headerText="Reagent" sortBy="#{rule.reagent.name}" filterBy="#{rule.reagent.name}" filterMatchMode="contains" styleClass="text-break" width="25%">
+                                    <h:outputText value="#{rule.reagent.name}" />
+                                </p:column>
+                                <p:column headerText="Usage Type" sortBy="#{rule.usageType}" width="17%">
+                                    <h:outputText value="#{rule.usageType.label}" />
+                                </p:column>
+                                <p:column headerText="Quantity" styleClass="text-end text-nowrap" width="13%">
+                                    <h:outputText value="#{rule.quantity}">
+                                        <f:convertNumber minFractionDigits="0" maxFractionDigits="4" />
+                                    </h:outputText>
+                                </p:column>
+                                <p:column headerText="Unit" styleClass="text-break" width="10%">
+                                    <h:outputText value="#{rule.unit.name}" />
+                                </p:column>
+                                <p:column headerText="Actions" width="16%" styleClass="text-center text-nowrap">
+                                    <p:commandButton id="btnEdit"
+                                                     icon="fa fa-pencil"
+                                                     title="Edit the #{rule.usageType.label} rule of #{rule.reagent.name} for #{empty rule.testCode ? 'each run' : rule.testCode}"
+                                                     styleClass="ui-button-warning ui-button-sm"
+                                                     action="#{analyzerTestConsumptionController.toEdit(rule)}"
+                                                     process="@this"
+                                                     update=":frmEditRule:gpEdit :frmReagentRules:tbl :frmReagentRules:growl">
+                                        <p:resetInput target=":frmEditRule:gpEdit" />
+                                    </p:commandButton>
+                                    <p:commandButton id="btnDelete"
+                                                     icon="fa fa-trash"
+                                                     title="Delete the #{rule.usageType.label} rule of #{rule.reagent.name} for #{empty rule.testCode ? 'each run' : rule.testCode}"
+                                                     styleClass="ui-button-danger ui-button-sm ms-1"
+                                                     action="#{analyzerTestConsumptionController.retire(rule)}"
+                                                     process="@this"
+                                                     update=":frmReagentRules:tbl :frmReagentRules:growl"
+                                                     onclick="if (!confirm('Delete this rule?'))
+                                                                 return false;" />
+                                </p:column>
+                            </p:dataTable>
+                        </div>
+
+                    </div>
+                </p:panel>
+            </h:form>
+
+            <h:form id="frmEditRule">
+                <p:dialog id="dlgEditRule"
+                          widgetVar="dlgEditRule"
+                          header="Edit Rule"
+                          modal="true"
+                          resizable="false"
+                          responsive="true"
+                          closeOnEscape="true"
+                          width="560">
+                    <p:ajax event="close"
+                            listener="#{analyzerTestConsumptionController.cancelEdit()}"
+                            process="@this" />
+                    <p:growl id="growlEdit" />
+                    <h:panelGroup id="gpEdit" layout="block" styleClass="rule-dialog">
+                        <div class="rule-dialog-fields">
+                            <p:panelGrid columns="2" layout="tabular"
+                                         style="table-layout: fixed"
+                                         columnClasses="w-25, w-75" styleClass="w-100 ui-noborder"
+                                         rendered="#{analyzerTestConsumptionController.editing ne null}">
+
+                                <p:outputLabel value="Analyzer" />
+                                <h:outputText styleClass="text-break" value="#{analyzerTestConsumptionController.editing.machine.name}" />
+
+                                <p:outputLabel for="acEditTestCode" value="Test Code" />
+                                <p:autoComplete id="acEditTestCode"
+                                                value="#{analyzerTestConsumptionController.editing.testCode}"
+                                                completeMethod="#{analyzerTestConsumptionController.completeTestCode}"
+                                                var="testCode"
+                                                itemLabel="#{testCode}"
+                                                itemValue="#{testCode}"
+                                                forceSelection="false"
+                                                autoHighlight="false"
+                                                autoSelection="false"
+                                                onkeydown="keepTypedTestCode(event, this)"
+                                                minQueryLength="1"
+                                                maxResults="20"
+                                                maxlength="255"
+                                                placeholder="Empty = each run"
+                                                title="The code that the analyzer sends with the result. Keep it empty for a rule for each run."
+                                                styleClass="w-100" inputStyleClass="w-100">
+                                    <p:column>
+                                        <h:outputText value="#{testCode}" />
+                                    </p:column>
+                                    <p:column>
+                                        <h:outputText value="#{analyzerTestConsumptionController.testCodeSource(testCode)}" />
+                                    </p:column>
+                                </p:autoComplete>
+
+                                <p:outputLabel for="acEditReagent" value="Reagent" />
+                                <p:autoComplete id="acEditReagent"
+                                                value="#{analyzerTestConsumptionController.editing.reagent}"
+                                                completeMethod="#{analyzerTestConsumptionController.completeReagent}"
+                                                var="reagent"
+                                                itemLabel="#{reagent.name}"
+                                                itemValue="#{reagent}"
+                                                forceSelection="true"
+                                                minQueryLength="2"
+                                                maxResults="30"
+                                                placeholder="Type the reagent name or code"
+                                                styleClass="w-100" inputStyleClass="w-100" />
+
+                                <p:outputLabel for="cmbEditUsageType" value="Usage Type" />
+                                <p:selectOneMenu id="cmbEditUsageType"
+                                                 autoWidth="false"
+                                                 value="#{analyzerTestConsumptionController.editing.usageType}"
+                                                 styleClass="w-100">
+                                    <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                    <f:selectItems value="#{analyzerTestConsumptionController.usageTypes}" var="ut" itemValue="#{ut}" itemLabel="#{ut.label}" />
+                                </p:selectOneMenu>
+
+                                <p:outputLabel for="txtEditQuantity" value="Quantity" />
+                                <h:panelGroup layout="block" styleClass="d-flex gap-2 w-100">
+                                    <p:inputNumber id="txtEditQuantity"
+                                                   value="#{analyzerTestConsumptionController.editing.quantity}"
+                                                   decimalPlaces="10"
+                                                   padControl="false"
+                                                   autocomplete="off"
+                                                   style="flex: 1 1 0; min-width: 0;"
+                                                   inputStyleClass="w-100 text-end" />
+                                    <p:selectOneMenu id="cmbEditUnit"
+                                                     autoWidth="false"
+                                                     value="#{analyzerTestConsumptionController.editing.unit}"
+                                                     filter="true"
+                                                     filterMatchMode="contains"
+                                                     title="Unit"
+                                                     style="flex: 1 1 0; min-width: 0;">
+                                        <f:selectItem itemLabel="Unit" noSelectionOption="true" />
+                                        <f:selectItems value="#{measurementUnitController.issueUnits}" var="u" itemValue="#{u}" itemLabel="#{u.name}" />
+                                    </p:selectOneMenu>
+                                </h:panelGroup>
+
+                                <p:outputLabel value="Created By" />
+                                <h:outputText value="#{analyzerTestConsumptionController.editing.creater.webUserPerson.name}" />
+
+                                <p:outputLabel value="Created At" />
+                                <h:outputText value="#{analyzerTestConsumptionController.editing.createdAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </p:panelGrid>
+                        </div>
+
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <p:commandButton id="btnEditCancel"
+                                             value="Cancel"
+                                             icon="fa fa-times"
+                                             title="Close without saving"
+                                             styleClass="ui-button-secondary"
+                                             type="button"
+                                             onclick="PF('dlgEditRule').hide();" />
+                            <p:commandButton id="btnEditSave"
+                                             value="Update"
+                                             icon="fa fa-save"
+                                             title="Save the changes to this rule"
+                                             styleClass="ui-button-success"
+                                             style="min-width:120px"
+                                             action="#{analyzerTestConsumptionController.saveEdit()}"
+                                             process="gpEdit"
+                                             update="gpEdit growlEdit :frmReagentRules:tbl" />
+                            <p:defaultCommand target="btnEditSave" scope="gpEdit" />
+                        </div>
+                    </h:panelGroup>
+                </p:dialog>
+            </h:form>
+        </h:panelGroup>
+
+    </ui:define>
+
+</ui:composition>
