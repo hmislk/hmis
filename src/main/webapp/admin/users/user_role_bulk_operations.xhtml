@@ -17,7 +17,7 @@
                     <na:not_authorize />
                 </h:panelGroup>
 
-                <h:panelGroup rendered="#{webUserController.hasPrivilege('AdminManagingUsers')}" layout="block">
+                <h:panelGroup rendered="#{webUserController.hasPrivilege('AdminManagingUsers')}" layout="block" styleClass="container-fluid">
                     <h:form id="frmBulk">
 
                         <p:messages id="messages" showDetail="true" closable="true" />
