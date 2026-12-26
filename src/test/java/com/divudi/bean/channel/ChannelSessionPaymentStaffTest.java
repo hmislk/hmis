@@ -1,5 +1,6 @@
 package com.divudi.bean.channel;
 
+import com.divudi.core.entity.ServiceSession;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.channel.SessionInstance;
 import org.junit.jupiter.api.Test;
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ChannelSessionPaymentStaffTest {
 
     @Test
-    void sessionDoctorComesBeforeTheSelectedDoctor() {
+    void sessionDoctorThenSetupDoctorThenSelectedDoctor() {
         Staff sessionDoctor = new Staff();
         Staff selectedDoctor = new Staff();
         SessionInstance session = new SessionInstance();
@@ -30,6 +31,12 @@ class ChannelSessionPaymentStaffTest {
         controller.setCurrentStaff(selectedDoctor);
         controller.setSessionInstance(session);
         assertSame(selectedDoctor, controller.getSessionPaymentStaff());
+
+        Staff setupDoctor = new Staff();
+        ServiceSession setup = new ServiceSession();
+        setup.setStaff(setupDoctor);
+        session.setOriginatingSession(setup);
+        assertSame(setupDoctor, controller.getSessionPaymentStaff());
 
         session.setStaff(sessionDoctor);
         assertSame(sessionDoctor, controller.getSessionPaymentStaff());
