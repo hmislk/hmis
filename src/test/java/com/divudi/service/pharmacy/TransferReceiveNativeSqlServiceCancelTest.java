@@ -332,6 +332,23 @@ class TransferReceiveNativeSqlServiceCancelTest {
     }
 
     @Test
+    void twoIssueLinesOfTheSameBatchAreNotAddedTogether() throws Exception {
+        issuedLines.add(new Object[]{12L, 10.0});
+        // line 11 has 6 units left and line 12 has 2, so 8 together
+        receivedLines.add(new Object[]{11L, 4.0});
+        receivedLines.add(new Object[]{12L, 8.0});
+        TransferReceiveItemRowDto row = line(12L, 3, 1);
+        row.setItemBatchId(2L); // the one batch of both issue lines
+
+        assertRefused(TransferReceiveNativeSqlService.OVER_RECEIVE_MESSAGE, null, row);
+
+        // the same when line 12 has no units left
+        receivedLines.set(1, new Object[]{12L, 10.0});
+
+        assertRefused(TransferReceiveNativeSqlService.OVER_RECEIVE_MESSAGE, null, row);
+    }
+
+    @Test
     void lineThatIsNotOfTheIssueIsRefused() throws Exception {
         assertRefused(TransferReceiveNativeSqlService.OVER_RECEIVE_MESSAGE, null, line(99L, 1, 1));
     }
