@@ -44,6 +44,10 @@ import com.divudi.core.facade.PatientSampleFacade;
 import com.divudi.core.facade.ReportItemFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ResultNumber;
+import com.divudi.core.util.UnsavedResultLog;
+import com.divudi.service.lab.AnalyzerResultReceivingService;
+import com.divudi.service.lab.AnalyzerResultSaveException;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.InvestigationItemValueType;
@@ -109,6 +113,8 @@ public class PatientInvestigationController implements Serializable {
      */
     @EJB
     private PatientInvestigationFacade ejbFacade;
+    @EJB
+    private AnalyzerResultReceivingService analyzerResultReceivingService;
     @EJB
     PatientReportFacade prFacade;
     @EJB
@@ -991,7 +997,21 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public boolean addResultsToReportsForDimension(String sampleId, String testStr, String result, String unit, String error) {
-        boolean temFlag = false;
+        boolean saved;
+        try {
+            saved = saveResultForDimension(sampleId, testStr, result);
+        } catch (RuntimeException e) {
+            UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
+            throw e;
+        }
+        if (!saved) {
+            // A result that is not saved is written to the server log; the answer is false as before
+            UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
+        }
+        return saved;
+    }
+
+    private boolean saveResultForDimension(String sampleId, String testStr, String result) {
         long sid;
         try {
             sid = Long.parseLong(sampleId);
@@ -1001,68 +1021,66 @@ public class PatientInvestigationController implements Serializable {
         PatientSample ps = getPatientSampleFromId(sid);
 
         if (ps == null) {
-            return temFlag;
+            return false;
         }
 
         List<PatientSampleComponant> pscs = getPatientSampleComponents(ps);
 
         if (pscs == null) {
-            return temFlag;
+            return false;
         }
         List<PatientInvestigation> ptixs = getPatientInvestigations(pscs);
         if (ptixs == null || ptixs.isEmpty()) {
-            return temFlag;
+            return false;
         }
+        // The investigations on a Dimension are found before the transaction starts.
+        List<Long> dimensionInvestigationIds = new ArrayList<>();
         for (PatientInvestigation pi : ptixs) {
-            List<PatientReport> prs = new ArrayList<>();
             if (pi.getInvestigation().getMachine() != null && pi.getInvestigation().getMachine().getName().toLowerCase().contains("dim")) {
-                PatientReport tpr;
-                tpr = patientReportController.getUnapprovedPatientReport(pi);
-                if (tpr == null) {
-                    tpr = patientReportController.createNewPatientReport(pi, pi.getInvestigation());
-                }
-                prs.add(tpr);
+                dimensionInvestigationIds.add(pi.getId());
             }
-            for (PatientReport rtpr : prs) {
-                for (PatientReportItemValue priv : rtpr.getPatientReportItemValues()) {
-                    if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
-                        String test;
-                        test = priv.getInvestigationItem().getResultCode();
+        }
+        if (dimensionInvestigationIds.isEmpty()) {
+            return false;
+        }
+        // One transaction for this result: the investigations are locked in ascending id order,
+        // and the values are all saved or none.
+        try {
+            return analyzerResultReceivingService.runLocked(dimensionInvestigationIds,
+                    locked -> addResultToLockedDimensionInvestigations(locked, ps, testStr, result));
+        } catch (AnalyzerResultSaveException e) {
+            throw e.getOriginal();
+        }
+    }
 
-                        if (test == null || test.trim().isEmpty()) {
-                            test = priv.getInvestigationItem().getTest().getCode().toUpperCase();
-                        }
+    private boolean addResultToLockedDimensionInvestigations(List<PatientInvestigation> lockedInvestigations,
+            PatientSample ps, String testStr, String result) {
+        boolean temFlag = false;
+        for (PatientInvestigation pi : lockedInvestigations) {
+            PatientReport rtpr = analyzerResultReceivingService.findOrCreateUnapprovedReport(pi, null,
+                    () -> patientReportController.createNewPatientReport(pi, pi.getInvestigation()));
+            for (PatientReportItemValue priv : rtpr.getPatientReportItemValues()) {
+                if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
+                    String test = AnalyzerResultReceivingService.testCodeOf(priv.getInvestigationItem());
 
-                        if (test.equalsIgnoreCase(testStr)) {
-                            if (ps.getInvestigationComponant() == null || priv.getInvestigationItem().getSampleComponent() == null) {
-                                priv.setStrValue(result);
-                                double dbl = 0d;
-                                try {
-                                    dbl = Double.parseDouble(result);
-                                } catch (Exception ignored) {
-                                }
-                                priv.setDoubleValue(dbl);
-                                temFlag = true;
-                            } else if (priv.getInvestigationItem().getSampleComponent().equals(ps.getInvestigationComponant())) {
-                                priv.setStrValue(result);
-                                double dbl = 0d;
-                                try {
-                                    dbl = Double.parseDouble(result);
-                                } catch (Exception ignored) {
-                                }
-                                priv.setDoubleValue(dbl);
-                                temFlag = true;
-                            }
+                    if (test != null && test.equalsIgnoreCase(testStr)) {
+                        if (ps.getInvestigationComponant() == null || priv.getInvestigationItem().getSampleComponent() == null) {
+                            priv.setStrValue(result);
+                            priv.setDoubleValue(ResultNumber.parseOrNull(result));
+                            temFlag = true;
+                        } else if (priv.getInvestigationItem().getSampleComponent().equals(ps.getInvestigationComponant())) {
+                            priv.setStrValue(result);
+                            priv.setDoubleValue(ResultNumber.parseOrNull(result));
+                            temFlag = true;
                         }
                     }
                 }
-                rtpr.setDataEntered(true);
-                rtpr.setDataEntryAt(new Date());
-                rtpr.setDataEntryComments("Initial Results were taken from Analyzer through Middleware");
-                getPrFacade().edit(rtpr);
             }
+            rtpr.setDataEntered(true);
+            rtpr.setDataEntryAt(new Date());
+            rtpr.setDataEntryComments("Initial Results were taken from Analyzer through Middleware");
+            getPrFacade().edit(rtpr);
         }
-
         return temFlag;
     }
 

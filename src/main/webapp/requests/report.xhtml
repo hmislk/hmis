@@ -158,8 +158,11 @@
                                                 <h:outputLabel value="#{prv.displayValue}" 
                                                                style="z-index: 1000;"
 
-                                                               rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired ne true}" 
+                                                               rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired ne true and empty prv.textWithoutNumber}" 
                                                                escape="false" />
+                                                <h:outputLabel value="#{prv.textWithoutNumber}"
+                                                               style="z-index: 1000;"
+                                                               rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired ne true and not empty prv.textWithoutNumber}" />
                                             </h:panelGroup>
                                         </ui:repeat>
                                         <ui:repeat  value="#{patientReportController.pageOneItemValues}" var="prv" >
