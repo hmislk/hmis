@@ -4,7 +4,8 @@ import javax.ejb.ApplicationException;
 
 /**
  * Business error of the native Transfer Issue settle (nothing to issue, over-issue,
- * insufficient stock, lock conflict with another user; #26371). It is an application
+ * insufficient stock, lock conflict with another user; #26371), also used when a
+ * Transfer Receive is refused because its issue is cancelled (#27289). It is an application
  * exception, so the caller gets this type and its message (not an EJBException
  * wrapper), and the settle transaction is rolled back.
  */
