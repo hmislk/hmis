@@ -49,7 +49,7 @@ public class PatientReportControllerTextResultTest {
     }
 
     @Test
-    public void calculationOfANumberAndOfAnEmptyValueIsAsBefore() {
+    public void calculationFormatsANumberAndKeepsAnEmptyValueEmpty() {
         PatientReportItemValue number = value(5.14, "5.14");
         number.getInvestigationItem().setFormatString("0.0");
         PatientReportController.applyTypedValue(number);
@@ -58,7 +58,14 @@ public class PatientReportControllerTextResultTest {
         PatientReportItemValue empty = value(null, null);
         empty.getInvestigationItem().setFormatString("0.0");
         PatientReportController.applyTypedValue(empty);
-        assertEquals(0.0, empty.getDoubleValue());
+        assertNull(empty.getDoubleValue());
+        assertNull(empty.getStrValue());
+        // The user cleared a saved number: its old text goes too, because charts read it as a fallback
+        PatientReportItemValue cleared = value(null, "5.1");
+        cleared.getInvestigationItem().setFormatString("0.0");
+        PatientReportController.applyTypedValue(cleared);
+        assertNull(cleared.getDoubleValue());
+        assertNull(cleared.getStrValue());
     }
 
     private static PatientReportController withTemplateReport(PatientReportItemValue result) throws Exception {

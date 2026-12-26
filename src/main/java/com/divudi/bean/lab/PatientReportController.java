@@ -983,9 +983,14 @@ public class PatientReportController implements Serializable {
             }
         } else if (hasFormat && item.getIxItemValueType() == InvestigationItemValueType.Double) {
             Double numberWithLargeNumberOfDecimals = priv.getDoubleValue();
-            Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
-            priv.setDoubleValue(numberWithFormatter);
-            priv.setStrValue(numberWithFormatter + "");
+            if (numberWithLargeNumberOfDecimals != null) {
+                Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
+                priv.setDoubleValue(numberWithFormatter);
+                priv.setStrValue(numberWithFormatter + "");
+            } else if (parseTypedNumber(priv.getStrValue()) != null) {
+                // The user cleared the number: flags and charts must not read its old text
+                priv.setStrValue(null);
+            }
         }
     }
 
