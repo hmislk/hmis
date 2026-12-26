@@ -7,6 +7,7 @@ package com.divudi.ejb;
 
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
+import com.divudi.bean.common.SmsResendNumbers;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.Sms;
@@ -26,6 +27,8 @@ import javax.ejb.Asynchronous;
 import javax.ejb.EJB;
 import javax.ejb.Schedule;
 import javax.ejb.Stateless;
+import javax.ejb.TransactionAttribute;
+import javax.ejb.TransactionAttributeType;
 import javax.persistence.TemporalType;
 import java.io.BufferedReader;
 import java.io.DataOutputStream;
@@ -462,15 +465,22 @@ public class SmsManagerEjb {
         final String body;
         /** True when the body was cut at MAX_BODY_LENGTH. */
         final boolean truncated;
+        /** True when the call got no answer in time (a timeout or a broken connection). Delivery is then not known (#27097). */
+        final boolean noAnswer;
 
         GatewayReply(int code, String body) {
             this(code, body, false);
         }
 
         GatewayReply(int code, String body, boolean truncated) {
+            this(code, body, truncated, false);
+        }
+
+        GatewayReply(int code, String body, boolean truncated, boolean noAnswer) {
             this.code = code;
             this.body = body == null ? "" : body;
             this.truncated = truncated;
+            this.noAnswer = noAnswer;
         }
 
         boolean isOk() {
@@ -540,7 +550,40 @@ public class SmsManagerEjb {
     }
 
     static GatewayReply noAnswer(Exception e) {
-        return new GatewayReply(-1, "No answer from the gateway (" + e.getClass().getSimpleName() + ")");
+        return new GatewayReply(-1, "No answer from the gateway (" + e.getClass().getSimpleName() + ")", false,
+                isNoAnswerException(e));
+    }
+
+    /**
+     * True when the error means the gateway may have taken the SMS but did not answer in time
+     * (a timeout, or a connection cut after the request). False when the request cannot have
+     * reached the gateway (no route, connection refused, unknown host): that SMS was not sent (#27097).
+     */
+    static boolean isNoAnswerException(Exception e) {
+        // Allow list: only a failure after the request went out counts as "no answer".
+        // Every other error (TLS, proxy, connect, DNS) means nothing was sent.
+        // HttpURLConnection sends the request and does the TLS step lazily, so the phase
+        // cannot be tracked reliably with a flag; the error type decides.
+        if (e instanceof javax.net.ssl.SSLException) {
+            return false;
+        }
+        String m = e.getMessage() == null ? "" : e.getMessage().toLowerCase();
+        if (e instanceof java.net.SocketTimeoutException) {
+            return !m.contains("connect timed out");
+        }
+        if (e instanceof java.io.EOFException) {
+            return true;
+        }
+        if (e instanceof java.net.ConnectException || e instanceof java.net.UnknownHostException
+                || e instanceof java.net.NoRouteToHostException || e instanceof java.net.MalformedURLException
+                || m.contains("tunnel")) {
+            return false;
+        }
+        if (e instanceof java.net.SocketException) {
+            return m.contains("connection reset") || m.contains("broken pipe")
+                    || m.contains("unexpected end of file");
+        }
+        return e instanceof IOException && m.contains("unexpected end of file");
     }
 
     /** The forms in which a secret can come back in an answer, longest first. */
@@ -852,6 +895,79 @@ public class SmsManagerEjb {
     }
 
     /**
+     * Claims a queued SMS: pending true to false in one update. Returns true for the one
+     * caller that changed the row; that caller alone may send it (#27066). The object
+     * in memory is set to the same state, so a later save does not queue it again.
+     */
+    public boolean claimQueuedSms(Sms sms) {
+        if (sms == null || sms.getId() == null) {
+            return false;
+        }
+        Date startedAt = new Date();
+        Map<String, Object> claim = new HashMap<>();
+        claim.put("id", sms.getId());
+        claim.put("startedAt", startedAt);
+        if (smsFacade.updateByJpql("update Sms e set e.pending=false, e.sendingStartedAt=:startedAt "
+                + "where e.id=:id and e.pending=true", claim, TemporalType.TIMESTAMP) != 1) {
+            return false;
+        }
+        sms.setPending(false);
+        sms.setSendingStartedAt(startedAt);
+        return true;
+    }
+
+    /**
+     * Sends a claimed SMS outside any transaction, so a failed result save cannot undo the
+     * outcome the gateway gave (#27066). Returns what the gateway said. If the gateway
+     * accepted the SMS, this never returns false.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public boolean sendClaimedSms(Sms sms) {
+        return sendSms(sms);
+    }
+
+    /**
+     * Writes the result of a batch send (the state set in the object) with one JPQL update, not a merge of the object in
+     * memory (the claim changed the row behind that object). A failed write is tried once more.
+     * If the SMS was sent and the write still fails, the row is logged at SEVERE.
+     * Runs outside any transaction, so each facade update starts its own transaction: a failed
+     * first attempt cannot leave the second one in a rollback-only transaction.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public void writeBatchResult(Sms sms) {
+        boolean sent = Boolean.TRUE.equals(sms.getSentSuccessfully());
+        Date sentAt = sms.getSentAt();
+        Map<String, Object> p = new HashMap<>();
+        p.put("id", sms.getId());
+        p.put("sent", sent);
+        String jpql = "update Sms e set e.sentSuccessfully=:sent, e.pending=false";
+        if (sent) {
+            jpql += ", e.sendingFailed=false, e.sentAt=:sentAt";
+            p.put("sentAt", sentAt == null ? new Date() : sentAt);
+        } else {
+            jpql += ", e.sendingFailed=true";
+        }
+        if (sms.getReceivedMessage() != null) {
+            // The cleaned gateway text, so the Failed SMS report shows the reason, not "Unknown failure"
+            jpql += ", e.receivedMessage=:msg";
+            p.put("msg", sms.getReceivedMessage());
+        }
+        jpql += " where e.id=:id";
+        RuntimeException last = null;
+        for (int attempt = 0; attempt < 2; attempt++) {
+            try {
+                smsFacade.updateByJpql(jpql, p, TemporalType.DATE);
+                return;
+            } catch (RuntimeException ex) {
+                last = ex;
+            }
+        }
+        Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE,
+                "SMS result not saved for SMS " + sms.getId() + " (sent=" + sent + ")", last);
+        throw last;
+    }
+
+    /**
      * Sends a pending SMS once and records the result. The row is claimed
      * first (pending true to false in one update), so only one sender sends it,
      * even when two applications share this database.
@@ -909,6 +1025,9 @@ public class SmsManagerEjb {
     }
 
     public boolean sendSms(Sms sms) {
+        if (sms != null) {
+            sms.setDeliveryNotKnown(false);
+        }
         if (doNotSendAnySms) {
             return false;
         }
@@ -944,9 +1063,24 @@ public class SmsManagerEjb {
 
     /** Records the result of a gateway call in the SMS and returns true when it was sent. */
     private boolean recordResult(Sms sms, boolean sent, String text) {
+        return recordResult(sms, sent, text, false);
+    }
+
+    /**
+     * As above. When noAnswer is true and the SMS is not sent, the SMS is marked "delivery not
+     * known" in memory (not saved), so the caller can tell it from a refusal (#27097).
+     */
+    private boolean recordResult(Sms sms, boolean sent, String text, boolean noAnswer) {
+        sms.setDeliveryNotKnown(!sent && noAnswer);
         sms.setSentSuccessfully(sent);
         sms.setReceivedMessage(text);
-        saveSms(sms);
+        try {
+            saveSms(sms);
+        } catch (RuntimeException ex) {
+            // The gateway already gave its answer; a failed save must not hide it (#27066).
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(sent ? Level.SEVERE : Level.WARNING,
+                    "SMS gateway result not saved for SMS " + sms.getId() + " (sent=" + sent + ")", ex);
+        }
         return sent;
     }
 
@@ -971,7 +1105,7 @@ public class SmsManagerEjb {
         GatewayReply reply = postJsonForReply(smsUrl, payload);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, cleanReply(reply, true, sms, password));
+            return recordResult(sms, false, cleanReply(reply, true, sms, password), reply.noAnswer);
         }
         return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, sms, password));
     }
@@ -1014,13 +1148,14 @@ public class SmsManagerEjb {
             }
 
             if (!reply.isOk()) {
-                return recordResult(sms, false, cleanReply(reply, true, sms, password));
+                return recordResult(sms, false, cleanReply(reply, true, sms, password), reply.noAnswer);
             }
             boolean sent = reply.code == 200 && reply.body.toUpperCase().contains("200");
             return recordResult(sms, sent, cleanReply(reply, false, sms, password));
 
         } catch (IOException e) {
-            return recordResult(sms, false, cleanGatewayText(noAnswer(e).failureText(), false, sms, password));
+            GatewayReply noReply = noAnswer(e);
+            return recordResult(sms, false, cleanGatewayText(noReply.failureText(), false, sms, password), noReply.noAnswer);
         } catch (Exception e) {
             return recordResult(sms, false, cleanGatewayText("Exception: " + e.getMessage(), false, sms, password));
         }
@@ -1061,7 +1196,7 @@ public class SmsManagerEjb {
         GatewayReply reply = getForReply(smsUrl, m);
 
         if (!reply.isOk()) {
-            return recordResult(sms, false, cleanReply(reply, true, sms, smsPassword));
+            return recordResult(sms, false, cleanReply(reply, true, sms, smsPassword), reply.noAnswer);
         }
         return recordResult(sms, reply.body.toUpperCase().contains("OK"), cleanReply(reply, false, sms, smsPassword));
     }
@@ -1102,10 +1237,121 @@ public class SmsManagerEjb {
 
             GatewayReply reply = postBearerForReply(url.toString(), jsonPayload, accessToken);
             // A refused request (HTTP error) is a failure, with the gateway's error text kept (#27089)
-            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), sms, accessToken, password));
+            return recordResult(sms, reply.isOk(), cleanReply(reply, !reply.isOk(), sms, accessToken, password), reply.noAnswer);
         } catch (Exception e) {
             return recordResult(sms, false, cleanGatewayText("Exception: " + e.getMessage(), false, sms, accessToken, password));
         }
+    }
+
+    /**
+     * True for a lab SMS the lab timer still sends: pending, not marked sending-failed, and
+     * created in the last 24 hours (the timer window in processPendingLabReportApprovalSmsQueue).
+     * A resend of it could send twice. A failed lab SMS stays pending with sendingFailed true
+     * and is not queued; a row older than the window is not picked by the timer.
+     */
+    public static boolean isQueuedLabSms(Sms sms, Date now) {
+        if (sms == null || sms.getSmsType() != MessageType.LabReport || !sms.isPending()
+                || Boolean.TRUE.equals(sms.getSendingFailed()) || sms.getCreatedAt() == null) {
+            return false;
+        }
+        return sms.getCreatedAt().getTime() >= now.getTime() - 24L * 60 * 60 * 1000;
+    }
+
+    /**
+     * Claims a failed SMS for one resend (#27099). One conditional update marks the row
+     * as sent while the send runs; it changes a row only when it is not sent yet, so of
+     * two overlapping resends only one gets 1 row. The row must also still hold the
+     * recipient that the caller loaded, else the caller read an old row and is refused. It also clears pending, so the
+     * channel timer cannot send the same row. A timer never selects a row with pending
+     * false. The claim and the result are in the one transaction of resendFailedSms: a
+     * crash or an error rolls the claim back and the row stays failed. The cost is that
+     * the row is locked while the gateway call runs.
+     * A lab report that is still queued for the lab timer is refused (see isQueuedLabSms):
+     * the timer sends it without a claim. A failed lab SMS (sendingFailed) is claimed as any other.
+     */
+    boolean claimForResend(Sms sms) {
+        if (sms == null || sms.getId() == null) {
+            return false;
+        }
+        if (isQueuedLabSms(sms, new Date())) {
+            return false;
+        }
+        Map<String, Object> claim = new HashMap<>();
+        claim.put("id", sms.getId());
+        // The row must still hold the recipient this request was prepared with: a request
+        // that read the row before another user corrected the number is refused.
+        String recipientTest;
+        String number = sms.getReceipientNumber();
+        if (number == null) {
+            recipientTest = " and e.receipientNumber is null";
+        } else {
+            recipientTest = " and e.receipientNumber=:expectedNumber";
+            claim.put("expectedNumber", number);
+        }
+        return smsFacade.updateByJpql("update Sms e set e.sentSuccessfully=true, e.pending=false "
+                + " where e.id=:id and (e.sentSuccessfully=false or e.sentSuccessfully is null)" + recipientTest, claim) == 1;
+    }
+
+    /**
+     * Resends a failed SMS from the Failed SMS page. Returns null when another resend
+     * holds the row or the row may not be resent (nothing is sent); else the result of
+     * the send. A new number is set only after the claim. The note keeps the earlier
+     * number in the reply text, which the send replaces.
+     * The final result is written with explicit JPQL updates, not with a merge of the
+     * loaded object: the claim changed the row behind that object, so a merge could
+     * leave the claim value (sent) on a failed send.
+     */
+    public Boolean resendFailedSms(Sms sms, String newNumber, String note) {
+        if (!claimForResend(sms)) {
+            return null;
+        }
+        if (newNumber != null) {
+            sms.setReceipientNumber(newNumber);
+        }
+        boolean sent = false;
+        try {
+            sent = sendSms(sms);
+        } catch (Exception e) {
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE, "Failed to resend SMS ID: " + sms.getId(), e);
+            sms.setReceivedMessage("Exception: " + e.getMessage());
+        }
+        sms.setSentSuccessfully(sent);
+        Date sentAt = sent ? new Date() : null;
+        if (sent) {
+            sms.setSentAt(sentAt);
+        }
+        sms.setPending(false);
+        if (note != null) {
+            sms.setReceivedMessage(SmsResendNumbers.withNote(note, sms.getReceivedMessage()));
+        }
+        try {
+            writeResendResult(sms, sent, sentAt);
+        } catch (RuntimeException e) {
+            // The claim rolls back with this error; the row stays failed. A sent SMS may be sent again.
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.SEVERE,
+                    "Resend result not saved for SMS ID " + sms.getId() + " (sent=" + sent + "); the claim is rolled back", e);
+            throw e;
+        }
+        return sent;
+    }
+
+    private void writeResendResult(Sms sms, boolean sent, Date sentAt) {
+        Map<String, Object> p = new HashMap<>();
+        p.put("id", sms.getId());
+        p.put("sent", sent);
+        p.put("num", sms.getReceipientNumber());
+        p.put("msg", sms.getReceivedMessage() == null ? "" : sms.getReceivedMessage());
+        String jpql = "update Sms e set e.sentSuccessfully=:sent, e.pending=false, "
+                + " e.receipientNumber=:num, e.receivedMessage=:msg";
+        if (sentAt != null) {
+            jpql += ", e.sentAt=:sentAt";
+            p.put("sentAt", sentAt);
+        }
+        if (!sent) {
+            // A failed resend of a row that a batch claimed must not look in-flight to the 10-minute gate (#27066)
+            jpql += ", e.sendingFailed=true";
+        }
+        smsFacade.updateByJpql(jpql + " where e.id=:id", p);
     }
 
     public void saveSms(Sms savingSms) {

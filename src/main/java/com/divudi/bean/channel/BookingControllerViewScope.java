@@ -43,6 +43,8 @@ import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.CancelledBill;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.Item;
 import com.divudi.core.entity.ItemFee;
 import com.divudi.core.entity.Patient;
@@ -62,6 +64,8 @@ import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.service.channel.ChannelPatientChangeException;
 import com.divudi.service.channel.ChannelPatientChangeService;
+import com.divudi.service.channel.ChannelSettleRules;
+import com.divudi.service.channel.ChannelSettleSplitRules;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
@@ -75,6 +79,7 @@ import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.SmsSendSummary;
+import com.divudi.core.util.SmsBatchSender;
 import com.divudi.bean.hr.StaffController;
 import com.divudi.bean.membership.PaymentSchemeController;
 import com.divudi.bean.opd.OpdBillController;
@@ -104,7 +109,16 @@ import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.SessionBookingLock;
 import com.divudi.service.BillService;
 import com.divudi.service.ChannelService;
+import com.divudi.service.channel.ChannelMoveRefusedException;
+import com.divudi.service.channel.ChannelMoveService;
+import com.divudi.service.channel.ChannelCancelStateService;
 import com.divudi.service.MultiplePaymentSplitService;
+import com.divudi.service.channel.ChannelSettleStateService;
+import com.divudi.service.channel.ChannelCreditSettleException;
+import com.divudi.service.channel.ChannelPageSettleRequest;
+import com.divudi.service.channel.ChannelPageSettleResult;
+import com.divudi.service.channel.ChannelPageSettleService;
+import com.divudi.service.channel.ChannelSettlePaymentRows;
 import org.primefaces.event.TabChangeEvent;
 
 import java.io.Serializable;
@@ -120,11 +134,14 @@ import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.Map;
 import java.util.Objects;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.PostConstruct;
+import java.util.function.BooleanSupplier;
 import javax.ejb.EJB;
 import javax.faces.application.FacesMessage;
 import javax.faces.context.FacesContext;
@@ -179,6 +196,11 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     @EJB
     private ChannelPatientChangeService channelPatientChangeService;
     @EJB
+    private ChannelSettleStateService channelSettleStateService;
+    @EJB
+    private ChannelPageSettleService channelPageSettleService;
+    private static final Logger LOGGER = Logger.getLogger(BookingControllerViewScope.class.getName());
+    @EJB
     private BillItemFacade billItemFacade;
     @EJB
     private PersonFacade personFacade;
@@ -214,6 +236,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     AgentReferenceBookFacade agentReferenceBookFacade;
     @EJB
     ChannelService channelService;
+    @EJB
+    private ChannelMoveService channelMoveService;
+    @EJB
+    private ChannelCancelStateService channelCancelStateService;
     @EJB
     BillService billService;
     /**
@@ -1177,7 +1203,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         if (selectedBillSession.getRescheduledFromBillSession() == null) {    // TODO: can remove after ReferenceBillSession is deprecated
-            if (!createBillSessionForReschedule(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
+            if (!moveUnderLock(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
                 return;
             }
             JsfUtil.addSuccessMessage("Reschedule Successfully");
@@ -1234,7 +1260,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * Creates the reschedule bill and bill session. Returns false, with a message and
      * before any write, when the reschedule cannot be done.
      */
-    private boolean createBillSessionForReschedule(BillSession bs, SessionInstance si) {
+    private boolean createBillSessionForReschedule(Bill lockedBill, BillSession bs, SessionInstance si, String deptId) {
         BillSession newBillSession = new BillSession();
         if (bs == null) {
             return false;
@@ -1248,15 +1274,19 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return false;
         }
 
-        Bill printingBill = createBillForChannelReshedule(bs);
+        Bill printingBill = createBillForChannelReshedule(lockedBill, bs, deptId);
         if (printingBill == null) {
             JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
             return false;
         }
-        BillItem savingBillItem = createSessionItemForReshedule(printingBill);
+        // The session item was created with the bill; it is reused so the bill holds one session item.
+        BillItem savingBillItem = printingBill.getBillItems().get(0);
         if (printingBill.getBillType() == BillType.ChannelResheduleWithPayment) {
             List<Payment> p = createPayment(printingBill, paymentMethod);
-            drawerController.updateDrawerForIns(p);
+            printingBill.getPayments().addAll(p);
+            // The drawer is updated after the move has committed (drawer save flushes and clears the
+            // persistence context, which must not happen inside the move transaction) (#27187).
+            reschedulePaymentsForDrawer = p;
         }
 
         newBillSession.copy(bs);
@@ -1284,21 +1314,22 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         PriceMatrix priceMatrix;
 
         // Fees follow the booking being moved (its payment method, scheme and foreign status), not the page values.
-        PaymentMethod feePaymentMethod = ChannelRescheduleRules.feePaymentMethod(bs.getBill(), paymentMethod);
+        PaymentMethod feePaymentMethod = ChannelRescheduleRules.feePaymentMethod(lockedBill, paymentMethod);
         priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(feePaymentMethod, ChannelRescheduleRules.feePaymentScheme(bs, paymentScheme), getSelectedSessionInstanceForRechedule().getOriginatingSession().getCategory());
 
         ArrayList<BillFee> savingBillFees = new ArrayList<>();
 
         List<BillFee> savingBillFeesFromSession = createBillFeeForSessions(printingBill, savingBillItem, true, priceMatrix,
-                feePaymentMethod, ChannelRescheduleRules.foreignFees(bs.getBill(), foriegn), ChannelRescheduleRules.agency(bs.getBill(), institution));
+                feePaymentMethod, ChannelRescheduleRules.foreignFees(lockedBill, foriegn), ChannelRescheduleRules.agency(lockedBill, institution));
 
         if (savingBillFeesFromSession != null) {
             savingBillFees.addAll(savingBillFeesFromSession);
+            savingBillItem.getBillFees().addAll(savingBillFeesFromSession);
         }
 
         Map<Long, BillItem> billItemsByItem = new HashMap<>();
 
-        for (BillFee originalBillFee : bs.getBill().getBillFees()) {
+        for (BillFee originalBillFee : lockedBill.getBillFees()) {
             BillItem originalBillItem = originalBillFee.getBillItem();
             if (originalBillItem.getItem() instanceof ServiceSession) {
                 continue;  // do not create. it's created above
@@ -1343,7 +1374,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
-        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(getSelectedSessionInstanceForRechedule())) {
+        { // the session-booking lock is held by moveUnderLock until the move has committed (#27187)
             Integer count = null;
             boolean reservedSession;
 
@@ -1386,7 +1417,69 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 //            bi.setBillSession(newBillSession);
 //            billItemFacade.edit(bi);
 //        }
-        recountSessionsAfterMove(bs.getSessionInstance(), si);
+        return true;
+    }
+
+    // The bill type that decides which bill-number counter a reschedule bill uses (see createBillForChannelReshedule).
+    private static BillType rescheduleNumberBillType(Bill source) {
+        if (source == null || source.getPaymentMethod() == null) {
+            return BillType.ChannelCash;
+        }
+        switch (source.getPaymentMethod()) {
+            case OnCall:
+                return BillType.ChannelOnCall;
+            case Staff:
+                return BillType.ChannelStaff;
+            default:
+                return BillType.ChannelCash;
+        }
+    }
+
+    /**
+     * Moves the booking in one transaction under a row lock on the old booking. It is read again
+     * under the lock and refused when it is already moved. The page copy is never saved; it only
+     * shows the result. The counts are recounted after the commit.
+     */
+    private List<Payment> reschedulePaymentsForDrawer;
+
+    private boolean moveUnderLock(BillSession selected, SessionInstance si) {
+        boolean done;
+        // Lock order, same on every path: session-booking lock, then the bill number (its own commit),
+        // then the move transaction: booking Bill row, then BillSession row. The session-booking lock
+        // is released only after the move has committed, so two moves cannot get the same serial number (#27187).
+        reschedulePaymentsForDrawer = null;
+        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(si)) {
+            BillType numberType = rescheduleNumberBillType(selected.getBill());
+            Bill probe = new BilledBill();
+            probe.setBillType(numberType);
+            String deptId = generateBillNumberDeptId(probe);
+            if (deptId == null || deptId.isEmpty()) {
+                JsfUtil.addErrorMessage("Cannot reschedule: no bill number for this department.");
+                return false;
+            }
+            done = channelMoveService.moveOnce(selected.getId(), (lockedBill, fresh) -> {
+                // The payment method may have changed since the page loaded it, so the counter would be another one.
+                if (rescheduleNumberBillType(lockedBill) != numberType) {
+                    throw new ChannelMoveRefusedException(ChannelMoveService.MOVED_MESSAGE);
+                }
+                return createBillSessionForReschedule(lockedBill, fresh, si, deptId);
+            });
+        } catch (ChannelMoveRefusedException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (!done) {
+            return false;
+        }
+        // The move is committed here; the session-booking lock is released. Update the drawer now.
+        List<Payment> drawerPayments = reschedulePaymentsForDrawer;
+        reschedulePaymentsForDrawer = null;
+        if (drawerPayments != null) {
+            drawerController.updateDrawerForIns(drawerPayments);
+        }
+        selected.setRecheduledSession(true);
+        selected.setRescheduledToBillSession(newBillSessionForSMS);
+        recountSessionsAfterMove(selected.getSessionInstance(), si);
         return true;
     }
 
@@ -1419,7 +1512,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
     }
 
-    private Bill createBillForChannelReshedule(BillSession bs) {
+    private Bill createBillForChannelReshedule(Bill lockedBill, BillSession bs, String deptId) {
         Bill bill = new BilledBill();
         List<BillItem> billItems = new ArrayList<>();
         bill.setBillItems(billItems);
@@ -1428,12 +1521,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         bill.setAppointmentAt(getSelectedSessionInstanceForRechedule().getSessionDate());
         bill.setTotal(getSelectedSessionInstanceForRechedule().getOriginatingSession().getTotal());
         bill.setNetTotal(getSelectedSessionInstanceForRechedule().getOriginatingSession().getTotal());
-        bill.setPaymentMethod(bs.getBill().getPaymentMethod());
-        bill.setPatient(bs.getBill().getPatient());
-        if (bs.getBill().getPaidBill() != null) {
-            bill.setPaidBill(bs.getBill().getPaidBill());
+        bill.setPaymentMethod(lockedBill.getPaymentMethod());
+        bill.setPatient(lockedBill.getPatient());
+        if (lockedBill.getPaidBill() != null) {
+            bill.setPaidBill(lockedBill.getPaidBill());
         }
-        switch (bs.getBill().getPaymentMethod()) {
+        switch (lockedBill.getPaymentMethod()) {
             case OnCall:
                 bill.setBillType(BillType.ChannelOnCall);
                 bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_OUT_PAYMENT);
@@ -1461,8 +1554,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             case Agent:
                 // An agent or eChannelling booking keeps its agency and reference number.
                 bill.setBillType(BillType.ChannelAgent);
-                bill.setCreditCompany(ChannelRescheduleRules.agency(bs.getBill(), institution));
-                bill.setAgentRefNo(ChannelRescheduleRules.agentRefNo(bs.getBill(), agentRefNo));
+                bill.setCreditCompany(ChannelRescheduleRules.agency(lockedBill, institution));
+                bill.setAgentRefNo(ChannelRescheduleRules.agentRefNo(lockedBill, agentRefNo));
                 bill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_RESHEDULE_WITH_PAYMENT);
                 break;
             case Staff:
@@ -1484,16 +1577,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 break;
         }
 
-        String deptId = generateBillNumberDeptId(bill);
-        if (deptId.equals("")) {
-            return null;
-        }
         bill.setDeptId(deptId);
         bill.setInsId(deptId);
 
-        bill.setPaidAmount(bs.getBill().getPaidAmount());
-        bill.setPaidAt(bs.getBill().getPaidAt());
-        bill.setPaidBill(bs.getBill().getPaidBill());
+        bill.setPaidAmount(lockedBill.getPaidAmount());
+        bill.setPaidAt(lockedBill.getPaidAt());
+        bill.setPaidBill(lockedBill.getPaidBill());
 
         bill.setBillDate(new Date());
         bill.setBillTime(new Date());
@@ -1509,7 +1598,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         billItems.add(savingBillItem);
         bill.setBillItems(billItems);
         getBillFacade().edit(bill);
-        if (bs.getBill().getBillType() == BillType.ChannelCash || bs.getBill().getBillType() == BillType.ChannelAgent) {
+        if (lockedBill.getBillType() == BillType.ChannelCash || lockedBill.getBillType() == BillType.ChannelAgent) {
             bill.setPaidBill(bill);
             getBillFacade().edit(bill);
         }
@@ -1615,35 +1704,12 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         printPreviewForReprintingAsOriginal = false;
     }
 
-    public void markSettlingBillAsPrinted() {
-//        System.out.println("markSettlingBillAsPrinted");
-//        System.out.println("selectedBillSession.getBillItem().getBill() = " + selectedBillSession.getBillItem().getBill());
-        if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null) {
-            selectedBillSession.getBillItem().getBill().setPrinted(true);
-            selectedBillSession.getBillItem().getBill().setPrintedAt(new Date());
-            selectedBillSession.getBillItem().getBill().setPrintedUser(sessionController.getLoggedUser());
-            billFacade.edit(selectedBillSession.getBillItem().getBill());
-        } else {
-//            System.out.println("Can not mark as Printed = " + selectedBillSession.getBillItem().getBill());
-        }
-        if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null
-                && selectedBillSession.getBillItem().getBill().getPaidBill() != null) {
-            selectedBillSession.getBillItem().getBill().getPaidBill().setPrinted(true);
-            selectedBillSession.getBillItem().getBill().getPaidBill().setPrintedAt(new Date());
-            selectedBillSession.getBillItem().getBill().getPaidBill().setPrintedUser(sessionController.getLoggedUser());
-            Bill manageBill = billFacade.find(selectedBillSession.getBillItem().getBill().getPaidBill().getId());
-            billFacade.edit(manageBill);
-        } else {
-//            System.out.println("Can not mark Paid Bill as Printed = " + selectedBillSession.getBillItem().getBill().getPaidBill());
-        }
-    }
-
     public void markBillAsRePrinted() {
         if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null) {
             selectedBillSession.getBillItem().getBill().setDuplicatePrintedAt(new Date());
             selectedBillSession.getBillItem().getBill().setDuplicatedPrinted(true);
             selectedBillSession.getBillItem().getBill().setDuplicatePrintedUser(sessionController.getLoggedUser());
-            billFacade.edit(selectedBillSession.getBillItem().getBill());
+            channelSettleStateService.saveReprinted(selectedBillSession.getBillItem().getBill());
         } else {
 //            System.out.println("Can not mark as Printed = " + selectedBillSession.getBillItem().getBill());
         }
@@ -1652,7 +1718,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             selectedBillSession.getBillItem().getBill().getPaidBill().setDuplicatedPrinted(true);
             selectedBillSession.getBillItem().getBill().getPaidBill().setDuplicatePrintedAt(new Date());
             selectedBillSession.getBillItem().getBill().getPaidBill().setDuplicatePrintedUser(sessionController.getLoggedUser());
-            billFacade.edit(selectedBillSession.getBillItem().getBill().getPaidBill());
+            channelSettleStateService.saveReprinted(selectedBillSession.getBillItem().getBill().getPaidBill());
         } else {
 //            System.out.println("Can not mark Paid Bill as Printed = " + selectedBillSession.getBillItem().getBill().getPaidBill());
         }
@@ -1964,6 +2030,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         SmsSendSummary smsSummary = new SmsSendSummary();
+        List<Sms> prepared = new ArrayList<>();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
@@ -1977,24 +2044,28 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 smsSummary.addNoPhone();
                 continue;
             }
-            Sms e = new Sms();
-            e.setCreatedAt(new Date());
-            e.setCreater(sessionController.getLoggedUser());
-            e.setBill(bs.getBill());
-            e.setReceipientNumber(smsTo);
-            e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
-            e.setDepartment(getSessionController().getLoggedUser().getDepartment());
-            e.setInstitution(getSessionController().getLoggedUser().getInstitution());
-            e.setPending(false);
-            e.setSmsType(MessageType.ChannelTimeDateChange);
-            getSmsFacade().create(e);
-            Boolean sent = smsManager.sendSms(e);
-            smsSummary.add(sent);
-            e.setSentSuccessfully(sent);
-            getSmsFacade().edit(e);
-
+            try {
+                Sms e = new Sms();
+                e.setCreatedAt(new Date());
+                e.setCreater(sessionController.getLoggedUser());
+                e.setBill(bs.getBill());
+                e.setReceipientNumber(smsTo);
+                e.setSendingMessage(createChanellSessionTimeChangeSms(bs.getBill()));
+                e.setDepartment(getSessionController().getLoggedUser().getDepartment());
+                e.setInstitution(getSessionController().getLoggedUser().getInstitution());
+                e.setPending(false);
+                e.setSmsType(MessageType.ChannelTimeDateChange);
+                SmsBatchSender.markQueued(e);
+                getSmsFacade().create(e);
+                prepared.add(e);
+            } catch (RuntimeException ex) {
+                // One booking must not stop the SMS to the others
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE, "Time-change SMS row not saved", ex);
+                smsSummary.addNotPrepared(SmsSendSummary.bookingLabel(bs.getBill().getDeptId(), bs.getSerialNo()));
+            }
         }
-        smsSummary.report("SMS to all Patients");
+        SmsBatchSender.sendAll(prepared, smsManager::claimQueuedSms, smsManager::sendClaimedSms, smsManager::writeBatchResult, smsSummary);
+        smsSummary.reportWithResendHint("SMS to all Patients");
     }
 
     public void reopenSession() {
@@ -3621,6 +3692,15 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         return "/channel/channel_queue_display?faces-redirect=true";
     }
 
+    /**
+     * Excel post-processor for the Nurse View tabs on the session instance
+     * page: writes the formatted Nurse View report for the selected session.
+     */
+    public void postProcessNurseViewExcel(Object document) {
+        getChannelReportController().buildNurseViewExcel(document, selectedSessionInstance,
+                getChannelReportController().findNurseViewBillSessions(selectedSessionInstance));
+    }
+
     public String navigateToNurseView() {
         if (preSet()) {
             getChannelReportController().fillNurseView();
@@ -3894,37 +3974,38 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         //cancel(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getPaidBillSession());
-        cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession());
-
-        if (getBillSession().getBill().getCancelledBill() == null) {
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, true, () -> cancelAgentPaid(selected))) {
             return;
+        }
+        sendSmsOnChannelCancellationBookings();
+        cancelPaymentMethod = null;
+        comment = null;
+        printPreviewC = true;
+    }
+
+    private boolean cancelAgentPaid(BillSession selected) {
+        if (!cancel(selected.getBill(), selected.getBillItem(), selected)) {
+            return false;
         }
 
         // An eChannelling booking that staff rescheduled has a new bill; its online origin bill still owns the booking.
-        Bill onlineOriginBill = BillSession.onlineOriginBill(getBillSession());
+        Bill onlineOriginBill = BillSession.onlineOriginBill(selected);
         if (onlineOriginBill != null) {
-            Bill refundBill = getBillSession().getBill().getCancelledBill();
-            if (onlineOriginBill != getBillSession().getBill()) {
-                onlineOriginBill.setCancelled(true);
-                if (onlineOriginBill.getCancelledBill() == null) {
-                    onlineOriginBill.setCancelledBill(refundBill);
-                }
-                getBillFacade().edit(onlineOriginBill);
+            Bill refundBill = selected.getBill().getCancelledBill();
+            if (onlineOriginBill != selected.getBill()) {
+                saveCancelled(onlineOriginBill, onlineOriginBill.getCancelledBill() == null ? refundBill : null);
             }
-            onlineOriginBill.getReferenceBill().setCancelled(true);
             refundBill.setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING);
             OnlineBooking booking = onlineOriginBill.getReferenceBill().getOnlineBooking();
             booking.setOnlineBookingStatus(OnlineBookingStatus.DOCTOR_CANCELED);
             booking.setCanceled(true);
             booking.setCancelledBy("From system : " + getSessionController().getLoggedUser().getName());
             onlineBookingFacade.edit(booking);
-            getBillFacade().edit(onlineOriginBill.getReferenceBill());
+            saveCancelled(onlineOriginBill.getReferenceBill(), null);
             getBillFacade().edit(refundBill);
         }
-        sendSmsOnChannelCancellationBookings();
-        cancelPaymentMethod = null;
-        comment = null;
-        printPreviewC = true;
+        return true;
     }
 
     public void cancelCashFlowBill() {
@@ -3939,7 +4020,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
 
-        cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession());
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, false, () -> cancel(selected.getBill(), selected.getBillItem(), selected))) {
+            return;
+        }
         sendSmsOnChannelCancellationBookings();
         comment = null;
         printPreviewC = true;
@@ -3959,27 +4043,41 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
 //        System.out.println("Error check End");
-        CancelledBill cb = createCancelBill1(getBillSession().getBill());
-        BillItem cItem = cancelBillItems(getBillSession().getBillItem(), cb);
-        BillSession cbs = cancelBillSession(getBillSession(), cb, cItem);
-        getBillSession().getBill().setCancelled(true);
-        getBillSession().getBill().setCancelledBill(cb);
-        getBillFacade().edit(getBillSession().getBill());
-        getBillSession().setReferenceBillSession(cbs);
-        billSessionFacade.edit(selectedBillSession);
-
-        if (cancelPaymentMethod == PaymentMethod.Staff) {
-//            System.out.println("Staff");
-//            System.out.println("Before Balance = " + getBillSession().getBill().getToStaff().getCurrentCreditValue());
-            getBillSession().getBill().getToStaff().setCurrentCreditValue(Math.abs(getBillSession().getBill().getToStaff().getCurrentCreditValue()) - Math.abs(getBillSession().getBill().getNetTotal()));
-            staffFacade.edit(getBillSession().getBill().getToStaff());
-//            System.out.println("Before Balance = " + getBillSession().getBill().getToStaff().getCurrentCreditValue());
-//            System.out.println("Staff Credit Balance Updated");
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, false, () -> cancelUnpaid(selected.getBill(), selected))) {
+            return;
         }
-
         sendSmsOnChannelCancellationBookings();
         comment = null;
         printPreviewC = true;
+    }
+
+    private boolean cancelUnpaid(Bill bill, BillSession selected) {
+        CancelledBill cb = createCancelBill1(bill);
+        if (cb == null) {
+            JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+            return false;
+        }
+        BillItem cItem = cancelBillItems(selected.getBillItem(), cb);
+        BillSession cbs = cancelBillSession(selected, cb, cItem);
+        saveCancelled(bill, cb);
+        selected.setReferenceBillSession(cbs);
+        billSessionFacade.edit(selected);
+
+        if (cancelPaymentMethod == PaymentMethod.Staff) {
+            giveBackStaffCredit(bill.getToStaff(), Math.abs(cb.getNetTotal()));
+        }
+        return true;
+    }
+
+    /** Saves only the cancel state of an existing bill, then shows it on the page copy. */
+    private void saveCancelled(Bill bill, Bill cancelBill) {
+        boolean paysItself = bill.equals(bill.getPaidBill());
+        channelCancelStateService.saveCancelled(bill.getId(), cancelBill, paysItself);
+        bill.setCancelled(true);
+        if (cancelBill != null) {
+            bill.setCancelledBill(cancelBill);
+        }
     }
 
     private BillItem cancelBillItems(BillItem bi, CancelledBill can) {
@@ -3992,6 +4090,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         b.setCreater(getSessionController().getLoggedUser());
 
         getBillItemFacade().create(b);
+        // Later saves of the cancel bill cascade to its lists, so the lists hold the real children.
+        can.getBillItems().add(b);
         String sql = "Select bf From BillFee bf where bf.retired=false and bf.billItem.id=" + bi.getId();
         List<BillFee> tmp = getBillFeeFacade().findByJpql(sql);
         cancelBillFee(can, b, tmp);
@@ -4011,6 +4111,21 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         can.setSingleBillSession(bs);
         getBillFacade().edit(can);
         return bs;
+    }
+
+    /**
+     * Runs the writes of a cancel under the lock of the booking, the one that Settle holds. The saved
+     * booking is checked first; when it cannot be cancelled, the message is shown and nothing is written.
+     */
+    private boolean cancelUnderLock(BillSession selected, boolean withPaidSession, BooleanSupplier writes) {
+        synchronized (BookingControllerViewScope.settleLock(selected.getBill().getId())) {
+            String refusal = channelCancelStateService.refusal(selected, withPaidSession);
+            if (refusal != null) {
+                JsfUtil.addErrorMessage(refusal);
+                return false;
+            }
+            return writes.getAsBoolean();
+        }
     }
 
     private boolean errorCheckCancelling() {
@@ -4043,10 +4158,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return true;
         }
 
-        if (checkPaid()) {
-            JsfUtil.addErrorMessage("Doctor Payment has paid");
-            return true;
-        }
         if (getComment() == null || getComment().trim().equals("")) {
             JsfUtil.addErrorMessage("Please enter a comment");
             return true;
@@ -4103,28 +4214,26 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             JsfUtil.addErrorMessage("Please enter a comment");
             return;
         }
-        //cancel1(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getPaidBillSession());
-        cancel(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession());
+        BillSession selected = getBillSession();
+        if (!cancelUnderLock(selected, true, () -> cancel(selected.getBill(), selected.getBillItem(), selected))) {
+            return;
+        }
         sendSmsOnChannelCancellationBookings();
         comment = null;
         printPreviewC = true;
     }
 
-    public void cancel(Bill bill, BillItem billItem, BillSession billSession) {
+    /**
+     * @return true when the booking was cancelled, false when the cancel was refused
+     */
+    private boolean cancel(Bill bill, BillItem billItem, BillSession billSession) {
         if (errorCheckCancelling()) {
-            return;
+            return false;
         }
 
-        if ((bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent) && bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-            billFacade.edit(bill);
-        } else if (bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-        }
-
-        //dr. buddhika said
+        // Saved together with the cancelled state.
         if (bill.getPaidBill() == null) {
-            return;
+            bill.setPaidBill(bill);
         }
 
         // An online booking keeps its rule. Other bookings send the lines of Multiple Payment Methods on (#26378).
@@ -4134,24 +4243,23 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
 
         if (bill.getPaidBill().equals(bill)) {
             CancelledBill cb = createCancelCashBill(bill);
+            if (cb == null) {
+                JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+                return false;
+            }
+            BillItem cItem = cancelBillItems(billItem, cb);
+            BillSession cbs = cancelBillSession(billSession, cb, cItem);
+            saveCancelled(bill, cb);
+            billSession.setReferenceBillSession(cbs);
+            billSessionFacade.edit(billSession);
+
+            // The payment comes after the saved state, as for a settled booking.
             List<Payment> payments = channelService.createPaymentForChannelAppoinmentCancellation(cb, cancelPaymentMethod, getPaymentMethodData(), getSessionController());
             //Payment p = createPaymentForCancellationsAndRefunds(cb, cb.getPaymentMethod());
+            cb.getPayments().addAll(payments);
             if (cancelPaymentMethod != PaymentMethod.Agent && cancelPaymentMethod != PaymentMethod.OnlineBookingAgent) {
                 drawerController.updateDrawerForOuts(payments);
             }
-
-            BillItem cItem = cancelBillItems(billItem, cb);
-            BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            cb.setSingleBillSession(cbs);
-            cItem = billItemFacade.findWithoutCache(cItem.getId());
-            List<BillItem> billItems = new ArrayList<>();
-            billItems.add(cItem);
-            cb.setBillItems(billItems);
-
-            getBillFacade().edit(bill);
-            getBillFacade().edit(cb);
 
             if (bill.getPaymentMethod() == PaymentMethod.Agent) {
                 if (cancelPaymentMethod == PaymentMethod.Agent) {
@@ -4165,37 +4273,44 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 giveBackStaffCredit(bill.getToStaff(), Math.abs(cb.getNetTotal()));
             }
 
-            //Update BillSession
-            billSession.setReferenceBillSession(cbs);
-            billSessionFacade.edit(billSession);
-
         } else {
-            CancelledBill cb = createCancelBill(bill);
+            // The paid bill comes first: all the records of its cancel, then its cancelled state. From then on
+            // its doctor fee is not payable. The booking and the payment come after that (#27158).
+            if (bill.getPaidBill().isCancelled()) {
+                JsfUtil.addErrorMessage("Already Cancelled");
+                return false;
+            }
+            // Both cancel bills have their numbers before the first save.
+            CancelledBill cpb = newCancelBill(bill.getPaidBill());
+            CancelledBill cb = cpb == null ? null : newCancelBill(bill);
+            if (cb == null) {
+                JsfUtil.addErrorMessage("The cancel bill has no bill number. The booking was not cancelled.");
+                return false;
+            }
+            saveNewCancelBill(cpb, bill.getPaidBill());
+            cpb.setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
+            BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cpb);
+            BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
+            billSession.getPaidBillSession().setReferenceBillSession(cpbs);
+            billSessionFacade.edit(billSession.getPaidBillSession());
+            saveCancelled(bill.getPaidBill(), cpb);
+
+            saveNewCancelBill(cb, bill);
 //            List<Payment> payments = channelService.createPaymentForChannelAppoinmentCancellation(cb, cancelPaymentMethod, getPaymentMethodData(), getSessionController());
 //            //Payment p = createPaymentForCancellationsAndRefunds(cb, bill.getPaidBill().getPaymentMethod());
 //            drawerController.updateDrawerForOuts(payments);
             BillItem cItem = cancelBillItems(billItem, cb);
             BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
+            saveCancelled(bill, cb);
             billSession.setReferenceBillSession(cbs);
             billSessionFacade.edit(billSession);
 
             if (bill.getPaidBill() != null) {
-                CancelledBill cpb = createCancelBill(bill.getPaidBill());
-                cpb.setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITH_PAYMENT);
                 List<Payment> paymentsForPaidBill = channelService.createPaymentForChannelAppoinmentCancellation(cpb, cancelPaymentMethod, getPaymentMethodData(), getSessionController());
                 //Payment p = createPaymentForCancellationsAndRefunds(cb, bill.getPaidBill().getPaymentMethod());
+                cpb.getPayments().addAll(paymentsForPaidBill);
                 drawerController.updateDrawerForOuts(paymentsForPaidBill);
 
-                BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cb);
-                BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
-                bill.getPaidBill().setCancelled(true);
-                bill.getPaidBill().setCancelledBill(cpb);
-                getBillFacade().edit(bill.getPaidBill());
-                billSession.getPaidBillSession().setReferenceBillSession(cpbs);
-                billSessionFacade.edit(billSession.getPaidBillSession());
                 if (bill.getPaymentMethod() == PaymentMethod.Agent) {
                     if (cancelPaymentMethod == PaymentMethod.Agent) {
                         updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, cItem, cbs, cbs.getBillItem().getAgentRefNo());
@@ -4206,6 +4321,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         JsfUtil.addSuccessMessage("Channel Cancelled");
+        return true;
 
     }
 
@@ -4224,71 +4340,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         fresh.setCurrentCreditValue(ChannelRefundRules.creditAfterGiveBack(fresh.getCurrentCreditValue(), amount));
         staffFacade.edit(fresh);
-    }
-
-    public void cancel1(Bill bill, BillItem billItem, BillSession billSession) {
-        if (errorCheckCancelling()) {
-            return;
-        }
-
-        if ((bill.getBillType() == BillType.ChannelCash || bill.getBillType() == BillType.ChannelAgent) && bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-            billFacade.edit(bill);
-        } else if (bill.getPaidBill() == null) {
-            bill.setPaidBill(bill);
-        }
-
-        //dr. buddhika said
-        if (bill.getPaidBill() == null) {
-            return;
-        }
-
-        if (bill.getPaidBill().equals(bill)) {
-            CancelledBill cb = createCancelCashBill1(bill);
-            BillItem cItem = cancelBillItems(billItem, cb);
-            BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
-
-            if (bill.getPaymentMethod() == PaymentMethod.Agent) {
-                if (cancelPaymentMethod == PaymentMethod.Agent) {
-                    updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, cItem, cbs, cbs.getBillItem().getAgentRefNo());
-                }
-            }
-
-            //Update BillSession
-            billSession.setReferenceBillSession(cbs);
-            billSessionFacade.edit(billSession);
-
-        } else {
-            CancelledBill cb = createCancelBill1(bill);
-            BillItem cItem = cancelBillItems(billItem, cb);
-            BillSession cbs = cancelBillSession(billSession, cb, cItem);
-            bill.setCancelled(true);
-            bill.setCancelledBill(cb);
-            getBillFacade().edit(bill);
-            billSession.setReferenceBillSession(cbs);
-            billSessionFacade.edit(billSession);
-
-            CancelledBill cpb = createCancelBill(bill.getPaidBill());
-            BillItem cpItem = cancelBillItems(bill.getPaidBill().getSingleBillItem(), cb);
-            BillSession cpbs = cancelBillSession(billSession.getPaidBillSession(), cpb, cpItem);
-            bill.getPaidBill().setCancelled(true);
-            bill.getPaidBill().setCancelledBill(cpb);
-            getBillFacade().edit(bill.getPaidBill());
-            billSession.getPaidBillSession().setReferenceBillSession(cpbs);
-            billSessionFacade.edit(billSession.getPaidBillSession());
-            if (bill.getPaymentMethod() == PaymentMethod.Agent) {
-                if (cancelPaymentMethod == PaymentMethod.Agent) {
-                    updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, cItem, cbs, cbs.getBillItem().getAgentRefNo());
-                }
-            }
-
-        }
-
-        JsfUtil.addSuccessMessage("Cancelled");
-
     }
 
     public void fetchRecentChannelBooks(Institution ins) {
@@ -4374,7 +4425,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         setAgentRefNo("");
     }
 
-    private CancelledBill createCancelBill(Bill bill) {
+    /** The cancel bill with its numbers, not saved yet; null when a number is missing. */
+    private CancelledBill newCancelBill(Bill bill) {
         CancelledBill cb = new CancelledBill();
 
         cb.copy(bill);
@@ -4403,6 +4455,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
         cb.setDeptId(deptId);
         cb.setBillTypeAtomic(BillTypeAtomic.CHANNEL_CANCELLATION_WITHOUT_PAYMENT);
+        return cb;
+    }
+
+    private void saveNewCancelBill(CancelledBill cb, Bill bill) {
         getBillFacade().create(cb);
 
         if (bill.getPaymentMethod() == PaymentMethod.Agent) {
@@ -4420,7 +4476,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         getBillFacade().edit(cb);
-        return cb;
     }
 
     private CancelledBill createCancelCashBill(Bill bill) {
@@ -4524,49 +4579,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         return cb;
     }
 
-    private CancelledBill createCancelCashBill1(Bill bill) {
-        CancelledBill cb = new CancelledBill();
-
-        cb.copy(bill);
-        cb.invertAndAssignValuesFromOtherBill(bill);
-        cb.setBilledBill(bill);
-        cb.setBillDate(new Date());
-        cb.setBillTime(new Date());
-        cb.setCreatedAt(new Date());
-        cb.setCreater(getSessionController().getLoggedUser());
-        cb.setDepartment(getSessionController().getLoggedUser().getDepartment());
-        cb.setInstitution(getSessionController().getInstitution());
-        cb.setComments(comment);
-
-//        cb.setInsId(billNumberBean.institutionChannelBillNumberGenerator(sessionController.getInstitution(), cb));
-        String insId = generateBillNumberInsId(cb);
-
-        if (insId.equals("")) {
-            return null;
-        }
-        cb.setInsId(insId);
-
-        String deptId = generateBillNumberDeptId(cb);
-
-        if (deptId.equals("")) {
-            return null;
-        }
-        cb.setDeptId(deptId);
-        getBillFacade().create(cb);
-
-        if (bill.getPaymentMethod() == PaymentMethod.Agent) {
-            cb.setPaymentMethod(cancelPaymentMethod);
-//            if (cancelPaymentMethod == PaymentMethod.Agent) {
-//                updateBallance(cb.getCreditCompany(), Math.abs(bill.getNetTotal()), HistoryType.ChannelBooking, cb, selectedBillSession.getBillItem(), selectedBillSession, selectedBillSession.getBill().getReferralNumber());
-//            }
-        } else {
-            cb.setPaymentMethod(bill.getPaymentMethod());
-        }
-
-        getBillFacade().edit(cb);
-        return cb;
-    }
-
     private void cancelBillFee(Bill can, BillItem bt, List<BillFee> tmp) {
         for (BillFee nB : tmp) {
             BillFee bf = new BillFee();
@@ -4579,6 +4591,8 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             bf.setCreater(getSessionController().getLoggedUser());
 
             getBillFeeFacade().create(bf);
+            can.getBillFees().add(bf);
+            bt.getBillFees().add(bf);
         }
     }
 
@@ -4630,20 +4644,40 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     public void removeAddedAditionalItem() {
         if (selectedBillItem == null) {
             JsfUtil.addErrorMessage("Pleace Select A Bill Item !");
+            return;
         }
-        List<ItemFee> itemFeesofTheRemovingItem = billBeanController.fillFees(selectedBillItem.getItem());
+        synchronized (settleLock(selectedBillSession.getBill().getId())) {
+            if (isBookingChangeRefused()) {
+                return;
+            }
+            removeItemUnderLock();
+        }
+    }
+
+    private void removeItemUnderLock() {
         List<BillFee> billFeesToRemove = selectedBillItem.getBillFees();
         if (billFeesToRemove == null || billFeesToRemove.isEmpty()) {
             billFeesToRemove = billBeanController.fillBillItemFees(selectedBillItem);
         }
         if (billFeesToRemove != null) {
-            selectedBillSession.getBillItem().getBill().getBillFees().removeAll(billFeesToRemove);
+            shownFees().removeAll(billFeesToRemove);
         }
-        selectedBillSession.getBillItem().getBill().getBillItems().remove(selectedBillItem);
+        selectedBillSession.getBill().getBillItems().remove(selectedBillItem);
         // calculateBillTotalsFromBillFees(selectedBillSession.getBillItem().getBill());
-        calculateSelectedBillSessionTotalForSettlingByBillFees();
-        getBillFacade().edit(selectedBillSession.getBillItem().getBill());
+        calculateSettleTotals(selectedBillSession.getBill().getBillFees());
+        channelSettleStateService.removeItem(selectedBillSession.getBill(), selectedBillItem);
+        channelSettleStateService.readAgain(selectedBillSession.getBill(), selectedBillItem);
         calculateCashBalance();
+    }
+
+    /** The checks of Settle, for a change of the booking amount. Call it under the settle lock. */
+    private boolean isBookingChangeRefused() {
+        String error = bookingChangeError(getBillFacade().findWithoutCache(selectedBillSession.getBill().getId()),
+                getBillSessionFacade().findWithoutCache(selectedBillSession.getId()), selectedBillSession.getBill());
+        if (error != null) {
+            JsfUtil.addErrorMessage(error);
+        }
+        return error != null;
     }
 
     public void addItemToBookingAtSettling() {
@@ -4667,8 +4701,18 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             JsfUtil.addErrorMessage("No Bill Items");
             return;
         }
+        synchronized (settleLock(selectedBillSession.getBill().getId())) {
+            if (isBookingChangeRefused()) {
+                return;
+            }
+            addItemUnderLock();
+        }
+    }
+
+    private void addItemUnderLock() {
+        List<BillFee> shownFees = shownFees();
         BillItem newBillItem = new BillItem();
-        newBillItem.setBill(selectedBillSession.getBillItem().getBill());
+        newBillItem.setBill(selectedBillSession.getBill());
         newBillItem.setBillSession(selectedBillSession);
         newBillItem.setCreatedAt(new Date());
         newBillItem.setCreater(sessionController.getLoggedUser());
@@ -4704,16 +4748,24 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             billFeesToAdd = billBeanController.createNewBillFeesAndReturnThem(newBillItem, itemFeesofTheAddingItem, sessionController.getLoggedUser(), null, null, foriegn);
         }
 
-        selectedBillSession.getBillItem().getBill().getBillItems().add(newBillItem);
+        // A list that is read only now already holds the saved item and fees.
+        if (!selectedBillSession.getBill().getBillItems().contains(newBillItem)) {
+            selectedBillSession.getBill().getBillItems().add(newBillItem);
+        }
         if (billFeesToAdd != null) {
-            selectedBillSession.getBillItem().getBill().getBillFees().addAll(billFeesToAdd);
+            for (BillFee added : billFeesToAdd) {
+                if (!shownFees.contains(added)) {
+                    shownFees.add(added);
+                }
+            }
             newBillItem.setBillFees(billFeesToAdd);
         }
 
         // calculateBillTotalsFromBillFees(selectedBillSession.getBillItem().getBill());
 //        fillBaseFees();  
         calculateSelectedBillSessionTotalForSettlingByBillFees();
-        getBillFacade().edit(selectedBillSession.getBillItem().getBill());
+        channelSettleStateService.saveShownAmounts(selectedBillSession.getBill());
+        channelSettleStateService.readAgain(selectedBillSession.getBill(), newBillItem);
         calculateCashBalance();
 
         itemToAddToBooking = null;
@@ -7362,6 +7414,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         calculateBillTotalsFromBillFees(savingBill, savingBillFees);
+        ChannelBookingAmountRules.applyFinalAmounts(savingBill);
 
         getBillFacade().edit(savingBill);
         getBillSessionFacade().edit(savingBillSession);
@@ -7513,7 +7566,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                         p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
                         if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
                             staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
+                            JsfUtil.addSuccessMessage("User Credit Updated");
                         }
                         break;
                     case Agent:
@@ -7945,74 +7998,18 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (updatingFee == null) {
             return;
         }
-
-        //TODO: Until Discount is finalized
-        //updatingFee.setFeeValue(updatingFee.getFeeGrossValue());
-        updatingFee.setFeeValue(updatingFee.getFeeValue());
-        updatingFee.setFeeGrossValue(updatingFee.getFeeValue());
-
-        billFeeFacade.editAndCommit(updatingFee);
-
-        selectedBillSession = billSessionFacade.find(selectedBillSession.getId());
-
-        double calculatingGrossBillTotal = 0.0;
-        double calculatingNetBillTotal = 0.0;
-        for (BillItem bi : selectedBillSession.getBill().getBillItems()) {
-
-            double calculatingGrossBillItemTotal = 0.0;
-            double calculatingNetBillItemTotal = 0.0;
-            double billItemHospitalFee = 0.0;
-            double billItemStaffFee = 0.0;
-            for (BillFee iteratingBillFee : billBeanController.getBillFee(bi)) {
-
-                if (iteratingBillFee.getFee() == null) {
-                    continue;
-                }
-                calculatingNetBillItemTotal += iteratingBillFee.getFeeValue();
-                calculatingGrossBillItemTotal += iteratingBillFee.getFeeGrossValue();
-                calculatingGrossBillTotal += iteratingBillFee.getFeeGrossValue();
-                calculatingNetBillTotal += iteratingBillFee.getFeeValue();
-
-                if (iteratingBillFee.getStaff() != null || iteratingBillFee.getSpeciality() != null) {
-                    billItemStaffFee += iteratingBillFee.getFeeGrossValue();
-                } else {
-                    billItemHospitalFee += iteratingBillFee.getFeeGrossValue();
-                }
-
+        synchronized (settleLock(selectedBillSession.getBill().getId())) {
+            if (isBookingChangeRefused()) {
+                return;
             }
-            bi.setGrossValue(calculatingGrossBillItemTotal);
-            bi.setNetValue(calculatingNetBillItemTotal);
-            bi.setHospitalFee(billItemHospitalFee);
-            bi.setStaffFee(billItemStaffFee);
-            billItemFacade.edit(bi);
+            //TODO: Until Discount is finalized
+            updatingFee.setFeeGrossValue(updatingFee.getFeeValue());
+            channelSettleStateService.saveChangedFee(selectedBillSession.getBill(), updatingFee);
+            selectedBillSession = billSessionFacade.find(selectedBillSession.getId());
         }
-        selectedBillSession.getBill().setDiscount(calculatingGrossBillTotal - calculatingNetBillTotal);
-        selectedBillSession.getBill().setNetTotal(calculatingNetBillTotal);
-        selectedBillSession.getBill().setTotal(calculatingNetBillTotal);
-        getBillFacade().edit(selectedBillSession.getBill());
-        feeTotalForSelectedBill = calculatingNetBillTotal;
-        billSessionFacade.edit(selectedBillSession);
-        selectedBillSession = billSessionFacade.find(selectedBillSession.getId());
-
-        calculateBillTotalsFromBillFees(selectedBillSession.getBill());
+        feeTotalForSelectedBill = selectedBillSession.getBill().getTotal();
+        feeNetTotalForSelectedBill = selectedBillSession.getBill().getNetTotal();
         calculateCashBalance();
-    }
-
-    public void calculateBillTotalsFromBillFeesForChangingFeeBeforeBillSettlings(boolean byBillItem) {
-        double calculatingGrossBillTotal = 0.0;
-        double calculatingNetBillTotal = 0.0;
-        for (BillFee iteratingBillFee : selectedBillSession.getBill().getBillFees()) {
-            if (iteratingBillFee.getFee() == null) {
-                continue;
-            }
-            calculatingGrossBillTotal += iteratingBillFee.getFeeGrossValue();
-            calculatingNetBillTotal += iteratingBillFee.getFeeValue();
-        }
-        selectedBillSession.getBill().setDiscount(calculatingGrossBillTotal - calculatingNetBillTotal);
-        selectedBillSession.getBill().setNetTotal(calculatingNetBillTotal);
-        selectedBillSession.getBill().setTotal(calculatingGrossBillTotal);
-        getBillFacade().edit(selectedBillSession.getBill());
-
     }
 
     private void calculateBillTotalsFromBillFees(Bill billToCaclculate, List<BillFee> billfeesAvailable) {
@@ -8038,37 +8035,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         billToCaclculate.setNetTotal(calculatingNetBillTotal);
         billToCaclculate.setTotal(calculatingGrossBillTotal);
         getBillFacade().edit(billToCaclculate);
-    }
-
-    private void calculateBillTotalsFromBillFees(Bill billToCaclculate) {
-        double calculatingGrossBillTotal = 0.0;
-        double calculatingNetBillTotal = 0.0;
-        List<BillFee> billfeesAvailable = billToCaclculate.getBillFees();
-        if (billfeesAvailable == null || billfeesAvailable.isEmpty()) {
-            billfeesAvailable = billBeanController.getBillFee(billToCaclculate);
-        }
-        if (billfeesAvailable == null || billfeesAvailable.isEmpty()) {
-            billToCaclculate.setDiscount(0.0);
-            billToCaclculate.setNetTotal(0.0);
-            billToCaclculate.setTotal(0.0);
-            getBillFacade().edit(billToCaclculate);
-            return;
-        }
-
-        for (BillFee iteratingBillFee : billfeesAvailable) {
-            if (iteratingBillFee.getFee() == null) {
-                continue;
-            }
-            calculatingGrossBillTotal += iteratingBillFee.getFeeGrossValue();
-            calculatingNetBillTotal += iteratingBillFee.getFeeValue();
-        }
-        billToCaclculate.setDiscount(calculatingGrossBillTotal - calculatingNetBillTotal);
-        billToCaclculate.setNetTotal(calculatingNetBillTotal);
-        billToCaclculate.setTotal(calculatingGrossBillTotal);
-        getBillFacade().edit(billToCaclculate);
-        feeTotalForSelectedBill = calculatingGrossBillTotal;
-        feeNetTotalForSelectedBill = calculatingNetBillTotal;
-
     }
 
     public void prepareBillSessionForReportLink() {
@@ -9080,75 +9046,40 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
 
-        Bill b = savePaidBill();
-        BillItem billItemForPaidSession = savePaidBillItem(b);
-        
-        // savePaidBillFee(b, bi);
-        PriceMatrix priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(settlePaymentMethod, paymentScheme, selectedSessionInstance.getOriginatingSession().getCategory());
-
-        if (selectedBillSession.getBill().getBillItems() != null && !selectedBillSession.getBill().getBillItems().isEmpty()) {
-            for (BillItem abi : selectedBillSession.getBill().getBillItems()) {
-                createBillFeesForPaidBill(b, abi, priceMatrix, billItemForPaidSession);
+        // The price matrix is an option read of the page, so it stays outside the transaction.
+        ChannelPageSettleResult result;
+        try {
+            PriceMatrix priceMatrix = priceMatrixController.fetchChannellingMemberShipDiscount(settlePaymentMethod, paymentScheme, selectedSessionInstance.getOriginatingSession().getCategory());
+            result = channelPageSettleService.settle(createPageSettleRequest(priceMatrix));
+        } catch (ChannelCreditSettleException e) {
+            if (ChannelPageSettleService.FEES_CHANGED_MESSAGE.equals(e.getMessage())) {
+                // So that opening the booking again reads its fees from the database.
+                channelSettleStateService.readAgain(selectedBillSession.getBill(), selectedBillSession.getBillItem());
             }
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Channel credit settle failed", e);
+            JsfUtil.addErrorMessage("The settle did not finish. Open the booking again and check it before you try again.");
+            return;
         }
-
-        BillItem bi = selectedBillSession.getBillItem();
-        Bill creditBill = getBillSession().getBill();
-        bi.setHospitalFee(billBeanController.calFeeValue(FeeType.OwnInstitution, bi));
-        bi.setStaffFee(billBeanController.calFeeValue(FeeType.Staff, bi));
-        getBillItemFacade().edit(bi);
-        billItemForPaidSession.setHospitalFee(bi.getHospitalFee());
-        billItemForPaidSession.setStaffFee(bi.getStaffFee());
-        getBillItemFacade().edit(billItemForPaidSession);
-
-        creditBill.setHospitalFee(billBeanController.calFeeValue(FeeType.OwnInstitution, creditBill));
-        creditBill.setStaffFee(billBeanController.calFeeValue(FeeType.Staff, creditBill));
-        getBillFacade().edit(creditBill);
-        b.setHospitalFee(creditBill.getHospitalFee());
-        b.setStaffFee(creditBill.getStaffFee());
-
-        BillSession bs = savePaidBillSession(b, billItemForPaidSession);
-
-        getBillSession().setPaidBillSession(bs);
-        getBillSessionFacade().edit(bs);
-        getBillSessionFacade().edit(getBillSession());
-
-        getBillSession().getBill().setPaidAmount(b.getPaidAmount());
-        getBillSession().getBill().setBalance(0.0);
-        getBillSession().getBill().setPaidBill(b);
-
-        getBillFacade().edit(getBillSession().getBill());
-
-        if (selectedBillSession != null && selectedBillSession.getBillItem() != null && selectedBillSession.getBillItem().getBill() != null) {
-            selectedBillSession.getBillItem().getBill().setPaidAmount(b.getPaidAmount());
-            selectedBillSession.getBillItem().getBill().setBalance(0.0);
-            selectedBillSession.getBillItem().getBill().setPaidBill(b);
+        // The drawer comes first, so that a display error cannot skip it.
+        updateDrawerAfterSettle(result);
+        try {
+            showSettledBooking(result);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Channel booking settled but not shown: paid bill id " + result.getPaidBill().getId(), e);
+            printPreview = false;
+            printPreviewForSettle = false;
+            JsfUtil.addErrorMessage("The booking is settled. Open the booking again to print.");
+            return;
         }
-
-        b.setSingleBillItem(billItemForPaidSession);
-        b.setSingleBillSession(bs);
-        getBillFacade().editAndCommit(b);
-
-        List<Payment> p = createPayment(b, settlePaymentMethod);
-        drawerController.updateDrawerForIns(p);
 
         if (toStaff != null && settlePaymentMethod == PaymentMethod.Staff_Welfare) {
-            staffBean.updateStaffWelfare(toStaff, getBillSession().getBill().getTotal());
-            JsfUtil.addSuccessMessage("User Credit Updated");
-        } else if (toStaff != null && settlePaymentMethod == PaymentMethod.Staff) {
-            staffBean.updateStaffCredit(toStaff, getBillSession().getBill().getTotal());
             JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
+        } else if (toStaff != null && settlePaymentMethod == PaymentMethod.Staff) {
+            JsfUtil.addSuccessMessage("User Credit Updated");
         }
-
-        if (settlePaymentMethod == PaymentMethod.PatientDeposit) {
-            if (getBillSession().getBill().getPatient().getRunningBalance() != null) {
-                getBillSession().getBill().getPatient().setRunningBalance(getBillSession().getBill().getPatient().getRunningBalance() - getBillSession().getBill().getTotal());
-            } else {
-                getBillSession().getBill().getPatient().setRunningBalance(0.0 - getBillSession().getBill().getTotal());
-            }
-            getPatientFacade().edit(getBillSession().getBill().getPatient());
-        }
-        markSettlingBillAsPrinted();
         printPreview = true;
         printPreviewForSettle = true;
         printPreviewForReprintingAsDuplicate = false;
@@ -9159,17 +9090,133 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         JsfUtil.addSuccessMessage("On Call Channel Booking Settled");
     }
 
-    private BillSession savePaidBillSession(Bill bill, BillItem billItem) {
-        BillSession bs = new BillSession();
-        bs.copy(getBillSession());
-        bs.setBill(bill);
-        bs.setBillItem(billItem);
-        bs.setCreatedAt(new Date());
-        bs.setCreater(getSessionController().getLoggedUser());
+    /** The parts of the Settle panel. The other panels of this page keep their own balance rules. */
+    public ChannelSettleSplitPanel getSettleSplitPanel() {
+        return new ChannelSettleSplitPanel(this::getPaymentMethodData, this::setPaymentMethodData,
+                () -> selectedBillSession == null || selectedBillSession.getBill() == null ? 0.0 : selectedBillSession.getBill().getNetTotal());
+    }
 
-        getBillSessionFacade().create(bs);
-        return bs;
+    /** The methods that can be a part of a split settle. */
+    public List<PaymentMethod> getSettleSplitPaymentMethods() {
+        List<PaymentMethod> methods = new ArrayList<>(enumController.getPaymentMethodsForChannelSettling());
+        methods.retainAll(ChannelSettleSplitRules.ALLOWED_METHODS);
+        return methods;
+    }
 
+    /** The values of the page that the settle saves. The bill number is taken last. */
+    private ChannelPageSettleRequest createPageSettleRequest(PriceMatrix priceMatrix) {
+        Bill booking = selectedBillSession.getBill();
+        BillItem item = selectedBillSession.getBillItem();
+        Department department = getSessionController().getDepartment();
+        Institution loggedInstitution = getSessionController().getInstitution();
+        WebUser user = getSessionController().getLoggedUser();
+
+        ChannelPageSettleRequest request = new ChannelPageSettleRequest();
+        request.setBookingBillId(booking.getId());
+        request.setBookingBillSessionId(selectedBillSession.getId());
+        request.setPagePatientId(booking.getPatient() == null ? null : booking.getPatient().getId());
+        request.setTotal(booking.getTotal());
+        request.setDiscount(booking.getDiscount());
+        request.setNetTotal(booking.getNetTotal());
+        List<ChannelPageSettleRequest.ShownFee> fees = new ArrayList<>();
+        for (BillFee fee : shownFees()) {
+            fees.add(new ChannelPageSettleRequest.ShownFee(fee.getId(), fee.getFeeGrossValue(), fee.getFeeDiscount(), fee.getFeeValue()));
+        }
+        request.setFees(fees);
+        request.setItemGrossValue(item.getGrossValue());
+        request.setItemDiscount(item.getDiscount());
+        request.setItemNetValue(item.getNetValue());
+        request.setDiscountPercent(priceMatrix == null ? null : priceMatrix.getDiscountPercent());
+        request.setPaidBillTypeAtomic(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
+        request.setSettlePaymentMethod(settlePaymentMethod);
+        request.setDepartment(department);
+        request.setInstitution(loggedInstitution);
+        request.setUser(user);
+        request.setStaffId(toStaff == null ? null : toStaff.getId());
+        request.setSplitPayment(settlePaymentMethod == PaymentMethod.MultiplePaymentMethods);
+        if (request.isSplitPayment()) {
+            String splitError = ChannelSettleSplitRules.componentsError(
+                    getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails(), booking.getNetTotal());
+            if (splitError != null) {
+                throw new ChannelCreditSettleException(splitError);
+            }
+            request.setPayments(ChannelSettlePaymentRows.splitRows(getPaymentMethodData(), null, loggedInstitution, department, user));
+        } else {
+            request.setPayments(ChannelSettlePaymentRows.pageSingleRow(settlePaymentMethod, getPaymentMethodData(), institution, loggedInstitution, department, user));
+        }
+
+        // Last, so that a refused payment does not use a bill number.
+        Bill numberedBill = new BilledBill();
+        numberedBill.setBillType(BillType.ChannelPaid);
+        request.setBillNumber(generateBillNumberDeptId(numberedBill));
+        return request;
+    }
+
+    /** Copies the saved settle onto the page objects, which the service does not change. */
+    private void showSettledBooking(ChannelPageSettleResult result) {
+        Bill booking = selectedBillSession.getBill();
+        for (BillFee saved : result.getBookingFees()) {
+            for (BillFee shown : booking.getBillFees()) {
+                if (Objects.equals(shown.getId(), saved.getId())) {
+                    shown.setFeeGrossValue(saved.getFeeGrossValue());
+                    shown.setFeeDiscount(saved.getFeeDiscount());
+                    shown.setFeeValue(saved.getFeeValue());
+                }
+            }
+        }
+        List<BillItem> pageItems = new ArrayList<>(booking.getBillItems());
+        pageItems.add(selectedBillSession.getBillItem());
+        for (BillItem saved : result.getBookingItems()) {
+            for (BillItem shown : pageItems) {
+                if (Objects.equals(shown.getId(), saved.getId())) {
+                    shown.setGrossValue(saved.getGrossValue());
+                    shown.setNetValue(saved.getNetValue());
+                    shown.setDiscount(saved.getDiscount());
+                    shown.setHospitalFee(saved.getHospitalFee());
+                    shown.setStaffFee(saved.getStaffFee());
+                }
+            }
+        }
+        booking.setHospitalFee(result.getBookingHospitalFee());
+        booking.setStaffFee(result.getBookingStaffFee());
+
+        Bill paidBill = result.getPaidBill();
+        paidBill.setReferenceBill(booking);
+        paidBill.setPatient(booking.getPatient());
+        markPrinted(paidBill, result.getPrintedAt());
+        selectedBillSession.setPaidBillSession(result.getPaidSession());
+        showPaid(booking, paidBill);
+        Bill itemBill = selectedBillSession.getBillItem().getBill();
+        if (itemBill != null) {
+            showPaid(itemBill, paidBill);
+            markPrinted(itemBill, result.getPrintedAt());
+        }
+        if (result.getPatientRunningBalance() != null && booking.getPatient() != null) {
+            booking.getPatient().setRunningBalance(result.getPatientRunningBalance());
+        }
+        channelSettleStateService.readAgain(paidBill, result.getPaidItem());
+    }
+
+    private static void showPaid(Bill booking, Bill paidBill) {
+        booking.setPaidAmount(paidBill.getPaidAmount());
+        booking.setBalance(0.0);
+        booking.setPaidBill(paidBill);
+    }
+
+    private void markPrinted(Bill bill, Date printedAt) {
+        bill.setPrinted(true);
+        bill.setPrintedAt(printedAt);
+        bill.setPrintedUser(sessionController.getLoggedUser());
+    }
+
+    /** The drawer is updated after the commit, so its failure must not look like a failed settle. */
+    private void updateDrawerAfterSettle(ChannelPageSettleResult result) {
+        try {
+            drawerController.updateDrawerForIns(result.getPayments());
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Cash drawer NOT updated after a channel settle: paid bill id " + result.getPaidBill().getId(), e);
+            JsfUtil.addErrorMessage("Bill saved, but the cash drawer could not be updated");
+        }
     }
 
     private boolean errorCheckForSettleTenderedAmount() {
@@ -9180,7 +9227,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         if (!tenderedRequired && !configOptionApplicationController.getBooleanValueByKey("Reject cash settlement of an on-call channel booking when the entered tendered amount is less than the net total", true)) {
             return false;
         }
-        // Compare against the amount savePaidBill() records as paid.
+        // Compare against the amount that the settle records as paid.
         String tenderedError = ChannelTenderedAmountRules.tenderedAmountError(strTenderedValue, getBillSession().getBill().getNetTotal(), tenderedRequired);
         if (tenderedError != null) {
             JsfUtil.addErrorMessage(tenderedError);
@@ -9222,130 +9269,26 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
      * Returns the error message, or null when Settle may go on.
      */
     static String freshBookingSettleError(Bill freshBookingBill, Bill pageBookingBill) {
-        if (freshBookingBill == null) {
-            return null;
-        }
-        if (freshBookingBill.getPaidAmount() != 0 || freshBookingBill.getPaidBill() != null) {
-            return "Payment Already Settled.";
-        }
-        if (freshBookingBill.isCancelled()) {
-            return "Booking was cancelled. Reload.";
-        }
-        if (freshBookingBill.isRefunded()) {
-            return "Booking was refunded. Reload.";
-        }
         Long pagePatientId = pageBookingBill == null || pageBookingBill.getPatient() == null ? null : pageBookingBill.getPatient().getId();
-        Long freshPatientId = freshBookingBill.getPatient() == null ? null : freshBookingBill.getPatient().getId();
-        if (pagePatientId != null && !pagePatientId.equals(freshPatientId)) {
-            return "Patient was changed. Reload.";
-        }
-        return null;
+        return ChannelSettleRules.freshBookingError(freshBookingBill, pagePatientId);
     }
 
-    private Bill savePaidBill() {
-        Bill temp = new BilledBill();
-        temp.copy(getBillSession().getBill());
-        temp.copyValue(getBillSession().getBill());
-        temp.setPaidAmount(getBillSession().getBill().getNetTotal());
-        temp.setBalance(0.0);
-        temp.setPaymentMethod(settlePaymentMethod);
-        temp.setReferenceBill(getBillSession().getBill());
-        temp.setBillType(BillType.ChannelPaid);
-        temp.setBillTypeAtomic(BillTypeAtomic.CHANNEL_PAYMENT_FOR_BOOKING_BILL);
-        String deptId = generateBillNumberDeptId(temp);
-        temp.setInsId(deptId);
-        temp.setDeptId(deptId);
-        temp.setBookingId(deptId);
-        temp.setDepartment(getSessionController().getDepartment());
-        temp.setInstitution(getSessionController().getInstitution());
-        temp.setBillDate(new Date());
-        temp.setBillTime(new Date());
-        temp.setCreatedAt(new Date());
-        temp.setCreater(getSessionController().getLoggedUser());
-
-        getBillFacade().create(temp);
-
-        return temp;
+    /** The error message, or null when the amount of the booking may be changed. */
+    static String bookingChangeError(Bill freshBookingBill, BillSession freshBookingSession, Bill pageBookingBill) {
+        String error = freshBookingSettleError(freshBookingBill, pageBookingBill);
+        if (error == null && ChannelRescheduleRules.isRescheduledAway(freshBookingSession)) {
+            return "This session has already been rescheduled. Please pay to the active session.";
+        }
+        return error;
     }
 
-    private BillItem savePaidBillItem(Bill b) {
-        BillItem bi = new BillItem();
-        bi.copy(selectedBillSession.getBillItem());
-        bi.setCreatedAt(new Date());
-        bi.setCreater(getSessionController().getLoggedUser());
-        bi.setBill(b);
-        getBillItemFacade().create(bi);
-
-        return bi;
-    }
-
-    private void savePaidBillFee(Bill b, BillItem bi) {
-
-        for (BillFee f : selectedBillSession.getBill().getBillFees()) {
-
-            BillFee bf = new BillFee();
-            bf.copy(f);
-            bf.setCreatedAt(Calendar.getInstance().getTime());
-            bf.setCreater(getSessionController().getLoggedUser());
-            bf.setBill(b);
-            bf.setBillItem(bi);
-            getBillFeeFacade().create(bf);
+    /** The fees on the page copy of the booking. The page copy takes them from the database when it has none. */
+    private List<BillFee> shownFees() {
+        List<BillFee> fees = selectedBillSession.getBill().getBillFees();
+        if (fees.isEmpty()) {
+            fees.addAll(channelSettleStateService.findFees(selectedBillSession.getBill()));
         }
-    }
-
-    private void createBillFeesForPaidBill(Bill b, BillItem billItem, PriceMatrix priceMatrix, BillItem paidBillItem) {
-        if (selectedBillSession.getBill() == null || selectedBillSession.getBill().getBillFees() == null || selectedBillSession.getBill().getBillFees().isEmpty()) {
-            return;
-        }
-        double tmpTotal = 0;
-        double tmpDiscount = 0;
-        double tmpGrossTotal = 0.0;
-        
-        for (BillFee bf : selectedBillSession.getBill().getBillFees()) {
-            ItemFee f = (ItemFee) bf.getFee();
-
-            if (f.getItem().equals(billItem.getItem())) {
-                BillFee newBillFee = new BillFee();
-                newBillFee.copy(bf);
-                newBillFee.setCreatedAt(Calendar.getInstance().getTime());
-                newBillFee.setCreater(getSessionController().getLoggedUser());
-                newBillFee.setBill(b);
-                newBillFee.setBillItem(paidBillItem);
-                getBillFeeFacade().create(newBillFee);
-
-                double d = 0;
-
-                if (priceMatrix != null) {
-                    if (f.isDiscountAllowed()) {
-                        d = bf.getFeeValue() * (priceMatrix.getDiscountPercent() / 100);
-                        bf.setFeeDiscount(d);
-                        bf.setFeeGrossValue(bf.getFeeValue());
-                        newBillFee.setFeeGrossValue(bf.getFeeGrossValue());
-                        newBillFee.setFeeDiscount(d);
-                    }
-
-                    bf.setFeeValue(bf.getFeeGrossValue() - bf.getFeeDiscount());
-                    newBillFee.setFeeValue(bf.getFeeValue());
-                    tmpDiscount += d;
-                }
-                tmpGrossTotal += bf.getFeeGrossValue();
-                tmpTotal += bf.getFeeValue();
-                // BillFees of both bills are updated
-                getBillFeeFacade().edit(bf);
-                getBillFeeFacade().edit(newBillFee);
-            }            
-        }
-        billItem.setGrossValue(tmpGrossTotal);
-        billItem.setNetValue(tmpTotal);
-        billItem.setDiscount(tmpDiscount);
-        getBillItemFacade().edit(billItem);
-
-        if (paidBillItem.getItem().equals(billItem.getItem())) {
-            paidBillItem.setGrossValue(tmpGrossTotal);
-            paidBillItem.setNetValue(tmpTotal);
-            paidBillItem.setDiscount(tmpDiscount);
-            getBillItemFacade().edit(paidBillItem);
-        }
+        return fees;
     }
 
     private boolean errorChecksettle() {
@@ -9367,7 +9310,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             }
             double availableForPurchase = runningBalance + creditLimitAbsolute;
 
-            if (getBillSession().getBill().getTotal() > availableForPurchase) {
+            if (getBillSession().getBill().getNetTotal() > availableForPurchase) {
                 JsfUtil.addErrorMessage("No Sufficient Patient Deposit");
                 return true;
             }
@@ -9386,7 +9329,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 JsfUtil.addErrorMessage("Please select Staff Member.");
                 return true;
             }
-            if (toStaff.getCurrentCreditValue() + getBillSession().getBill().getTotal() > toStaff.getCreditLimitQualified()) {
+            if (toStaff.getCurrentCreditValue() + getBillSession().getBill().getNetTotal() > toStaff.getCreditLimitQualified()) {
                 JsfUtil.addErrorMessage("No enough Credit.");
                 return true;
             }
@@ -9397,7 +9340,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 JsfUtil.addErrorMessage("Please select Staff Member under welfare.");
                 return true;
             }
-            if (Math.abs(toStaff.getAnnualWelfareUtilized()) + getBillSession().getBill().getTotal() > toStaff.getAnnualWelfareQualified()) {
+            if (Math.abs(toStaff.getAnnualWelfareUtilized()) + getBillSession().getBill().getNetTotal() > toStaff.getAnnualWelfareQualified()) {
                 JsfUtil.addErrorMessage("No enough credit.");
                 return true;
             }
@@ -10530,16 +10473,18 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
     }
 
     public void calculateSelectedBillSessionTotalForSettlingByBillFees() {
+        calculateSettleTotals(shownFees());
+    }
+
+    private void calculateSettleTotals(List<BillFee> shownFees) {
+        // A fee that the list holds twice is counted once.
+        List<BillFee> billFees = ChannelSettleRules.distinctFees(shownFees);
         Category cat = getBillSession().getSessionInstance().getOriginatingSession().getCategory();
         PaymentSchemeDiscount paymentSchemeDiscount = priceMatrixController.fetchChannellingMemberShipDiscount(settlePaymentMethod, paymentScheme, cat);
         feeTotalForSelectedBill = 0.0;
         feeDiscountForSelectedBill = 0.0;
         feeNetTotalForSelectedBill = 0.0;
 
-        List<BillFee> billFees = getBillSession().getBill().getBillFees();
-        if (billFees == null) {
-            billFees = billBeanController.getBillFee(getBillSession().getBill());
-        }
         if (paymentSchemeDiscount != null) {
             for (BillFee bf : billFees) {
                 feeTotalForSelectedBill += bf.getFeeValue();

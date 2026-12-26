@@ -1,0 +1,37 @@
+{
+ "case": "special-observation-raw-sample-text",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "special-observation-raw-sample-text",
+   "address": "POST /api/limsmw/observation",
+   "response": {"status": 400, "contentType": "text/html", "body": "Invalid sample ID: {{sampleId}}-TEST"},
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM d10", "component": "MWSIM d10 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM d10",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

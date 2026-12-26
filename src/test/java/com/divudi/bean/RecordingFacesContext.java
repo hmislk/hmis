@@ -11,6 +11,7 @@ import javax.faces.component.UIViewRoot;
 import javax.faces.context.ExternalContext;
 import javax.faces.context.ExternalContextWrapper;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContext;
 import javax.faces.context.ResponseStream;
 import javax.faces.context.ResponseWriter;
 import javax.faces.render.RenderKit;
@@ -23,6 +24,8 @@ public class RecordingFacesContext extends FacesContext {
 
     public final List<String> messages = new ArrayList<>();
     public final Map<String, String> requestParameters = new HashMap<>();
+    public final Map<String, Object> requestMap = new HashMap<>();
+    public final List<String> redirects = new ArrayList<>();
 
     private final ExternalContext externalContext = new ExternalContextWrapper() {
         @Override
@@ -34,7 +37,46 @@ public class RecordingFacesContext extends FacesContext {
         public Map<String, String> getRequestParameterMap() {
             return requestParameters;
         }
+
+        @Override
+        public Map<String, Object> getRequestMap() {
+            return requestMap;
+        }
+
+        @Override
+        public void redirect(String url) {
+            redirects.add(url);
+        }
+
+        @Override
+        public String getRequestContextPath() {
+            return "/app";
+        }
     };
+
+    public boolean validationFailed;
+    public boolean postback;
+    public PartialViewContext partialViewContext;
+
+    @Override
+    public boolean isPostback() {
+        return postback;
+    }
+
+    @Override
+    public PartialViewContext getPartialViewContext() {
+        return partialViewContext;
+    }
+
+    @Override
+    public void validationFailed() {
+        validationFailed = true;
+    }
+
+    @Override
+    public boolean isValidationFailed() {
+        return validationFailed;
+    }
 
     public void install() {
         setCurrentInstance(this);
@@ -86,7 +128,7 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public boolean getRenderResponse() {
-        return false;
+        return renderResponseCalled;
     }
 
     @Override
@@ -125,8 +167,11 @@ public class RecordingFacesContext extends FacesContext {
     public void release() {
     }
 
+    public boolean renderResponseCalled;
+
     @Override
     public void renderResponse() {
+        renderResponseCalled = true;
     }
 
     @Override
