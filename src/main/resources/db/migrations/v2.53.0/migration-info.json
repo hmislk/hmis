@@ -1,0 +1,20 @@
+{
+  "version": "v2.53.0",
+  "description": "Create the LABCONTROLMATERIAL, LABCONTROLLOT and LABCONTROLTARGET tables for laboratory quality control",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-24",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["labcontrolmaterial", "labcontrollot", "labcontroltarget"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps LabControlMaterial, LabControlLot and LabControlTarget."
+  ],
+  "migrationSteps": [
+    {"description": "Create LABCONTROLMATERIAL"},
+    {"description": "Create LABCONTROLLOT with an index on the material"},
+    {"description": "Create LABCONTROLTARGET with an index on (control lot, department analyzer, from date)"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the three tables and deletes every control material, lot and target."]
+}
