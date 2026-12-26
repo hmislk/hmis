@@ -839,6 +839,7 @@ public enum Privileges {
     ChangeMyApiKeys("Change My Api Keys"),
     ChangeReceiptPrintingPaperTypes("Change Receipt Printing Paper Types"),
     MyFinanacialTransactionManager("My Finanacial Transaction Manager"),
+    AgencyViewOwnUsers("Agency - View Users of Own Institution"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Admin">
@@ -854,6 +855,7 @@ public enum Privileges {
     ManageCreditCompany("Manage Credit Company"),
     AdminFilterWithoutDepartment("Admin Filter Without Department"),
     ReversePharmacyBhtIssue("Reverse Pharmacy BHT Issue"),
+    AdminViewAgencyUsers("Admin - View Users of Any Agency"),
     //</editor-fold>
     
     //<editor-fold defaultstate="collapsed" desc="Approval">
@@ -1326,6 +1328,9 @@ public enum Privileges {
     LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
     LabApproveBypassSampleTests("Approve bypass-sample lab reports"),
     //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Lab Quality Control (#27249)">
+    LabQualityControlSetup("Lab Quality Control - Manage Control Materials, Lots and Targets"),
+    //</editor-fold>
     ;
 
     private final String label;
@@ -1400,6 +1405,7 @@ public enum Privileges {
             case LabReprinting:
             case LabAutherizing:
             case LabApproveBypassSampleTests:
+            case LabQualityControlSetup:
             case LabBillReprint:
             case LabEditPatient:
             case LabReportPrint:
@@ -1832,7 +1838,11 @@ public enum Privileges {
             case MergePatients:
             case ClientPortalCreateAccount:
             case ClientPortalApproveRegistrations:
+            case AdminViewAgencyUsers:
                 return "Admin";
+
+            case AgencyViewOwnUsers:
+                return "User";
 
             case PharmacyAnalyticsPharmacyIncomeReport:
             case PharmacyAnalyticsIncomeSummaryCategory:
