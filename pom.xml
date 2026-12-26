@@ -322,7 +322,7 @@
         <dependency>
             <groupId>org.primefaces</groupId>
             <artifactId>primefaces</artifactId>
-            <version>14.0.18</version>
+            <version>14.0.19</version>
             <type>jar</type>
         </dependency>
 
