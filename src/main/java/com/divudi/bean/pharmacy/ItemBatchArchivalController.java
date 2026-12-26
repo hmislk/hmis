@@ -212,6 +212,8 @@ public class ItemBatchArchivalController implements Serializable {
     }
 
     public ArchiveResult getLastResult() { return tracker.getLastResult(); }
+    public ArchiveResult getLastLiveResult() { return tracker.getLastLiveResult(); }
+    public ArchiveResult getLastDryRunResult() { return tracker.getLastDryRunResult(); }
     public ItemBatchArchivalTracker getTracker() { return tracker; }
     public Long getCandidateCount() { return candidateCount; }
 }

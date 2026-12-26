@@ -209,7 +209,7 @@
                                                                 <div class="d-flex gap-1" >
                                                                     <h:outputText value="Order Date " style="font-size: 12px!important; width: 5em;"/>
                                                                     <h:outputText value="#{row.bill.createdAt}" style="font-weight: 700; font-size: 12px!important;">
-                                                                        <f:convertDateTime pattern="dd/MM/YYYY"/>
+                                                                        <f:convertDateTime pattern="dd/MM/yyyy"/>
                                                                     </h:outputText>
                                                                 </div>
                                                                 <h:panelGroup rendered="#{row.bill.patientEncounter ne null}">

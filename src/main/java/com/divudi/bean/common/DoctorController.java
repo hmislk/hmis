@@ -25,9 +25,11 @@ import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.application.FacesMessage;
 import javax.faces.component.UIComponent;
 import javax.faces.context.FacesContext;
 import javax.faces.convert.Converter;
+import javax.faces.convert.ConverterException;
 import javax.faces.convert.FacesConverter;
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -482,14 +484,25 @@ public class DoctorController implements Serializable {
     @FacesConverter(forClass = Doctor.class)
     public static class DoctorControllerConverter implements Converter {
 
+        static final String NOT_SELECTED_MESSAGE = "Please select a doctor from the list.";
+
         @Override
         public Object getAsObject(FacesContext facesContext, UIComponent component, String value) {
             if (value == null || value.isEmpty()) {
                 return null;
             }
+            // A doctor name typed in an autocomplete but not picked from the list arrives
+            // here as the typed text, not as an id. Report it as a conversion error, so
+            // the page shows a message and the action does not run (#26562).
+            Long key;
+            try {
+                key = getKey(value);
+            } catch (NumberFormatException e) {
+                throw new ConverterException(new FacesMessage(FacesMessage.SEVERITY_ERROR, NOT_SELECTED_MESSAGE, null));
+            }
             DoctorController controller = (DoctorController) facesContext.getApplication().getELResolver().
                     getValue(facesContext.getELContext(), null, "doctorController");
-            return controller.getEjbFacade().find(getKey(value));
+            return controller.getEjbFacade().find(key);
         }
 
         java.lang.Long getKey(String value) {

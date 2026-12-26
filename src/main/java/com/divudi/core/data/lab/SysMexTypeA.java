@@ -1,5 +1,11 @@
 package com.divudi.core.data.lab;
 
+import com.divudi.core.util.ResultNumber;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
+
 @Deprecated
 public class SysMexTypeA {
 
@@ -64,54 +70,79 @@ public class SysMexTypeA {
     private double eoPercentage;
     private double basoPercentage;
 
+    // Test codes of the fields that are blank in the message
+    private final Set<String> blankFields = new HashSet<>();
+    // Test code to the text of a field that is not a number
+    private final Map<String, String> textFields = new HashMap<>();
+
+    /**
+     * True when the field of this test code is blank in the message. Its value
+     * is then 0.0, but it is not a result.
+     */
+    public boolean isBlank(String testCode) {
+        return blankFields.contains(testCode);
+    }
+
+    /**
+     * The text of the field of this test code when it is not a number, else
+     * null. The value of the field is then 0.0, but it is not a result.
+     */
+    public String textOf(String testCode) {
+        return textFields.get(testCode);
+    }
+
+    private double read(String testCode, int start, int end, double div) {
+        String text = inputString.substring(start, end);
+        if (text.trim().isEmpty()) {
+            blankFields.add(testCode);
+            return 0.0;
+        }
+        Double number = ResultNumber.parseOrNull(text);
+        if (number == null) {
+            // Only this field has no number: the other fields keep their values
+            textFields.put(testCode, text.trim());
+            return 0.0;
+        }
+        return number / div;
+    }
+
     public void populateValuesFromInputString() {
+        blankFields.clear();
+        textFields.clear();
 
         try {
             String sampleIdString = inputString.substring(sampleIdStart, sampleIdEnd).trim();
             sampleId = Long.parseLong(sampleIdString.replaceAll("\\s+", ""));
 
 
-            String webStr = inputString.substring(wbcStart, wbcEnd);
-            wbc = Double.parseDouble(webStr) / wbcDiv;
+            wbc = read("WBC", wbcStart, wbcEnd, wbcDiv);
 
-            String rbcStr = inputString.substring(rbcStart, rbcEnd);
-            rbc = Double.parseDouble(rbcStr) / rbcDiv;
+            rbc = read("RBC", rbcStart, rbcEnd, rbcDiv);
 
-            String hgbStr = inputString.substring(hgbStart, hgbEnd);
-            hgb = Double.parseDouble(hgbStr) / hgbDiv;
+            hgb = read("HGB", hgbStart, hgbEnd, hgbDiv);
 
-            String hctStr = inputString.substring(hctStart, hctEnd);
-            hct = Double.parseDouble(hctStr) / hctDiv;
+            hct = read("HCT", hctStart, hctEnd, hctDiv);
 
-            String mcvStr = inputString.substring(mcvStart, mcvEnd);
-            mcv = Double.parseDouble(mcvStr) / mcvDiv;
+            mcv = read("MCV", mcvStart, mcvEnd, mcvDiv);
 
-            String mchStr = inputString.substring(mchStart, mchEnd);
-            mch = Double.parseDouble(mchStr) / mchDiv;
+            mch = read("MCH", mchStart, mchEnd, mchDiv);
 
-            String mchcStr = inputString.substring(mchcStart, mchcEnd);
-            mchc = Double.parseDouble(mchcStr) / mchcDiv;
+            mchc = read("MCHC", mchcStart, mchcEnd, mchcDiv);
 
-            String pltStr = inputString.substring(pltStart, pltEnd);
-            plt = Double.parseDouble(pltStr) / pltDiv;
+            plt = read("PLT", pltStart, pltEnd, pltDiv);
 
-            String lymphPercentageStr = inputString.substring(lymphPercentStart, lymphPercentEnd);
-            lymphPercentage = Double.parseDouble(lymphPercentageStr) / lymphPercentageDiv;
+            lymphPercentage = read("LYMPH%", lymphPercentStart, lymphPercentEnd, lymphPercentageDiv);
 
-            String monoPercentageStr = inputString.substring(monoPercentStart, monoPercentEnd);
-            monoPercentage = Double.parseDouble(monoPercentageStr) / monoPercentageDiv;
+            monoPercentage = read("MONO%", monoPercentStart, monoPercentEnd, monoPercentageDiv);
 
-            String neutPercentageStr = inputString.substring(neutPercentStart, neutPercentEnd);
-            neutPercentage = Double.parseDouble(neutPercentageStr) / neutPercentageDiv;
+            neutPercentage = read("NEUT%", neutPercentStart, neutPercentEnd, neutPercentageDiv);
 
-            String eoPercentageStr = inputString.substring(eoPercentStart, eoPercentEnd);
-            eoPercentage = Double.parseDouble(eoPercentageStr) / eoPercentageDiv;
+            eoPercentage = read("EO%", eoPercentStart, eoPercentEnd, eoPercentageDiv);
 
-            String basoPercentageStr = inputString.substring(basoPercentStart, basoPercentEnd);
-            basoPercentage = Double.parseDouble(basoPercentageStr) / basoPercentageDiv;
+            basoPercentage = read("BASO%", basoPercentStart, basoPercentEnd, basoPercentageDiv);
 
         } catch (NumberFormatException e) {
-            // Error in parsing double values
+            // The sample number is not a number
             wbc = 0.0;
             rbc = 0.0;
             hgb = 0.0;

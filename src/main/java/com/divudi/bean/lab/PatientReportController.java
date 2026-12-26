@@ -85,6 +85,7 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import com.divudi.core.util.CommonFunctions;
 import org.apache.commons.lang3.math.NumberUtils;
+import org.apache.commons.text.StringEscapeUtils;
 import org.primefaces.event.CellEditEvent;
 import javax.faces.context.FacesContext;
 import java.net.URLDecoder;
@@ -957,7 +958,11 @@ public class PatientReportController implements Serializable {
         return null;
     }
 
-    void applyTypedValue(PatientReportItemValue priv) {
+    static void applyTypedValue(PatientReportItemValue priv) {
+        if (!priv.getTextWithoutNumber().isEmpty()) {
+            // A text result (for example "<2.3") stays as it is; without this it becomes 0.0
+            return;
+        }
         InvestigationItem item = priv.getInvestigationItem();
         boolean hasFormat = item.getFormatString() != null && !item.getFormatString().trim().isEmpty();
         if (item.getIxItemValueType() == InvestigationItemValueType.Varchar) {
@@ -1489,6 +1494,7 @@ public class PatientReportController implements Serializable {
                             String prefix = priv.getInvestigationItem().getFormatPrefix() != null ? priv.getInvestigationItem().getFormatPrefix() : "";
                             valueToReplacePlaceholder = prefix + String.format(formatString, dbl) + suffix;
                         } else {
+                            valueToReplacePlaceholder = textForHtmlTemplate(priv);
                         }
                         break;
                     case Memo:
@@ -1607,6 +1613,8 @@ public class PatientReportController implements Serializable {
                         String prefix = prv.getInvestigationItem().getFormatPrefix() != null ? prv.getInvestigationItem().getFormatPrefix() : "";
                         String suffix = prv.getInvestigationItem().getFormatSuffix() != null ? prv.getInvestigationItem().getFormatSuffix() : "";
                         value = prefix + String.format(fmt, dbl) + suffix;
+                    } else {
+                        value = textForHtmlTemplate(prv);
                     }
                     break;
                 case Memo:
@@ -1712,6 +1720,33 @@ public class PatientReportController implements Serializable {
         return b;
     }
 
+    /**
+     * The number of a result, or its escaped text when it has no number, or
+     * nothing.
+     */
+    static String numberOrTextForHtml(PatientReportItemValue v) {
+        return v.getDoubleValue() != null ? v.getDoubleValue().toString() : escapedTextWithoutNumber(v);
+    }
+
+    private static String escapedTextWithoutNumber(PatientReportItemValue v) {
+        return StringEscapeUtils.escapeHtml4(v.getTextWithoutNumber());
+    }
+
+    /**
+     * The escaped text of a result that has no number, with the prefix and the
+     * suffix that the number has in an HTML template report; empty when there
+     * is no text.
+     */
+    private static String textForHtmlTemplate(PatientReportItemValue v) {
+        String text = escapedTextWithoutNumber(v);
+        if (text.isEmpty()) {
+            return text;
+        }
+        InvestigationItem item = v.getInvestigationItem();
+        return (item.getFormatPrefix() == null ? "" : item.getFormatPrefix()) + text
+                + (item.getFormatSuffix() == null ? "" : item.getFormatSuffix());
+    }
+
     public String cancelApprovalEmailMessageBody(PatientReport r) {
         String b = "<!DOCTYPE html>"
                 + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\" lang=\"en\">"
@@ -1763,7 +1798,7 @@ public class PatientReportController implements Serializable {
                         b += v.getLobValue() + "\t";
                         break;
                     case Double:
-                        b += v.getDoubleValue() + "\t";
+                        b += numberOrTextForHtml(v) + "\t";
                         break;
                 }
                 b += "</td><td>";
@@ -2019,7 +2054,8 @@ public class PatientReportController implements Serializable {
                         }
                     }
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Double) {
-                        if (temIv.getDoubleValue() == null) {
+                        // A text result has no number, but it is not empty.
+                        if (temIv.getDoubleValue() == null && temIv.getTextWithoutNumber().isEmpty()) {
                             flag = false;
                             appMgs.append(temii.getEmptyValueWarning()).append("\n");
                         }
@@ -2036,6 +2072,10 @@ public class PatientReportController implements Serializable {
                     Double tv = null;
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Double) {
                         tv = temIv.getDoubleValue();
+                        // A result with no number (text, or no text at all, from an analyzer) is compared as 0.0
+                        if (tv == null) {
+                            tv = 0.0;
+                        }
                     }
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Varchar) {
                         tv = CommonFunctions.getDouble(temIv.getStrValue());

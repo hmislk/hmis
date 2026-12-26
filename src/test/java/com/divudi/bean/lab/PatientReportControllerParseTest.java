@@ -29,7 +29,6 @@ public class PatientReportControllerParseTest {
 
     @Test
     public void emptyFormattedDoubleItemStaysEmpty() {
-        PatientReportController controller = new PatientReportController();
         InvestigationItem item = new InvestigationItem();
         item.setIxItemValueType(InvestigationItemValueType.Double);
         item.setFormatString("#,##0.00");
@@ -39,7 +38,7 @@ public class PatientReportControllerParseTest {
         priv.setDoubleValue(null);
         priv.setStrValue(null);
 
-        controller.applyTypedValue(priv);
+        PatientReportController.applyTypedValue(priv);
 
         assertNull(priv.getDoubleValue());
         assertNull(priv.getStrValue());
@@ -47,7 +46,6 @@ public class PatientReportControllerParseTest {
 
     @Test
     public void nonEmptyFormattedDoubleItemFormatsNormally() {
-        PatientReportController controller = new PatientReportController();
         InvestigationItem item = new InvestigationItem();
         item.setIxItemValueType(InvestigationItemValueType.Double);
         item.setFormatString("#,##0.00");
@@ -56,7 +54,7 @@ public class PatientReportControllerParseTest {
         priv.setInvestigationItem(item);
         priv.setDoubleValue(12.345);
 
-        controller.applyTypedValue(priv);
+        PatientReportController.applyTypedValue(priv);
 
         assertEquals(12.35, priv.getDoubleValue());
         assertEquals("12.35", priv.getStrValue());

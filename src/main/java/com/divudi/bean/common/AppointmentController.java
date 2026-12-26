@@ -137,6 +137,10 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     AdmissionController admissionController;
     @Inject
     AppointmentScheduleTemplateController appointmentScheduleTemplateController;
+    @Inject
+    AppointmentRefundController appointmentRefundController;
+    @Inject
+    PatientController patientController;
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Vaiables">
@@ -362,9 +366,70 @@ public class AppointmentController implements Serializable, ControllerWithPatien
         comment = null;
     }
 
+    /**
+     * Request parameter that the Manage Appointment buttons send: the id of the
+     * appointment shown on the page (#26573).
+     */
+    public static final String PAGE_APPOINTMENT_ID_PARAM = "appointmentId";
+
+    static final String OUT_OF_DATE_PAGE_MESSAGE = "This page is out of date. Open the appointment again.";
+
+    /**
+     * Manage Appointment keeps the open appointment in this session-scoped bean.
+     * When the user opens a second appointment in another tab, the first tab
+     * still shows the old one, but its buttons act on the new one. Each button
+     * that writes sends the id of the appointment on its page. This refuses the
+     * action when that id is not the open appointment (#26573).
+     *
+     * JSF has already copied the old page's field values into the session
+     * objects, so the open appointment is loaded again from the database. Then a
+     * later save from the correct tab cannot save those values.
+     *
+     * @return true when the action must stop.
+     */
+    private boolean refuseOutOfDatePage() {
+        String submittedId = FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().get(PAGE_APPOINTMENT_ID_PARAM);
+        Long currentId = currentAppointment == null ? null : currentAppointment.getId();
+        if (InwardAppointmentUpdateRules.samePageAppointment(submittedId, currentId)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage(OUT_OF_DATE_PAGE_MESSAGE);
+        if (currentId != null) {
+            loadAppointmentForManage(currentId);
+        }
+        return true;
+    }
+
+    /**
+     * Refund button on Manage Appointment. Opens the refund page only for the
+     * appointment shown on the page (#26573).
+     */
+    public String navigateToRefundFromManageAppointment() {
+        if (refuseOutOfDatePage()) {
+            return "";
+        }
+        return appointmentRefundController.navigateToRefundFromAppointmentBill(getCurrentBill().getId());
+    }
+
+    /**
+     * Save button of the patient details on Manage Appointment. Saves only the
+     * patient of the appointment shown on the page (#26573).
+     */
+    public void saveManagedAppointmentPatient() {
+        if (refuseOutOfDatePage()) {
+            return;
+        }
+        patientController.saveSelected(getPatient());
+    }
+
     public void updateChangesReservation() {
         if (currentAppointment == null) {
             JsfUtil.addErrorMessage("No Appointment Found");
+            return;
+        }
+
+        if (refuseOutOfDatePage()) {
             return;
         }
 
@@ -481,11 +546,25 @@ public class AppointmentController implements Serializable, ControllerWithPatien
             return "";
         }
 
+        if (!loadAppointmentForManage(appointmentId)) {
+            JsfUtil.addErrorMessage("No Appointment Found");
+            return "";
+        }
+
+        return "/inward/inward_appointment_edit?faces-redirect=true";
+    }
+
+    /**
+     * Loads the appointment and its reservation, patient and bill from the
+     * database into the fields that Manage Appointment shows.
+     *
+     * @return false when no appointment has this id.
+     */
+    private boolean loadAppointmentForManage(Long appointmentId) {
         currentAppointment = appointmentFacade.find(appointmentId);
 
         if (currentAppointment == null) {
-            JsfUtil.addErrorMessage("No Appointment Found");
-            return "";
+            return false;
         }
 
         // Fetch reservation if it exists (ROOM_ADMISSION type)
@@ -504,8 +583,7 @@ public class AppointmentController implements Serializable, ControllerWithPatien
         patient = patientFacade.find(currentAppointment.getPatient().getId());
         currentBill = billFacade.find(currentAppointment.getBill().getId());
         comment = null;
-
-        return "/inward/inward_appointment_edit?faces-redirect=true";
+        return true;
     }
 
         public void searchAppointments() {
@@ -1076,6 +1154,11 @@ public class AppointmentController implements Serializable, ControllerWithPatien
     }
 
     public void cancelAppointment() {
+        // Check the page first: a reload after a refusal clears the comment.
+        if (refuseOutOfDatePage()) {
+            return;
+        }
+
         if (comment == null || comment.trim().isEmpty()) {
             JsfUtil.addErrorMessage("No Comment Selected.");
             return;

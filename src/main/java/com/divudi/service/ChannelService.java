@@ -91,6 +91,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -99,6 +100,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -3191,8 +3193,6 @@ public class ChannelService {
         getBillFacade().create(cb);
         cb.setPaymentMethod(bill.getPaymentMethod());
 
-        createPaymentForCancellations(cb, cb.getPaymentMethod());
-
         getBillFacade().edit(cb);
         return cb;
     }
@@ -3610,21 +3610,44 @@ public class ChannelService {
     @EJB
     ApiKeyFacade apiKeyFacade;
 
-    public List<ApiKey> listApiKeysForUser(WebUser user) {
+    // Hardening. All non-retired Token keys of the user, expired ones included.
+    // The facade gives an empty list on a query error, so no key is created then.
+    public List<ApiKey> listTokenApiKeysForUser(WebUser user) {
         String j;
         j = "select a "
                 + " from ApiKey a "
                 + " where a.retired=false "
                 + " and a.webUser=:wu "
-                + " and a.dateOfExpiary > :ed "
-                + " order by a.dateOfExpiary";
-        Map m = new HashMap();
+                + " and a.keyType=:kt ";
+        Map<String, Object> m = new HashMap<>();
         m.put("wu", user);
-        m.put("ed", new Date());
-        return apiKeyFacade.findByJpql(j, m, TemporalType.DATE);
+        m.put("kt", ApiKeyType.Token);
+        return apiKeyFacade.findByJpql(j, m);
     }
 
-    public ApiKey createNewApiKeyForApiResponse(WebUser user) {
+    // Hardening. The valid Token key with the latest expiry, or null.
+    // "Expired" is the same test as the normal key check: expiry before now.
+    public static ApiKey findUsableTokenKey(List<ApiKey> keys, Date now) {
+        return latestTokenKey(keys).filter(k -> k.getDateOfExpiary() != null
+                && !k.getDateOfExpiary().before(now)).orElse(null);
+    }
+
+    // Hardening. The non-retired Token key with the latest expiry, expired or not, or null.
+    public static ApiKey findPreviousTokenKey(List<ApiKey> keys) {
+        return latestTokenKey(keys).orElse(null);
+    }
+
+    private static Optional<ApiKey> latestTokenKey(List<ApiKey> keys) {
+        if (keys == null) {
+            return Optional.empty();
+        }
+        return keys.stream()
+                .filter(k -> k != null && !k.isRetired() && k.getKeyType() == ApiKeyType.Token)
+                .max(Comparator.comparing(ApiKey::getDateOfExpiary, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(ApiKey::getId, Comparator.nullsFirst(Comparator.naturalOrder())));
+    }
+
+    public ApiKey createNewApiKeyForApiResponse(WebUser user, Institution institution) {
         UUID uuid = UUID.randomUUID();
         ApiKey newOne = new ApiKey();
         newOne.setWebUser(user);
@@ -3633,6 +3656,9 @@ public class ChannelService {
         Calendar c = Calendar.getInstance();
         c.add(Calendar.MONTH, 12);
         newOne.setDateOfExpiary(c.getTime());
+        newOne.setInstitution(institution);
+        newOne.setCreater(user);
+        newOne.setCreatedAt(new Date());
         apiKeyFacade.create(newOne);
         return newOne;
     }

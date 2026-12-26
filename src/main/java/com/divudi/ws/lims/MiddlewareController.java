@@ -185,8 +185,11 @@ public class MiddlewareController {
                 if (requestSendingUser == null) {
                     return Response.status(Response.Status.UNAUTHORIZED).build();
                 }
+                // New reports carry the sender as creator, with the department and the institution of the sender
+                limsMiddlewareController.rememberSender(requestSendingUser);
 
                 AnalyzerDetails analyzerDetails = dataBundle.getMiddlewareSettings().getAnalyzerDetails();
+                limsMiddlewareController.setResultSource(analyzerDetails.getAnalyzerName());
                 System.out.println("analyzerDetails = " + analyzerDetails);
                 Analyzer analyzer = Analyzer.valueOf(analyzerDetails.getAnalyzerName().replace(" ", "_")); // Ensuring enum compatibility
                 System.out.println("analyzer = " + analyzer);
@@ -248,23 +251,54 @@ public class MiddlewareController {
     }
 
     public Response processDimensionClinicalChemistrySystem(DataBundle dataBundle) {
-        // Process data specific to Dimension Clinical Chemistry System
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Dimension Clinical Chemistry System processed successfully.\"}").build();
     }
 
     public Response processGalleryIndiko(DataBundle dataBundle) {
-        // Process data specific to Gallery Indiko
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Gallery Indiko processed successfully.\"}").build();
     }
 
     public Response processCelltacMEK(DataBundle dataBundle) {
-        // Process data specific to Celltac MEK
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Celltac MEK processed successfully.\"}").build();
     }
 
     public Response processBA400(DataBundle dataBundle) {
-        // Process data specific to BA400
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"BA400 processed successfully.\"}").build();
+    }
+
+    /**
+     * Saves each result of the bundle in the way of {@link #processResultsCommon}
+     * (one transaction for each result). The answer of the address stays the
+     * same whatever the outcome: a result that is not saved is written to the
+     * server log (by addResultToReport), and only a fault of the server (an exception) gives an error.
+     * After a fault the later results are still tried; then the first fault is thrown.
+     */
+    private void saveResultsOfDataBundle(DataBundle dataBundle) {
+        if (dataBundle.getResultsRecords() == null) {
+            return;
+        }
+        RuntimeException firstFault = null;
+        for (ResultsRecord rr : dataBundle.getResultsRecords()) {
+            if (rr == null) {
+                continue;
+            }
+            try {
+                // A result that is not saved is written to the server log by addResultToReport
+                limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
+                        rr.getResultValueString(), rr.getResultUnits(), "");
+            } catch (RuntimeException e) {
+                if (firstFault == null) {
+                    firstFault = e;
+                }
+            }
+        }
+        if (firstFault != null) {
+            throw firstFault;
+        }
     }
 
 //    public Response processIndikoPlus(DataBundle dataBundle) {
