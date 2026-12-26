@@ -1143,6 +1143,23 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         return navigateToAdmissionProfilePage();
     }
 
+    public String navigateToNewBabyAdmission() {
+        if (parentAdmission == null) {
+            JsfUtil.addErrorMessage("Select a saved admission before adding a baby admission.");
+            return "";
+        }
+        current = parentAdmission;
+        appointmentBill = null;
+        currentReservation = null;
+        patientForiegner = false;
+        bhtText = "";
+        String outcome = navigateToAddBabyAdmission();
+        if (outcome == null || outcome.isEmpty()) {
+            return navigateCancelBabyAdmission();
+        }
+        return outcome;
+    }
+
 //    // Services & Items Submenu Methods
 //    public String navigateToAddServices() {
 //        return "/inward/inward_bill_service?faces-redirect=true";

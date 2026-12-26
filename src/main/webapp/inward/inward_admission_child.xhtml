@@ -64,11 +64,12 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                             <div class="d-flex gap-2 align-items-center">
                                 <p:commandButton
                                     ajax="false"
+                                    immediate="true"
                                     value="Clear"
                                     icon="fas fa-eraser"
                                     title="Clear the form and start over"
                                     styleClass="ui-button-secondary"
-                                    actionListener="#{admissionController.makeNull}" />
+                                    action="#{admissionController.navigateToNewBabyAdmission()}" />
                                 <p:commandButton
                                     id="admt"
                                     action="#{admissionController.saveSelected}"
@@ -285,7 +286,7 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                 </h:panelGrid>
             </h:panelGroup>
             <p:panel rendered="#{admissionController.printPreview}">
-                <p:commandButton ajax="false" value="New Admission" actionListener="#{admissionController.makeNull}" class="mx-1" />
+                <p:commandButton ajax="false" immediate="true" value="New Admission" action="#{admissionController.navigateToNewBabyAdmission()}" class="mx-1" />
                 <p:commandButton
                     ajax="false"
                     immediate="true"
