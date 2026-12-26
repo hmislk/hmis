@@ -178,7 +178,7 @@ public class ChannelServiceCancelPaymentTest {
 
     @Test
     @DisplayName("cancelBookingBill creates exactly one Payment row on cancellation")
-    public void cancelBookingBillCreatesSinglePayment() {
+    public void cancelBookingBillCreatesSinglePayment() throws Exception {
         Institution hospital = new Institution();
         hospital.setId(1L);
         hospital.setName("Main Hospital");
@@ -283,6 +283,10 @@ public class ChannelServiceCancelPaymentTest {
         assertSame(cancelBill, payment.getBill());
         assertSame(toHospital, payment.getInstitution());
         assertSame(toDepartment, payment.getDepartment());
+        // getDepartment() falls back to the bill, so check the stored value too.
+        java.lang.reflect.Field storedDepartment = Payment.class.getDeclaredField("department");
+        storedDepartment.setAccessible(true);
+        assertSame(toDepartment, storedDepartment.get(payment));
         assertEquals(PaymentMethod.Agent, payment.getPaymentMethod());
         assertEquals(-1500.0, payment.getPaidValue(), 0.001);
     }
