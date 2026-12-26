@@ -1,0 +1,230 @@
+{
+ "analyzerType": "HumaCount5D",
+ "title": "HUMAN HumaCount 5D, haematology",
+ "protocol": "hl7",
+ "specification": {
+  "middleware": [
+   "HumaCount5D"
+  ],
+  "source": [
+   "HumaCount5D (public repository)"
+  ],
+  "why": "It is the only program for this analyzer. It reads the sample number and the results of each message."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5006,
+  "session": "keep",
+  "encoding": "latin-1"
+ },
+ "hl7": {
+  "answer": "none"
+ },
+ "fields": {
+  "results": {
+   "sampleId": "OBR-3",
+   "code": "OBX-3.2",
+   "value": "OBX-5",
+   "unit": "OBX-6"
+  },
+  "orders": {
+   "sampleId": "OBR-3",
+   "code": "OBR-4.2"
+  },
+  "query": {
+   "sampleId": "QRD-8"
+  }
+ },
+ "orderAnswer": {
+  "MSH-9.1": [
+   "ORR"
+  ]
+ },
+ "tests": [
+  {
+   "code": "WBC",
+   "id": "6690-2",
+   "unit": "10*9/L",
+   "value": "6.15"
+  },
+  {
+   "code": "HGB",
+   "id": "718-7",
+   "unit": "g/dL",
+   "value": "13.2"
+  }
+ ],
+ "defaults": {
+  "valueType": "NM",
+  "flag": "N"
+ },
+ "messages": {
+  "results": [
+   "MSH|^~\\&|HumaCount5D|MWSIM|||{{now}}||ORU^R01|{{controlId}}|P|2.3.1||||||UNICODE",
+   "PID|1||MWSIM-1||MWSIM^Patient",
+   "OBR|1||{{sampleId}}|00001^Automated Count^99MRC|||{{now}}",
+   {
+    "each": [
+     "OBX|{{n}}|{{valueType}}|{{id}}^{{code}}^LN||{{value}}|{{unit}}||{{flag}}|||F"
+    ]
+   }
+  ],
+  "short-results": [
+   "MSH|^~\\&|HumaCount5D|MWSIM|||{{now}}||ORU^R01|{{controlId}}|P|2.3.1||||||UNICODE",
+   "PID|1||MWSIM-1||MWSIM^Patient",
+   "OBR|1||{{sampleId}}|00001^Automated Count^99MRC|||{{now}}",
+   {
+    "each": [
+     "OBX|{{n}}|{{valueType}}|{{id}}^{{code}}^LN||{{value}}"
+    ]
+   }
+  ]
+ },
+ "peer": {
+  "answer": [
+   "MSH|^~\\&|LIS|MWSIM|||{{now}}||ACK^R01|{{controlId}}|P|2.3.1",
+   "MSA|AA|{{answeredId}}"
+  ],
+  "refusal": [
+   "MSH|^~\\&|LIS|MWSIM|||{{now}}||ACK^R01|{{controlId}}|P|2.3.1",
+   "MSA|AE|{{answeredId}}|Refused by the test peer"
+  ],
+  "orders": [
+   "MSH|^~\\&|LIS|MWSIM|||{{now}}||ORR^O02|{{controlId}}|P|2.3.1",
+   "MSA|AA|{{answeredId}}"
+  ],
+  "noOrders": [
+   "MSH|^~\\&|LIS|MWSIM|||{{now}}||ORR^O02|{{controlId}}|P|2.3.1",
+   "MSA|AA|{{answeredId}}"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "Two results for one sample",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "WBC",
+       "value": "6.15"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "WBC",
+       "value": "6.48"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ],
+   "expect": [
+    "sent"
+   ],
+   "note": "Known behaviour of HumaCount5D, see its source."
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL"
+    }
+   ],
+   "expect": [
+    "sent"
+   ],
+   "note": "Known behaviour of HumaCount5D, see its source."
+  },
+  "calibrator": {
+   "notPossible": "We have no manual and no sample message that shows a calibrator of this analyzer, and the parser reads no field that marks one."
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "WBC",
+       "value": "<0.10",
+       "valueType": "ST",
+       "flag": "L"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "order-request": {
+   "notPossible": "The middleware sends no answer on the connection, so the analyzer cannot get orders from it."
+  },
+  "error": {
+   "title": "Result segments that are too short",
+   "steps": [
+    {
+     "message": "short-results"
+    }
+   ],
+   "expect": [
+    "sent"
+   ],
+   "note": "Known behaviour of HumaCount5D, see its source."
+  }
+ },
+ "notes": [
+  "This profile is made from the program HumaCount5D.",
+  "The program sends no answer. The simulator does not wait for one, and each case ends with the outcome sent.",
+  "The sample number is field OBR-3. The test code is component 2 of field OBX-3.",
+  "The time of a result is not part of the reading rules of this profile."
+ ],
+ "notVerified": [
+  "The real names of the tests in the analyzer. WBC and HGB are only examples.",
+  "The message of the real analyzer. The layout follows the parser and the form of other HL7 haematology analyzers.",
+  "How the analyzer marks a control. The program reads no field for this.",
+  "The port. It is a setting of the middleware. 5006 is only our example."
+ ]
+}

@@ -1,0 +1,254 @@
+{
+ "analyzerType": "MindrayCL1000i",
+ "title": "Mindray CL-1000i, immunoassay",
+ "protocol": "astm",
+ "specification": {
+  "middleware": [
+   "MindrayCL1000i",
+   "ccmwMindrayCL1000i"
+  ],
+  "source": [
+   "MindrayCL1000i (public repository)",
+   "ccmwMindrayCL1000i (public repository, not followed)"
+  ],
+  "why": "MindrayCL1000i is the program that follows. It is the newer one, it uses ASTM as the profile does, and it reads records in frames with one record or with many. The program ccmwMindrayCL1000i is an older program for the same analyzer, and it uses HL7."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5005,
+  "session": "message",
+  "encoding": "latin-1"
+ },
+ "astm": {
+  "recordsPerFrame": "all",
+  "frameText": 1000,
+  "orderAnswerSeconds": 60
+ },
+ "fields": {
+  "results": {
+   "sampleId": "O-3.1",
+   "code": "R-3.2",
+   "value": "R-4.1",
+   "unit": "R-5",
+   "time": "R-12"
+  },
+  "orders": {
+   "sampleId": "O-3.1",
+   "code": "O-5.4"
+  },
+  "query": {
+   "sampleId": "Q-3.2"
+  }
+ },
+ "orderAnswer": {
+  "L-3": [
+   "",
+   "N",
+   "F",
+   "I"
+  ]
+ },
+ "tests": [
+  {
+   "code": "TSH",
+   "unit": "uIU/mL",
+   "value": "2.35"
+  },
+  {
+   "code": "FT4",
+   "unit": "pmol/L",
+   "value": "14.2"
+  }
+ ],
+ "testList": {
+  "item": "^^^{{code}}",
+  "join": "\\"
+ },
+ "defaults": {
+  "actionCode": "",
+  "specimen": "S",
+  "flag": "N"
+ },
+ "messages": {
+  "results": [
+   "H|\\^&|||CL-1000i^MWSIM^1.0|||||||P|1|{{now}}",
+   "P|1|MWSIM-1|||MWSIM^Patient|||U",
+   "O|1|{{sampleId}}||<<tests>>|R||||||{{actionCode}}||||{{specimen}}||||||||||F",
+   {
+    "each": [
+     "R|{{n}}|^{{code}}^^|{{value}}^^^^|{{unit}}||{{flag}}||F|||{{now}}||CL1000i"
+    ]
+   },
+   "L|1|N"
+  ],
+  "broken-results": [
+   "H|\\^&|||CL-1000i^MWSIM^1.0|||||||P|1|{{now}}",
+   "P|1|MWSIM-1|||MWSIM^Patient|||U",
+   "O|1|{{sampleId}}||<<tests>>|R||||||{{actionCode}}||||{{specimen}}||||||||||F",
+   {
+    "each": [
+     "R|{{n}}|^{{code}}^^|{{value}}"
+    ]
+   },
+   "L|1|N"
+  ],
+  "query": [
+   "H|\\^&|||CL-1000i^MWSIM^1.0|||||||P|1|{{now}}",
+   "Q|1|^{{sampleId}}||ALL||||||||O",
+   "L|1|N"
+  ]
+ },
+ "peer": {
+  "orders": [
+   "H|\\^&|||1^LIS host^1.0|||||||P",
+   "P|1|MWSIM-1|||MWSIM Patient||U",
+   "O|1|{{sampleId}}||<<tests>>|",
+   "L|1|N"
+  ],
+  "noOrders": [
+   "H|\\^&|||1^LIS host^1.0|||||||P",
+   "L|1|I"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "Two results for one sample",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "TSH",
+       "value": "2.35"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "TSH",
+       "value": "2.61"
+      }
+     ]
+    }
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ],
+   "note": "Known behaviour of MindrayCL1000i, see its source."
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field, action code Q",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL",
+     "values": {
+      "actionCode": "Q"
+     }
+    }
+   ],
+   "note": "Known behaviour of MindrayCL1000i, see its source."
+  },
+  "calibrator": {
+   "notPossible": "The ASTM order record has an action code for a control (Q), but no code for a calibrator. We have no manual that shows a calibrator message of this analyzer."
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "TSH",
+       "value": "<0.05",
+       "flag": "L"
+      }
+     ]
+    }
+   ]
+  },
+  "order-request": {
+   "title": "Asks for the orders of a sample",
+   "steps": [
+    {
+     "message": "query"
+    }
+   ],
+   "knownDefects": [
+    {
+     "outcome": "incomplete",
+     "middleware": "MindrayCL1000i"
+    }
+   ]
+  },
+  "error": {
+   "title": "Result records that are too short",
+   "steps": [
+    {
+     "message": "broken-results"
+    }
+   ],
+   "note": "Known behaviour of MindrayCL1000i, see its source."
+  },
+  "error-checksum": {
+   "title": "One frame arrives one time with a wrong checksum",
+   "steps": [
+    {
+     "message": "results",
+     "damage": {
+      "frame": 1,
+      "times": 1
+     }
+    }
+   ],
+   "knownDefects": [
+    {
+     "outcome": "damage-missed",
+     "middleware": "MindrayCL1000i"
+    }
+   ]
+  }
+ },
+ "notes": [
+  "This profile is made from the program MindrayCL1000i. It does not cover the program ccmwMindrayCL1000i.",
+  "The program sends ENQ when the connection opens. The simulator takes this as both sides sending ENQ.",
+  "The program closes the connection after the results of a message, so the simulator connects again for each message.",
+  "All records of a message are in one frame. Keep each message below the frame limit of the profile."
+ ],
+ "notVerified": [
+  "The real names of the tests in the analyzer. TSH and FT4 are only examples.",
+  "The Q record of the real analyzer, and the way that the real analyzer answers the ENQ of the program.",
+  "How the analyzer marks a control. Action code Q comes from the standard.",
+  "The known defect of order-request is from reading the source. Nobody ran the program.",
+  "The program ccmwMindrayCL1000i: this profile does not follow it, and nobody ran it.",
+  "The port. It is a setting of the middleware. 5005 is only our example."
+ ]
+}
