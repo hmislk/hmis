@@ -60,12 +60,12 @@ public class PatientReportControllerTextResultTest {
         PatientReportController.applyTypedValue(empty);
         assertNull(empty.getDoubleValue());
         assertNull(empty.getStrValue());
-        // The user cleared a saved number: only the number is empty, the old text stays
+        // The user cleared a saved number: its old text goes too, because charts read it as a fallback
         PatientReportItemValue cleared = value(null, "5.1");
         cleared.getInvestigationItem().setFormatString("0.0");
         PatientReportController.applyTypedValue(cleared);
         assertNull(cleared.getDoubleValue());
-        assertEquals("", cleared.getDisplayValue());
+        assertNull(cleared.getStrValue());
     }
 
     private static PatientReportController withTemplateReport(PatientReportItemValue result) throws Exception {
