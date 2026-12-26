@@ -224,7 +224,9 @@ At least one of `docNo` or `docName` is required.
 
 **POST** `/api/channel/doctorSessions`
 
-Returns upcoming session instances for a specific doctor and hospital.
+Returns upcoming session instances for a hospital. Send `docNo` to get the sessions of one doctor only. Without `docNo`, the call returns the sessions of all doctors of the hospital.
+
+A session that lacks a value the answer needs (for example the start time, the staff or the speciality) is left out of the answer. The server log names it by ID. `page` and `offset` are not read by this call; the answer is not paged.
 
 ### Request Body
 ```json
@@ -370,7 +372,7 @@ Creates a **temporary (unpaid) booking** for a patient in a session. The booking
 | patient.title            | String | Yes      | Title: `Mr`, `Mrs`, `Miss`, `Dr`, etc.         |
 | patient.teleNo           | String | Yes      | Phone number (minimum 10 digits)               |
 | patient.nid              | String | No       | National ID / passport number                  |
-| patient.foreign          | String | Yes      | `"0"` = local, `"1"` = foreigner               |
+| patient.foreign          | String | Yes      | `"0"`/`"false"` = local, `"1"`/`"true"` = foreigner |
 | patient.clientRefNumber  | String | Yes      | Unique reference number from booking agent     |
 | patient.email            | String | No       | Patient email                                  |
 | patient.address          | String | No       | Patient address                                |
@@ -497,7 +499,7 @@ Finalizes a temporary booking, converting it to a paid confirmed appointment.
 
 **POST** `/api/channel/channelHistoryList`
 
-Returns all bookings for a booking agent within a date range.
+Returns all bookings for a booking agent within a date range. The range is inclusive: `toDate` covers the whole day, so `fromDate` = `toDate` returns that day's bookings.
 
 ### Request Body
 ```json
@@ -512,7 +514,7 @@ Returns all bookings for a booking agent within a date range.
 | Field          | Type   | Required | Notes                           |
 |----------------|--------|----------|---------------------------------|
 | fromDate       | String | Yes      | Start date in `dd-MM-yyyy`      |
-| toDate         | String | Yes      | End date in `dd-MM-yyyy`        |
+| toDate         | String | Yes      | End date in `dd-MM-yyyy` (whole day included) |
 | paymentChannel | String | Yes      | Booking agent code              |
 | paymentMode    | String | No       | Booking agent name              |
 
@@ -530,12 +532,15 @@ Returns all bookings for a booking agent within a date range.
       "DoctorName": "Dr. A. Perera",
       "HosName": "City Hospital",
       "HosLocation": "Colombo",
-      "HosTelephone": "0112345678"
+      "HosTelephone": "0112345678",
+      "Status": "Active"
     }
   ],
   "detailMessage": "All the appoinment details listed within 01-12-2025 to 31-12-2025"
 }
 ```
+
+`Status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Completed`. `channelHistoryList` does not return Absent bookings. A booking with missing bill or session data is still listed; `PatientName`, `NicNumber` and `AppointmentNumber` can be null; a key with a null value can be absent from the response. Other missing text fields are `""`.
 
 ---
 
@@ -595,6 +600,8 @@ Booking `status` values: `Active`, `Patient Canceled`, `Doctor Canceled`, `Compl
 **POST** `/api/channel/cancellation`
 
 Cancels a confirmed (paid) booking. Only active bookings can be cancelled; temporary/pending bookings expire automatically.
+
+`refNo` is matched as sent first; if no booking is found, the trimmed value (no leading or trailing spaces) is tried.
 
 ### Request Body
 ```json

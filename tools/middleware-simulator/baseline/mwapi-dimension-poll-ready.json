@@ -1,0 +1,37 @@
+{
+ "case": "mwapi-dimension-poll-ready",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "mwapi-dimension-poll-ready",
+   "address": "GET /faces/requests/mwapi.xhtml",
+   "response": {"status": 200, "contentType": "text/html;charset=UTF-8", "body": "#{success=true|toAnalyzer=bytes of [<STX>N<FS>{{checksum, 2 digits}}<ETX>]}"},
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM dimension", "component": "MWSIM dimension main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM dimension",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}
