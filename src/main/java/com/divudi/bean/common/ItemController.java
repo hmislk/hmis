@@ -2561,13 +2561,14 @@ public class ItemController implements Serializable {
 
     /**
      * Report variant of completeAmpItem (issue #27080). Same search, but it
-     * also lists inactive AMPs (and AMPPs when listed), so that users can see
-     * the history of deactivated items. Use it only in report and history
+     * also lists inactive AMPs, so that users can see the history of
+     * deactivated items. Packs are not listed, because issues save the AMP and
+     * so a report for a pack is empty. Use it only in report and history
      * searches. Transactions (purchase, request) must keep using
      * completeAmpItem.
      */
     public List<Item> completeAmpItemForReport(String query) {
-        return completeAmpOrAmppItemForReport(query, amppTypeForItemSelection());
+        return completeAmpOrAmppItemForReport(query, Amp.class);
     }
 
     private List<Item> completeAmpOrAmppItemForReport(String query, Class<? extends Item> amppType) {
