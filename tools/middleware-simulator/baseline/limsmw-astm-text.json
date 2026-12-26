@@ -1,0 +1,37 @@
+{
+ "case": "limsmw-astm-text",
+ "origin": "derived",
+ "steps": [
+  {
+   "send": "limsmw-astm-text",
+   "address": "POST /api/limsmw/limsProcessAnalyzerMessage",
+   "response": {"status": 200, "contentType": "application/json", "body": "{\"result\":\"base64 of []\"}"},
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

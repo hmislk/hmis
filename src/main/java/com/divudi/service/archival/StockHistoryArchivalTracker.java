@@ -33,6 +33,10 @@ public class StockHistoryArchivalTracker implements Serializable {
     private volatile int maxBatches = 0;
     private volatile Date startedAt;
     private volatile ArchiveResult lastResult;
+    // Last live (not dry-run) result; a dry run never replaces it (#26893).
+    private volatile ArchiveResult lastLiveResult;
+    // Last dry-run result; kept apart from the live result (#26893).
+    private volatile ArchiveResult lastDryRunResult;
     // End time of the last live (not dry-run) result; dry runs never change it.
     private volatile Date lastLiveEndedAt;
 
@@ -53,8 +57,13 @@ public class StockHistoryArchivalTracker implements Serializable {
 
     public synchronized void finish(ArchiveResult result) {
         this.lastResult = result;
-        if (result != null && !result.isDryRun()) {
-            this.lastLiveEndedAt = result.getEndedAt();
+        if (result != null) {
+            if (result.isDryRun()) {
+                this.lastDryRunResult = result;
+            } else {
+                this.lastLiveResult = result;
+                this.lastLiveEndedAt = result.getEndedAt();
+            }
         }
         this.running = false;
     }
@@ -74,4 +83,6 @@ public class StockHistoryArchivalTracker implements Serializable {
     public Date getStartedAt() { return startedAt; }
     public ArchiveResult getLastResult() { return lastResult; }
     public Date getLastLiveEndedAt() { return lastLiveEndedAt; }
+    public ArchiveResult getLastLiveResult() { return lastLiveResult; }
+    public ArchiveResult getLastDryRunResult() { return lastDryRunResult; }
 }

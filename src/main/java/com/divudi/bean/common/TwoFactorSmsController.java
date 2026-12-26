@@ -6,6 +6,7 @@ import com.divudi.core.facade.WebUserFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.service.otp.OtpCodeUtil;
 import com.divudi.service.otp.OtpIssueResult;
+import com.divudi.service.otp.OtpSendDecision;
 import com.divudi.service.otp.OtpService;
 import com.divudi.service.otp.OtpVerifyResult;
 import java.io.Serializable;
@@ -17,6 +18,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
 import javax.inject.Inject;
 import javax.inject.Named;
+import com.divudi.service.ApiUserAuthenticationService;
 import javax.servlet.http.HttpServletRequest;
 
 /**
@@ -589,6 +591,7 @@ public class TwoFactorSmsController implements Serializable {
         details.put("ip", requestIp());
         long nowMs = System.currentTimeMillis();
         switch (r.getStatus()) {
+            case SENT_NOT_CONFIRMED:
             case SENT:
                 if (kind == CodeKind.LOGIN) {
                     loginCodeSent = true;
@@ -607,7 +610,11 @@ public class TwoFactorSmsController implements Serializable {
                     setupProofResendAvailableAtMs = nowMs + r.getRetryAfterSeconds() * 1000L;
                 }
                 twoFactorAuthController.logSmsEvent(u, u, TwoFactorAuthController.EVENT_SMS_CODE_SENT, details, null);
-                // No pop-up message: the screen shows a "Code sent" banner while the code is active
+                // The screen shows a "Code sent" banner while the code is active.
+                // With no gateway answer, tell the user the SMS can arrive late (#27097).
+                if (r.getStatus() == OtpIssueResult.Status.SENT_NOT_CONFIRMED) {
+                    JsfUtil.addWarningMessage(OtpSendDecision.notConfirmedMessage(r.getExpiresAt()));
+                }
                 break;
             case RATE_LIMITED:
                 if (kind == CodeKind.LOGIN) {
@@ -684,8 +691,7 @@ public class TwoFactorSmsController implements Serializable {
         if (req == null) {
             return null;
         }
-        String forwarded = req.getHeader("X-FORWARDED-FOR");
-        return forwarded == null ? req.getRemoteAddr() : forwarded;
+        return ApiUserAuthenticationService.clientIpOf(req);
     }
 
     private static String userAgent() {

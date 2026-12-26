@@ -17,7 +17,7 @@
                     <na:not_authorize />
                 </h:panelGroup>
 
-                <h:panelGroup rendered="#{webUserController.hasPrivilege('AdminManagingUsers')}" layout="block">
+                <h:panelGroup rendered="#{webUserController.hasPrivilege('AdminManagingUsers')}" layout="block" styleClass="container-fluid">
                     <h:form id="frmBulk">
 
                         <p:messages id="messages" showDetail="true" closable="true" />
@@ -26,8 +26,8 @@
                             <div class="col-md-3">
                                 <p:panel class="w-100">
                                     <f:facet name="header">
-                                        <i class="fa fa-filter" aria-hidden="true" />
-                                        <h:outputLabel value="Filter Users" class="mx-2" />
+                                        <i class="fas fa-filter" aria-hidden="true" />
+                                        <h:outputText value="Filter Users" styleClass="mx-2" />
                                     </f:facet>
 
                                     <p:outputLabel value="Role" for="cmbFilterRole" class="d-block" />
@@ -35,6 +35,7 @@
                                         id="cmbFilterRole"
                                         value="#{userRoleManagementController.filterRole}"
                                         class="w-100 mb-2"
+                                        autoWidth="false"
                                         filter="true"
                                         filterMatchMode="contains">
                                         <f:selectItem itemLabel="Any Role" ></f:selectItem>
@@ -50,6 +51,7 @@
                                         id="cmbFilterDepartment"
                                         value="#{userRoleManagementController.filterDepartment}"
                                         class="w-100 mb-2"
+                                        autoWidth="false"
                                         filter="true"
                                         filterMatchMode="contains">
                                         <f:selectItem itemLabel="Any Department" ></f:selectItem>
@@ -65,6 +67,7 @@
                                         id="cmbFilterInstitution"
                                         value="#{userRoleManagementController.filterInstitution}"
                                         class="w-100 mb-2"
+                                        autoWidth="false"
                                         filter="true"
                                         filterMatchMode="contains">
                                         <f:selectItem itemLabel="Any Institution" ></f:selectItem>
@@ -78,7 +81,8 @@
                                     <p:commandButton
                                         id="btnFilterUsers"
                                         value="List Users"
-                                        icon="fa fa-list"
+                                        title="List users matching the selected filters"
+                                        icon="fas fa-list"
                                         class="ui-button-info w-100 mt-2"
                                         process="@this cmbFilterRole cmbFilterDepartment cmbFilterInstitution"
                                         update="tblUsers messages"
@@ -89,16 +93,17 @@
                             <div class="col-md-9">
                                 <p:panel class="w-100">
                                     <f:facet name="header">
-                                        <i class="fa fa-users" aria-hidden="true" />
-                                        <h:outputLabel value="Matching Users" class="mx-2" />
+                                        <i class="fas fa-users" aria-hidden="true" />
+                                        <h:outputText value="Matching Users" styleClass="mx-2" />
                                     </f:facet>
 
                                     <div class="d-flex justify-content-end mb-2">
                                         <p:commandButton
                                             id="btnSelectAll"
                                             value="Select All"
-                                            icon="fa fa-check-double"
-                                            class="ui-button-secondary"
+                                            title="Select all matching users"
+                                            icon="fas fa-check-double"
+                                            class="ui-button-secondary ui-button-sm"
                                             process="@this tblUsers"
                                             update="tblUsers messages"
                                             action="#{userRoleManagementController.selectAllFilteredUsers()}" />
@@ -112,9 +117,11 @@
                                         selectionMode="multiple"
                                         rowKey="#{u.id}"
                                         paginator="true"
+                                        paginatorPosition="bottom"
                                         rows="25"
                                         paginatorAlwaysVisible="false"
                                         rowsPerPageTemplate="25,50,100"
+                                        stripedRows="true"
                                         styleClass="p-datatable-sm"
                                         stickyHeader="true">
                                         <p:column selectionBox="true" style="width:3rem; text-align:center;" />
@@ -132,8 +139,8 @@
 
                                 <p:panel class="w-100 mt-3">
                                     <f:facet name="header">
-                                        <i class="fa fa-user-cog" aria-hidden="true" />
-                                        <h:outputLabel value="Role Operation for Selected Users" class="mx-2" />
+                                        <i class="fas fa-user-cog" aria-hidden="true" />
+                                        <h:outputText value="Role Operation for Selected Users" styleClass="mx-2" />
                                     </f:facet>
 
                                     <div class="row mb-3">
@@ -143,6 +150,7 @@
                                                 id="cmbBulkRole"
                                                 value="#{userRoleManagementController.selectedRole}"
                                                 class="w-100"
+                                                autoWidth="false"
                                                 filter="true"
                                                 filterMatchMode="contains">
                                                 <f:selectItem itemLabel="Select Role" ></f:selectItem>
@@ -192,24 +200,27 @@
                                             <p:commandButton
                                                 id="btnBulkPreviewReset"
                                                 value="Preview Reset"
-                                                icon="fa fa-eye"
-                                                class="ui-button-info ui-button-outlined"
+                                                title="Preview privileges and settings reset for selected users"
+                                                icon="fas fa-eye"
+                                                class="ui-button-info ui-button-outlined ui-button-sm"
                                                 process="@form"
                                                 update="opPreview messages"
                                                 action="#{userRoleManagementController.previewBulk('RESET')}" />
                                             <p:commandButton
                                                 id="btnBulkPreviewExpand"
                                                 value="Preview Expand"
-                                                icon="fa fa-eye"
-                                                class="ui-button-info ui-button-outlined"
+                                                title="Preview adding role template records to selected users"
+                                                icon="fas fa-eye"
+                                                class="ui-button-info ui-button-outlined ui-button-sm"
                                                 process="@form"
                                                 update="opPreview messages"
                                                 action="#{userRoleManagementController.previewBulk('EXPAND')}" />
                                             <p:commandButton
                                                 id="btnBulkPreviewNarrow"
                                                 value="Preview Narrow"
-                                                icon="fa fa-eye"
-                                                class="ui-button-info ui-button-outlined"
+                                                title="Preview retiring matching role records for selected users"
+                                                icon="fas fa-eye"
+                                                class="ui-button-info ui-button-outlined ui-button-sm"
                                                 process="@form"
                                                 update="opPreview messages"
                                                 action="#{userRoleManagementController.previewBulk('NARROW')}" />
@@ -233,7 +244,8 @@
                                             <p:commandButton
                                                 id="btnBulkReset"
                                                 value="Reset Selected Users"
-                                                icon="fa fa-undo"
+                                                title="Reset selected aspects to the role template for selected users"
+                                                icon="fas fa-undo"
                                                 class="ui-button-warning"
                                                 process="@form"
                                                 update="bulkResultsWrap messages opPreview"
@@ -242,7 +254,8 @@
                                             <p:commandButton
                                                 id="btnBulkExpand"
                                                 value="Expand Selected Users"
-                                                icon="fa fa-plus-circle"
+                                                title="Add missing role template records for selected users"
+                                                icon="fas fa-plus-circle"
                                                 class="ui-button-secondary"
                                                 process="@form"
                                                 update="bulkResultsWrap messages opPreview"
@@ -251,7 +264,8 @@
                                             <p:commandButton
                                                 id="btnBulkNarrow"
                                                 value="Narrow Selected Users"
-                                                icon="fa fa-minus-circle"
+                                                title="Retire role template records for selected users"
+                                                icon="fas fa-minus-circle"
                                                 class="ui-button-danger"
                                                 process="@form"
                                                 update="bulkResultsWrap messages opPreview"
@@ -266,6 +280,7 @@
                                         var="res"
                                         value="#{userRoleManagementController.results}"
                                         rendered="#{not empty userRoleManagementController.results}"
+                                        stripedRows="true"
                                         styleClass="p-datatable-sm"
                                         stickyHeader="true">
                                         <p:column headerText="User">

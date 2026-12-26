@@ -385,7 +385,9 @@ read-back) has passed against the rebuilt local deployment. Base is
 Before creating the PR (small fixes may skip this), dispatch `hmis-rules-reviewer`
 on the branch diff, plus `hmis-security-reviewer` when it touches auth, tokens,
 signed links, `ws/`, privileges or no-login pages, and `hmis-ux-reviewer`
-(non-blocking) when it has `.xhtml`. Fix confirmed findings first.
+(non-blocking) when it has `.xhtml`. When the diff changes money, stock or bill
+logic, dispatch `hmis-rules-reviewer` with `model: opus` and `effort: medium`.
+Fix confirmed findings first.
 
 Run `mkdir -p "tmp/<issue>"` first, then write the PR body with the Write tool
 to `tmp/<issue>/pr-body.md` and pass
@@ -485,9 +487,11 @@ Include the issues filed in step 14a.
 **Retrospective.** Before Notify, list what cost extra steps or went wrong.
 Grep the docs for each; drop any already documented and say so in one line.
 For each remaining one, show: what happened, why it will recur, the file, and
-the exact text to add. Then ask with `AskUserQuestion` (one question per
-finding, Add / Skip, exact text as preview). Never end a run with a finding
-still undecided. If none: "No retrospective findings." See
+the exact text to add. Then find who decides (step 3 of the guide below). If
+the user decides, ask with `AskUserQuestion` (one question per finding, Add /
+Skip, exact text as preview). If the team decides, a dev-hub team session opens
+the doc PR and reports it. Never end a run with a finding still undecided. If
+none: "No retrospective findings." See
 [Retrospective](../../../developer_docs/process/continuous-improvement-retrospective.md).
 
 **Never merge** — that's the user's call.

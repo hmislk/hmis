@@ -31,12 +31,12 @@
                     </p:panelGrid>
 
                     <div class="d-flex justify-content-end gap-2 mt-3">
-                        <p:commandButton value="Save" icon="fa fa-save" styleClass="ui-button-success"
+                        <p:commandButton value="Save" icon="fas fa-save" styleClass="ui-button-success"
                                          title="Save the new speciality"
                                          actionListener="#{doctorSpecialityController.updateSelected()}"
                                          update="display,:DoctorSpecialityListForm:datalist"
                                          oncomplete="handleSubmit(args,'DoctorSpecialityCreateDialog');"/>
-                        <p:commandButton value="Cancel" icon="fa fa-times" styleClass="ui-button-secondary"
+                        <p:commandButton value="Cancel" icon="fas fa-times" styleClass="ui-button-secondary"
                                          type="button" title="Close without saving"
                                          onclick="PF('DoctorSpecialityCreateDialog').hide();"/>
                     </div>
