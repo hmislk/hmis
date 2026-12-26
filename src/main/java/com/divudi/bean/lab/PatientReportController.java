@@ -957,7 +957,7 @@ public class PatientReportController implements Serializable {
         return null;
     }
 
-    private void applyTypedValue(PatientReportItemValue priv) {
+    void applyTypedValue(PatientReportItemValue priv) {
         InvestigationItem item = priv.getInvestigationItem();
         boolean hasFormat = item.getFormatString() != null && !item.getFormatString().trim().isEmpty();
         if (item.getIxItemValueType() == InvestigationItemValueType.Varchar) {
@@ -978,9 +978,11 @@ public class PatientReportController implements Serializable {
             }
         } else if (hasFormat && item.getIxItemValueType() == InvestigationItemValueType.Double) {
             Double numberWithLargeNumberOfDecimals = priv.getDoubleValue();
-            Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
-            priv.setDoubleValue(numberWithFormatter);
-            priv.setStrValue(numberWithFormatter + "");
+            if (numberWithLargeNumberOfDecimals != null) {
+                Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
+                priv.setDoubleValue(numberWithFormatter);
+                priv.setStrValue(numberWithFormatter + "");
+            }
         }
     }
 
