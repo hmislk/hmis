@@ -1,5 +1,6 @@
 package com.divudi.bean.channel;
 
+import com.divudi.service.otp.OtpSendDecision;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.PatientController;
 import com.divudi.bean.common.PaymentGatewayController;
@@ -485,6 +486,10 @@ public class PatientPortalController implements Serializable {
                 System.out.println("otpSendSuccess = " + otpSendSuccess);
                 System.out.println("Successfuly OTP Send");
                 JsfUtil.addErrorMessage("Successfuly OTP Send");
+            } else if (e.isDeliveryNotKnown()) {
+                // No gateway answer: the code stays valid and the SMS can arrive late (#27097)
+                otpSendSuccess = true;
+                JsfUtil.addWarningMessage(OtpSendDecision.notConfirmedMessage(null));
             } else {
                 // for tempory use
                 otpSendSuccess = true;
