@@ -46,6 +46,7 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.BillService;
+import com.divudi.service.pharmacy.TransferReceiveNativeSqlService;
 import com.divudi.service.pharmacy.PharmacyCostingService;
 import java.io.Serializable;
 import java.math.BigDecimal;
@@ -106,6 +107,9 @@ public class TransferReceiveController implements Serializable {
     BillService billService;
 
     @EJB
+    private TransferReceiveNativeSqlService transferReceiveNativeSqlService;
+
+    @EJB
     private PharmacyCostingService pharmacyCostingService;
 
     @Inject
@@ -164,6 +168,9 @@ public class TransferReceiveController implements Serializable {
     public String navigateToRecieveRequest() {
         if (issuedBill == null) {
             JsfUtil.addErrorMessage("Nothing to received");
+            return null;
+        }
+        if (refuseCancelledIssue()) {
             return null;
         }
         // Check if already fully received to prevent over-receiving
@@ -367,6 +374,10 @@ public class TransferReceiveController implements Serializable {
             return "";
         }
 
+        if (refuseCancelledIssue()) {
+            return "";
+        }
+
         if (isAlreadyReceived(issuedBill)) {
             JsfUtil.addErrorMessage("Already Received!");
             return "";
@@ -375,6 +386,15 @@ public class TransferReceiveController implements Serializable {
         generateBillComponent();
         printPreview = false;
         return "/pharmacy/pharmacy_transfer_receive?faces-redirect=true";
+    }
+
+    private boolean refuseCancelledIssue() {
+        Long issueId = getIssuedBill().getId();
+        if (issueId != null && transferReceiveNativeSqlService.isIssueCancelled(issueId)) {
+            JsfUtil.addErrorMessage(TransferReceiveNativeSqlService.ISSUE_CANCELLED_MESSAGE);
+            return true;
+        }
+        return false;
     }
 
     public boolean isAlreadyReceived(Bill bill) {
@@ -575,7 +595,11 @@ public class TransferReceiveController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to Recive, Please check Recieved Quantity");
             return;
         }
-        
+
+        if (refuseCancelledIssue()) {
+            return;
+        }
+
         // Additional validation: Check if trying to over-receive
         if (isAlreadyReceived(getIssuedBill())) {
             JsfUtil.addErrorMessage("Cannot receive - already fully received!");
@@ -1010,7 +1034,11 @@ public class TransferReceiveController implements Serializable {
             JsfUtil.addErrorMessage("No Bill");
             return;
         }
-        
+
+        if (refuseCancelledIssue()) {
+            return;
+        }
+
         // Additional validation: Check if trying to over-receive
         if (isAlreadyReceived(getIssuedBill())) {
             JsfUtil.addErrorMessage("Cannot receive - already fully received!");

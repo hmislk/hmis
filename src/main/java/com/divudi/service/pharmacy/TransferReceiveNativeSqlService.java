@@ -52,6 +52,8 @@ import java.util.logging.Logger;
 @Stateless
 public class TransferReceiveNativeSqlService {
 
+    public static final String ISSUE_CANCELLED_MESSAGE = "This issue is cancelled. It cannot be received.";
+
     private static final Logger LOGGER = Logger.getLogger(TransferReceiveNativeSqlService.class.getName());
 
     @PersistenceContext(unitName = "hmisPU")
@@ -225,6 +227,52 @@ public class TransferReceiveNativeSqlService {
     }
 
     /**
+     * True when the issue bill is cancelled, retired or missing. Reads the row
+     * from the database, not the cache. This is for early checks only: it takes
+     * no lock, so it cannot replace the check inside settle().
+     */
+    @TransactionAttribute(TransactionAttributeType.SUPPORTS)
+    public boolean isIssueCancelled(long issuedBillId) {
+        return isIssueRowCancelled(issuedBillId, "");
+    }
+
+    /**
+     * Locks the issue bill row until the caller's transaction ends, so that a
+     * receive settle and a cancel of the same issue run one after the other.
+     * A cancel must call this before any other read or write of its
+     * transaction; then the receive count below sees every committed receive.
+     *
+     * @return the reason why the issue cannot be cancelled, or null
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public String lockIssueForCancel(long issuedBillId) {
+        if (isIssueRowCancelled(issuedBillId, " FOR UPDATE")) {
+            return "This transfer issue is already cancelled.";
+        }
+        // A plain read on purpose: locking the receive rows here could deadlock with a receive cancel.
+        List<?> receives = em.createNativeQuery(
+                "SELECT ID FROM " + billTable()
+                + " WHERE backwardReferenceBill_ID = ? AND billTypeAtomic = 'PHARMACY_RECEIVE'"
+                + " AND (cancelled IS NULL OR cancelled = 0)"
+                + " AND (retired IS NULL OR retired = 0)")
+                .setParameter(1, issuedBillId)
+                .getResultList();
+        if (!receives.isEmpty()) {
+            return "This transfer issue has been received at the destination and cannot be cancelled.";
+        }
+        return null;
+    }
+
+    private boolean isIssueRowCancelled(long issuedBillId, String lockClause) {
+        List<?> flags = em.createNativeQuery(
+                "SELECT CASE WHEN (cancelled = 1 OR retired = 1) THEN 1 ELSE 0 END"
+                + " FROM " + billTable() + " WHERE ID = ?" + lockClause)
+                .setParameter(1, issuedBillId)
+                .getResultList();
+        return flags.isEmpty() || TransferIssueNativeSqlService.isSqlFlagTrue(flags.get(0));
+    }
+
+    /**
      * Retires a pre-saved PHARMACY_RECEIVE_PRE bill after it has been superseded
      * by a full PHARMACY_RECEIVE settlement in settleApprove().
      * Sets retired=1 so the bill is hidden from list queries.
@@ -327,6 +375,7 @@ public class TransferReceiveNativeSqlService {
      * @param receivingDeptId   ID of the receiving department (for stock creation)
      * @param receivingInstId   ID of the receiving institution (for stock history aggregates)
      * @return partial print DTO populated with financial totals and line items
+     * @throws TransferIssueConflictException if the issue is cancelled; nothing is written
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public TransferReceivePrintDto settle(
@@ -352,6 +401,13 @@ public class TransferReceiveNativeSqlService {
         if (itemsToProcess.isEmpty()) {
             LOGGER.log(Level.WARNING, "[TRNativeSettle] No items with positive qty — rejecting before persist");
             throw new RuntimeException("Nothing to receive — all quantities are zero.");
+        }
+
+        // Locked before the first write, and held until commit: an issue cancel
+        // takes the same lock, so it cannot run beside this receive.
+        Bill issue = bill.getBackwardReferenceBill();
+        if (issue == null || issue.getId() == null || isIssueRowCancelled(issue.getId(), " FOR UPDATE")) {
+            throw new TransferIssueConflictException(ISSUE_CANCELLED_MESSAGE);
         }
 
         // Step 1: Persist bill header via JPA

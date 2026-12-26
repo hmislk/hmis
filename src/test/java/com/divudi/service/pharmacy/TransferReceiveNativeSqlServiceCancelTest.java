@@ -1,6 +1,7 @@
 package com.divudi.service.pharmacy;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,13 +22,18 @@ import javax.persistence.Query;
 import org.junit.jupiter.api.Test;
 
 /**
- * SQL of the native Transfer Receive: the line keeps the porter stock, and
- * cancelled receives are not counted as received. All numbers are synthetic.
+ * SQL of the native Transfer Receive: the line keeps the porter stock,
+ * cancelled receives are not counted as received, and a cancelled issue cannot
+ * be received. All numbers are synthetic.
  */
 class TransferReceiveNativeSqlServiceCancelTest {
 
     private final List<String> sqls = new ArrayList<>();
     private final Map<String, Map<Object, Object>> parameters = new HashMap<>();
+    private int issueCancelledOrRetired = 0;
+    private boolean activeReceive = false;
+    private int persisted = 0;
+    private int queriesBeforePersist = 0;
 
     private Query query(String sql) {
         return (Query) Proxy.newProxyInstance(Query.class.getClassLoader(), new Class<?>[]{Query.class},
@@ -37,7 +43,11 @@ class TransferReceiveNativeSqlServiceCancelTest {
                             parameters.computeIfAbsent(sql, k -> new HashMap<>()).put(args[0], args[1]);
                             return proxy;
                         case "getResultList":
-                            return Collections.emptyList();
+                            if (sql.startsWith("SELECT CASE WHEN")) {
+                                return Collections.singletonList(issueCancelledOrRetired);
+                            }
+                            return activeReceive && sql.startsWith("SELECT ID FROM bill")
+                                    ? Collections.singletonList(30L) : Collections.emptyList();
                         case "getSingleResult":
                             return sql.startsWith("SELECT LAST_INSERT_ID") ? (Object) 1L : new Object[]{10.0, 0.0};
                         case "executeUpdate":
@@ -59,6 +69,8 @@ class TransferReceiveNativeSqlServiceCancelTest {
                             return query((String) args[0]);
                         case "persist":
                             ((Bill) args[0]).setId(100L);
+                            persisted++;
+                            queriesBeforePersist = sqls.size();
                             return null;
                         case "flush":
                             return null;
@@ -94,13 +106,98 @@ class TransferReceiveNativeSqlServiceCancelTest {
 
         TransferReceiveNativeSqlService service = service();
         assertThrows(RuntimeException.class,
-                () -> service.settle(new BilledBill(), Collections.singletonList(row), 1L, 1L));
+                () -> service.settle(receiveOfIssue(), Collections.singletonList(row), 1L, 1L));
 
         String insert = sqls.stream()
                 .filter(s -> s.startsWith("INSERT INTO pharmaceuticalbillitem"))
                 .findFirst().orElseThrow(AssertionError::new);
         assertTrue(insert.contains("doe, staffStock_ID)"));
         assertEquals(77L, parameters.get(insert).get(11));
+    }
+
+    private static BilledBill receiveOfIssue() {
+        BilledBill issue = new BilledBill();
+        issue.setId(5L);
+        BilledBill receive = new BilledBill();
+        receive.setBackwardReferenceBill(issue);
+        return receive;
+    }
+
+    private static TransferReceiveItemRowDto oneUnit() {
+        TransferReceiveItemRowDto row = new TransferReceiveItemRowDto();
+        row.setItemId(1L);
+        row.setItemBatchId(2L);
+        row.setStaffStockId(77L);
+        row.setUnitsPerPack(1.0);
+        row.setReceivingQty(BigDecimal.ONE);
+        return row;
+    }
+
+    private void assertSettleRefusedWithNoWrite(Bill receive) throws Exception {
+        TransferReceiveNativeSqlService service = service();
+        TransferIssueConflictException refusal = assertThrows(TransferIssueConflictException.class,
+                () -> service.settle(receive, Collections.singletonList(oneUnit()), 1L, 1L));
+
+        assertEquals("This issue is cancelled. It cannot be received.", refusal.getMessage());
+        assertEquals(0, persisted);
+        assertTrue(sqls.stream().allMatch(s -> s.startsWith("SELECT")), sqls.toString());
+    }
+
+    @Test
+    void cancelledIssueCannotBeReceived() throws Exception {
+        issueCancelledOrRetired = 1;
+
+        assertSettleRefusedWithNoWrite(receiveOfIssue());
+        assertEquals(1, sqls.size());
+        assertTrue(sqls.get(0).endsWith("WHERE ID = ? FOR UPDATE"), sqls.get(0));
+        assertEquals(5L, parameters.get(sqls.get(0)).get(1));
+    }
+
+    @Test
+    void retiredIssueCountsAsCancelled() throws Exception {
+        issueCancelledOrRetired = 1;
+
+        assertSettleRefusedWithNoWrite(receiveOfIssue());
+        assertTrue(sqls.get(0).contains("cancelled = 1 OR retired = 1"), sqls.get(0));
+    }
+
+    @Test
+    void receiveWithoutAnIssueIsRefused() throws Exception {
+        assertSettleRefusedWithNoWrite(new BilledBill());
+    }
+
+    @Test
+    void activeIssueIsLockedThenReceived() throws Exception {
+        TransferReceiveNativeSqlService service = service();
+        // the fake stock deduction fails later, which ends settle()
+        assertThrows(RuntimeException.class,
+                () -> service.settle(receiveOfIssue(), Collections.singletonList(oneUnit()), 1L, 1L));
+
+        assertEquals(1, persisted);
+        assertEquals(1, queriesBeforePersist);
+        assertTrue(sqls.get(0).endsWith("FOR UPDATE"), sqls.get(0));
+    }
+
+    @Test
+    void issueCancelLocksTheIssueAndAllowsItWithoutAReceive() throws Exception {
+        assertNull(service().lockIssueForCancel(5L));
+        assertTrue(sqls.get(0).endsWith("FOR UPDATE"), sqls.get(0));
+        assertTrue(sqls.get(1).contains("billTypeAtomic = 'PHARMACY_RECEIVE'"), sqls.get(1));
+    }
+
+    @Test
+    void receivedIssueCannotBeCancelled() throws Exception {
+        activeReceive = true;
+
+        assertTrue(service().lockIssueForCancel(5L).contains("has been received"));
+    }
+
+    @Test
+    void cancelledIssueCannotBeCancelledAgain() throws Exception {
+        issueCancelledOrRetired = 1;
+
+        assertTrue(service().lockIssueForCancel(5L).contains("already cancelled"));
+        assertEquals(1, sqls.size());
     }
 
     @Test

@@ -28,6 +28,7 @@ import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.ItemFacade;
+import com.divudi.service.pharmacy.TransferIssueConflictException;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.BillNumberGenerator;
@@ -204,6 +205,10 @@ public class TransferReceiveNativeSqlController implements Serializable {
             return null;
         }
 
+        if (refuseCancelledIssue(issuedBill.getId())) {
+            return null;
+        }
+
         // Check already received via native SQL
         if (isAlreadyReceivedNative(issuedBill.getId())) {
             JsfUtil.addErrorMessage("Already Received!");
@@ -275,6 +280,9 @@ public class TransferReceiveNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Cannot find the associated issued bill.");
             return null;
         }
+        if (refuseCancelledIssue(preBill.getBackwardReferenceBill().getId())) {
+            return null;
+        }
         issuedBill = billFacade.find(preBill.getBackwardReferenceBill().getId());
         if (issuedBill == null) {
             JsfUtil.addErrorMessage("Issued bill not found.");
@@ -306,6 +314,9 @@ public class TransferReceiveNativeSqlController implements Serializable {
         }
         if (preBill.getBackwardReferenceBill() == null) {
             JsfUtil.addErrorMessage("Cannot find the associated issued bill.");
+            return null;
+        }
+        if (refuseCancelledIssue(preBill.getBackwardReferenceBill().getId())) {
             return null;
         }
         issuedBill = billFacade.find(preBill.getBackwardReferenceBill().getId());
@@ -422,6 +433,10 @@ public class TransferReceiveNativeSqlController implements Serializable {
             return;
         }
 
+        if (refuseCancelledIssue(issuedBill.getId())) {
+            return;
+        }
+
         if (isAlreadyReceivedNative(issuedBill.getId())) {
             JsfUtil.addErrorMessage("Cannot receive — already fully received!");
             return;
@@ -454,6 +469,9 @@ public class TransferReceiveNativeSqlController implements Serializable {
                     itemRowList,
                     sessionController.getDepartment().getId(),
                     sessionController.getInstitution().getId());
+        } catch (TransferIssueConflictException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
         } catch (RuntimeException ex) {
             JsfUtil.addErrorMessage("Settlement failed: " + ex.getMessage());
             return;
@@ -463,6 +481,14 @@ public class TransferReceiveNativeSqlController implements Serializable {
         enrichPrintDto(printDto, bill);
         printPreview = true;
         warnSkippedRows(skippedRows);
+    }
+
+    private boolean refuseCancelledIssue(long issuedBillId) {
+        if (transferReceiveNativeSqlService.isIssueCancelled(issuedBillId)) {
+            JsfUtil.addErrorMessage(TransferReceiveNativeSqlService.ISSUE_CANCELLED_MESSAGE);
+            return true;
+        }
+        return false;
     }
 
     /**
@@ -522,6 +548,10 @@ public class TransferReceiveNativeSqlController implements Serializable {
             return;
         }
 
+        if (refuseCancelledIssue(issuedBill.getId())) {
+            return;
+        }
+
         if (isAlreadyReceivedNative(issuedBill.getId())) {
             JsfUtil.addErrorMessage("Cannot receive — already fully received!");
             return;
@@ -556,6 +586,9 @@ public class TransferReceiveNativeSqlController implements Serializable {
                     itemRowList,
                     sessionController.getDepartment().getId(),
                     sessionController.getInstitution().getId());
+        } catch (TransferIssueConflictException ex) {
+            JsfUtil.addErrorMessage(ex.getMessage());
+            return;
         } catch (RuntimeException ex) {
             JsfUtil.addErrorMessage("Settlement failed: " + ex.getMessage());
             return;
