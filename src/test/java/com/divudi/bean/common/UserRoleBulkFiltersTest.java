@@ -71,6 +71,11 @@ class UserRoleBulkFiltersTest {
         assertTrue(deptJpql.contains("from WebUserDepartment wd"), deptJpql);
         assertTrue(deptJpql.contains("wd.retired=false"), deptJpql);
         assertTrue(deptJpql.contains("wd.webUser.retired=false"), deptJpql);
+        // Whole clauses: "not in" or a missing condition must fail the test.
+        String loginDepartments = "select wd.department.id from WebUserDepartment wd "
+                + "where wd.retired=false and wd.department is not null "
+                + "and wd.webUser is not null and wd.webUser.retired=false)";
+        assertTrue(deptJpql.contains("and d.id in (" + loginDepartments), deptJpql);
 
         List<Institution> firstInsts = controller.getInstitutions();
         assertEquals(1, firstInsts.size());
@@ -84,6 +89,11 @@ class UserRoleBulkFiltersTest {
         assertTrue(instJpql.contains("(d.inactive=false or d.inactive is null)"), instJpql);
         assertTrue(instJpql.contains("from WebUser u"), instJpql);
         assertTrue(instJpql.contains("from WebUserDepartment wd"), instJpql);
+        assertTrue(instJpql.contains("and (i.id in (select u.institution.id from WebUser u "
+                + "where u.retired=false and u.institution is not null) "
+                + "or i.id in (select d.institution.id from Department d "
+                + "where d.retired=false and (d.inactive=false or d.inactive is null) "
+                + "and d.institution is not null and d.id in (" + loginDepartments), instJpql);
 
         assertEquals("/admin/users/user_role_bulk_operations?faces-redirect=true",
                 controller.navigateToBulkRoleOperations());
