@@ -34,8 +34,7 @@ class SmsManagerDoctorReminderIsolationTest {
     void doctorReminderMethodsDeclareRequiresNewTransaction() throws Exception {
         Method perSession = SmsManagerEjb.class.getMethod(
                 "sendDoctorReminderForSession",
-                SessionInstance.class,
-                boolean.class
+                SessionInstance.class
         );
         TransactionAttribute perSessionTx = perSession.getAnnotation(TransactionAttribute.class);
         assertNotNull(perSessionTx, "sendDoctorReminderForSession must declare @TransactionAttribute");
@@ -87,8 +86,8 @@ class SmsManagerDoctorReminderIsolationTest {
         final SmsManagerEjb[] holder = new SmsManagerEjb[1];
         SmsManagerEjb txProxy = new SmsManagerEjb() {
             @Override
-            public void sendDoctorReminderForSession(SessionInstance session, boolean checkSentBefore) {
-                store.runInRequiresNew(() -> holder[0].sendDoctorReminderForSession(session, checkSentBefore));
+            public void sendDoctorReminderForSession(SessionInstance session) {
+                store.runInRequiresNew(() -> holder[0].sendDoctorReminderForSession(session));
             }
 
             @Override

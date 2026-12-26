@@ -224,7 +224,9 @@ At least one of `docNo` or `docName` is required.
 
 **POST** `/api/channel/doctorSessions`
 
-Returns upcoming session instances for a specific doctor and hospital.
+Returns upcoming session instances for a hospital. Send `docNo` to get the sessions of one doctor only. Without `docNo`, the call returns the sessions of all doctors of the hospital.
+
+A session that lacks a value the answer needs (for example the start time, the staff or the speciality) is left out of the answer. The server log names it by ID. `page` and `offset` are not read by this call; the answer is not paged.
 
 ### Request Body
 ```json
@@ -370,7 +372,7 @@ Creates a **temporary (unpaid) booking** for a patient in a session. The booking
 | patient.title            | String | Yes      | Title: `Mr`, `Mrs`, `Miss`, `Dr`, etc.         |
 | patient.teleNo           | String | Yes      | Phone number (minimum 10 digits)               |
 | patient.nid              | String | No       | National ID / passport number                  |
-| patient.foreign          | String | Yes      | `"0"` = local, `"1"` = foreigner               |
+| patient.foreign          | String | Yes      | `"0"`/`"false"` = local, `"1"`/`"true"` = foreigner |
 | patient.clientRefNumber  | String | Yes      | Unique reference number from booking agent     |
 | patient.email            | String | No       | Patient email                                  |
 | patient.address          | String | No       | Patient address                                |
