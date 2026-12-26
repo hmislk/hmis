@@ -1,0 +1,137 @@
+package com.divudi.bean.lab;
+
+import java.io.Serializable;
+import java.util.Map;
+import java.util.UUID;
+import javax.faces.context.FacesContext;
+
+/**
+ * What one request does with one window of the control pages.
+ *
+ * The record of an open window is in the session, so the tabs of one session
+ * share it. Each window posts the key of its record before its other values.
+ * From then on the request keeps its own window: the record with that key, or an
+ * empty one when a newer tab opened a different record. So a different tab
+ * cannot change what this request saves, also when both run at the same time,
+ * and a refused request does not touch the record of the newer tab.
+ *
+ * @author Dr M H B Ariyaratne, buddhika.ari@gmail.com
+ */
+final class WindowRequest<W extends WindowRequest.Window> {
+
+    private static final String NO_KEY = "none";
+
+    /**
+     * A record that a window has open. It is one object in the session, so a
+     * request gets the record, its state and its key together. Each opening has
+     * its own key, so two tabs never put their values into one record.
+     */
+    abstract static class Window implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+
+        final String key = UUID.randomUUID().toString();
+    }
+
+    // The window does not change after the first read, unless this request changes it.
+    private boolean read;
+    private boolean ownWindow;
+    private boolean refused;
+    private W window;
+    private String error;
+    private String text;
+
+    private WindowRequest() {
+    }
+
+    /**
+     * @param name the name of the window
+     */
+    @SuppressWarnings("unchecked")
+    static <W extends Window> WindowRequest<W> of(String name) {
+        Map<String, Object> request = FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
+        String key = WindowRequest.class.getName() + "." + name;
+        WindowRequest<W> w = (WindowRequest<W>) request.get(key);
+        if (w == null) {
+            w = new WindowRequest<>();
+            request.put(key, w);
+        }
+        return w;
+    }
+
+    /**
+     * The window posts its key.
+     *
+     * @param inSession the open window in the session, or null
+     * @param empty takes the values of a window that is not the open one
+     */
+    void post(String postedKey, W inSession, W empty) {
+        read = true;
+        ownWindow = true;
+        refused = inSession == null || !inSession.key.equals(postedKey);
+        window = inSession == null ? null : refused ? empty : inSession;
+    }
+
+    /**
+     * The window that posted this request, or null when its record is not the
+     * open one any more.
+     */
+    W posted() {
+        return ownWindow && !refused ? window : null;
+    }
+
+    /**
+     * The window to read and to show in this request. JSF reads the record many
+     * times before the window posts its key, and a different tab can close it
+     * between two reads. So the first read decides.
+     */
+    W current(W inSession) {
+        if (!read) {
+            open(inSession);
+        }
+        return window;
+    }
+
+    /**
+     * This request opens the window.
+     */
+    W open(W opened) {
+        read = true;
+        window = opened;
+        return opened;
+    }
+
+    String keyOf(W inSession) {
+        W w = current(inSession);
+        return w == null ? NO_KEY : w.key;
+    }
+
+    /**
+     * Shows no record in this request. The session does not change.
+     */
+    void close() {
+        read = true;
+        ownWindow = true;
+        refused = true;
+        window = null;
+    }
+
+    String getError() {
+        return error;
+    }
+
+    void setError(String error) {
+        this.error = error;
+    }
+
+    /**
+     * The reason of a retire window.
+     */
+    String getText() {
+        return text;
+    }
+
+    void setText(String text) {
+        this.text = text;
+    }
+}
