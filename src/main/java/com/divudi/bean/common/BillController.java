@@ -5868,7 +5868,13 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
 
     static double balanceAsAt(double currentBalance, double laterPatientTotal,
             double laterCompanyTotal, double laterRefundsTotal) {
-        return Math.max(0.0, currentBalance + laterPatientTotal + laterCompanyTotal + laterRefundsTotal);
+        return balanceAsAt(currentBalance, laterPatientTotal, laterCompanyTotal, laterRefundsTotal, 0.0);
+    }
+
+    static double balanceAsAt(double currentBalance, double laterPatientTotal,
+            double laterCompanyTotal, double laterRefundsTotal, double laterWriteOffsTotal) {
+        return Math.max(0.0,
+                currentBalance + laterPatientTotal + laterCompanyTotal + laterRefundsTotal + laterWriteOffsTotal);
     }
 
     /**
@@ -5903,6 +5909,10 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             + " where b.retired=false and b.referenceBill=:rB "
             + " and b.bill.billTypeAtomic in :btas "
             + " and (b.createdAt > :at or (b.createdAt is null and b.bill.createdAt > :at))";
+
+    static final String LATER_WRITE_OFFS_JPQL = "select sum(w.amount) from CreditCompanyWriteOff w "
+            + " where w.retired=false and w.bill.id=:bid and w.status=:approved "
+            + " and (w.decidedAt > :at or (w.decidedAt is null and w.requestedAt > :at))";
 
     private static final java.util.logging.Logger RECEIPT_LOG = java.util.logging.Logger.getLogger(BillController.class.getName());
     private static final String RECEIPT_AMOUNTS_ERROR = "Receipt amounts could not be worked out. Close and open the receipt again.";
@@ -5959,7 +5969,17 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                     LATER_COMPANY_ITEMS_JPQL, m3, TemporalType.TIMESTAMP);
             double laterRefunds = getCreditBean() == null ? 0.0
                     : Math.abs(getCreditBean().getRefundAmountAfter(freshOpd, receipt.getId()));
-            return balanceAsAt(live, laterPatient, laterCompany == null ? 0.0 : laterCompany, laterRefunds);
+            Double laterWriteOffs = null;
+            if (receipt.getCreatedAt() != null) {
+                Map<String, Object> m4 = new HashMap<>();
+                m4.put("bid", opd.getId());
+                m4.put("approved", com.divudi.core.data.CreditCompanyWriteOffStatus.APPROVED);
+                m4.put("at", receipt.getCreatedAt());
+                laterWriteOffs = billFacade.findSingleResultByJpql(
+                        LATER_WRITE_OFFS_JPQL, m4, TemporalType.TIMESTAMP);
+            }
+            return balanceAsAt(live, laterPatient, laterCompany == null ? 0.0 : laterCompany,
+                    laterRefunds, laterWriteOffs == null ? 0.0 : laterWriteOffs);
         } catch (Exception ex) {
             RECEIPT_LOG.log(java.util.logging.Level.SEVERE, "receiptBalanceAsAt failed", ex);
             addReceiptAmountsErrorOnce();

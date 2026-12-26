@@ -176,6 +176,14 @@ class CreditCompanyBillSearchCancelTest {
         }
 
         @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+            if (BillController.LATER_WRITE_OFFS_JPQL.equals(jpql)) {
+                return null;
+            }
+            throw new IllegalArgumentException("Unexpected temporal JPQL: " + jpql);
+        }
+
+        @Override
         public List<Long> findLongList(String jpql, Map<String, Object> parameters) {
             Long bid = (Long) parameters.get("bid");
             Long afterId = (Long) parameters.get("afterId");
@@ -244,6 +252,9 @@ class CreditCompanyBillSearchCancelTest {
 
         @Override
         public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters) {
+            if (parameters.containsKey("itemRefundIds")) {
+                return null;
+            }
             if (parameters.containsKey("ids")) {
                 @SuppressWarnings("unchecked")
                 List<Long> ids = (List<Long>) parameters.get("ids");

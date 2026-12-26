@@ -890,10 +890,19 @@ public class CreditBean {
             return 0.0;
         }
 
+        HashMap itemParams = new HashMap();
+        itemParams.put("itemRefundIds", new ArrayList<>(refundBillIds));
+        Double itemSum = getBillItemFacade().findSingleResultByJpql(
+                "Select sum(bi.netValue+bi.vat) From BillItem bi where bi.retired=false and bi.bill.id in :itemRefundIds",
+                itemParams);
+
         HashMap sumParams = new HashMap();
         sumParams.put("ids", new ArrayList<>(refundBillIds));
-        return runSum(getBillItemFacade(),
-                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams, strict);
+        double headerSum = runSum(getBillItemFacade(),
+                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids"
+                + " and not exists (Select bi.id From BillItem bi where bi.retired=false and bi.bill=rb)",
+                sumParams, strict);
+        return (itemSum == null ? 0.0 : itemSum) + headerSum;
     }
 
     public Object[] getRefundAmounts(Bill b) {

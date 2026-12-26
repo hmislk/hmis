@@ -4,11 +4,13 @@ import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.CreditCompanyWriteOffStatus;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.CancelledBill;
+import com.divudi.core.entity.CreditCompanyWriteOff;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.RefundBill;
 import com.divudi.core.facade.BillFacade;
@@ -32,6 +34,7 @@ public class ReceiptBalanceAsAtTest {
 
         final List<Bill> bills = new ArrayList<>();
         final List<Payment> payments = new ArrayList<>();
+        final List<CreditCompanyWriteOff> writeOffs = new ArrayList<>();
         boolean failQuery;
 
         @Override
@@ -72,6 +75,35 @@ public class ReceiptBalanceAsAtTest {
                 return sumSettledPatientReceipts(parameters);
             }
             throw new IllegalArgumentException("Unexpected JPQL: " + jpql);
+        }
+
+        @Override
+        public Double findSingleResultByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+            if (failQuery) {
+                throw new IllegalStateException("query failed");
+            }
+            if (BillController.LATER_WRITE_OFFS_JPQL.equals(jpql)) {
+                Long bid = (Long) parameters.get("bid");
+                CreditCompanyWriteOffStatus approved = (CreditCompanyWriteOffStatus) parameters.get("approved");
+                Date at = (Date) parameters.get("at");
+                double sum = 0.0;
+                boolean any = false;
+                for (CreditCompanyWriteOff w : writeOffs) {
+                    Date decidedAt = w.getDecidedAt() != null ? w.getDecidedAt() : w.getRequestedAt();
+                    if (!w.isRetired()
+                            && w.getBill() != null
+                            && bid.equals(w.getBill().getId())
+                            && w.getStatus() == approved
+                            && decidedAt != null
+                            && at != null
+                            && decidedAt.after(at)) {
+                        sum += w.getAmount();
+                        any = true;
+                    }
+                }
+                return any ? sum : null;
+            }
+            throw new IllegalArgumentException("Unexpected temporal JPQL: " + jpql);
         }
 
         @SuppressWarnings("unchecked")
@@ -231,6 +263,24 @@ public class ReceiptBalanceAsAtTest {
                 }
                 return any ? sum : null;
             }
+            if (parameters.containsKey("itemRefundIds")) {
+                List<Long> ids = (List<Long>) parameters.get("itemRefundIds");
+                if (ids == null || ids.isEmpty()) {
+                    return null;
+                }
+                double sum = 0.0;
+                boolean any = false;
+                for (BillItem bi : items) {
+                    if (!bi.isRetired()
+                            && bi.getBill() != null
+                            && bi.getBill().getId() != null
+                            && ids.contains(bi.getBill().getId())) {
+                        sum += bi.getNetValue() + bi.getVat();
+                        any = true;
+                    }
+                }
+                return any ? sum : null;
+            }
             List<Long> ids = (List<Long>) parameters.get("ids");
             if (ids == null || ids.isEmpty()) {
                 return null;
@@ -239,8 +289,17 @@ public class ReceiptBalanceAsAtTest {
             boolean any = false;
             for (Bill b : bills) {
                 if (b.getId() != null && ids.contains(b.getId())) {
-                    sum += b.getNetTotal() + b.getVat();
-                    any = true;
+                    boolean hasActiveItem = false;
+                    for (BillItem bi : items) {
+                        if (!bi.isRetired() && bi.getBill() != null && b.getId().equals(bi.getBill().getId())) {
+                            hasActiveItem = true;
+                            break;
+                        }
+                    }
+                    if (!hasActiveItem) {
+                        sum += b.getNetTotal() + b.getVat();
+                        any = true;
+                    }
                 }
             }
             return any ? sum : null;
@@ -859,5 +918,74 @@ public class ReceiptBalanceAsAtTest {
 
         assertEquals(700.0, bc.receiptBalanceAsAt(r2), 0.0001);
         assertEquals(100.0, bc.receiptPreviousPaymentsAsAt(r2), 0.0001);
+    }
+
+    @Test
+    public void partialIndividualReturnWithStaleHeaderVatBeforeReceiptUsesReturnedItemVat() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        InMemoryBillItemFacade bif = new InMemoryBillItemFacade();
+
+        Bill batch = new BilledBill();
+        batch.setId(1L);
+        batch.setPaymentMethod(PaymentMethod.Credit);
+        batch.setNetTotal(1000.0);
+        batch.setVat(150.0);
+
+        Bill indiv = new BilledBill();
+        indiv.setId(2L);
+        indiv.setBackwardReferenceBill(batch);
+
+        // Historical partial return stored full bill VAT (-150) on header while BillItem has -15 VAT.
+        RefundBill ret = new RefundBill();
+        ret.setId(5L);
+        ret.setReferenceBill(indiv);
+        ret.setNetTotal(-100.0);
+        ret.setVat(-150.0);
+
+        BillItem retItem = new BillItem();
+        retItem.setBill(ret);
+        retItem.setNetValue(-100.0);
+        retItem.setVat(-15.0);
+        bif.items.add(retItem);
+
+        // Receipt saved AFTER the partial return: total 1150 - returned 115 - receipt 200 = 835.
+        BilledBill r1 = patientReceipt(10L, batch, 200.0, new Date(2000L));
+
+        bf.bills.add(batch);
+        bf.bills.add(indiv);
+        bf.bills.add(ret);
+        bf.bills.add(r1);
+        addPaymentForReceipt(bf, r1);
+
+        BillController bc = controllerWith(bf, bif);
+
+        assertEquals(835.0, bc.receiptBalanceAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void laterApprovedWriteOffIsAddedBackToEarlierReceiptReprint() {
+        InMemoryBillFacade bf = new InMemoryBillFacade();
+        Bill opd = new BilledBill();
+        opd.setId(1L);
+        opd.setPaymentMethod(PaymentMethod.Credit);
+        opd.setNetTotal(850.0);
+        opd.setWrittenOffAmount(50.0);
+
+        BilledBill r1 = patientReceipt(10L, opd, 100.0, new Date(1000L));
+
+        CreditCompanyWriteOff wo = new CreditCompanyWriteOff();
+        wo.setBill(opd);
+        wo.setAmount(50.0);
+        wo.setStatus(CreditCompanyWriteOffStatus.APPROVED);
+        wo.setDecidedAt(new Date(2000L));
+
+        bf.bills.add(opd);
+        bf.writeOffs.add(wo);
+        bf.bills.add(r1);
+        addPaymentForReceipt(bf, r1);
+
+        BillController bc = controllerWith(bf, new InMemoryBillItemFacade());
+
+        assertEquals(750.0, bc.receiptBalanceAsAt(r1), 0.0001);
     }
 }

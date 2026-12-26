@@ -808,6 +808,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         billController.save(originalBillToReturn);
         double returningTotal = 0.0;
         double returningNetTotal = 0.0;
+        double returningVat = 0.0;
         double returningHospitalTotal = 0.0;
         double returningStaffTotal = 0.0;
         double returningReagentTotal = 0.0;
@@ -821,6 +822,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         for (BillItem selectedBillItemToReturn : originalBillItemsToSelectedToReturn) {
             returningTotal += selectedBillItemToReturn.getGrossValue();
             returningNetTotal += selectedBillItemToReturn.getNetValue();
+            returningVat += selectedBillItemToReturn.getVat();
             returningHospitalTotal += selectedBillItemToReturn.getHospitalFee();
             returningStaffTotal += selectedBillItemToReturn.getStaffFee();
             returningReagentTotal += selectedBillItemToReturn.getReagentFee();
@@ -871,6 +873,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
 
         newlyReturnedBill.setGrantTotal(0 - returningTotal);
         newlyReturnedBill.setNetTotal(0 - returningNetTotal);
+        newlyReturnedBill.setVat(0 - returningVat);
         newlyReturnedBill.setTotal(0 - returningTotal);
         newlyReturnedBill.setHospitalFee(0 - returningHospitalTotal);
         newlyReturnedBill.setProfessionalFee(0 - returningStaffTotal);
@@ -1132,6 +1135,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         billController.save(originalBillToReturn);
         double returningTotal = 0.0;
         double returningNetTotal = 0.0;
+        double returningVat = 0.0;
         double returningHospitalTotal = 0.0;
         double returningCCTotal = 0.0;
         double returningStaffTotal = 0.0;
