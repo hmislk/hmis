@@ -286,22 +286,43 @@ xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
                 </h:panelGrid>
             </h:panelGroup>
             <p:panel rendered="#{admissionController.printPreview}">
-                <p:commandButton ajax="false" immediate="true" value="New Admission" action="#{admissionController.navigateToNewBabyAdmission()}" class="mx-1" />
-                <p:commandButton
-                    ajax="false"
-                    immediate="true"
-                    value="Baby Inpatient Profile"
-                    icon="fa fa-child"
-                    class="ui-button-info mx-1"
-                    action="#{admissionController.navigateToAdmissionProfilePage()}" />
-                <p:commandButton
-                    ajax="false"
-                    immediate="true"
-                    value="Mother's Inpatient Profile"
-                    icon="fa fa-female"
-                    class="ui-button-secondary mx-1"
-                    rendered="#{admissionController.current.parentEncounter != null}"
-                    action="#{admissionController.navigateToAdmissionProfileById(admissionController.current.parentEncounter.id)}" />
+                <f:facet name="header">
+                    <div class="d-flex justify-content-between align-items-center w-100">
+                        <div class="d-flex align-items-center gap-2">
+                            <h:outputText styleClass="fa fa-hospital" />
+                            <h:outputText value="Admit a Baby"/>
+                        </div>
+                        <div class="d-flex gap-2">
+                            <p:commandButton
+                                ajax="false"
+                                immediate="true"
+                                value="Baby Inpatient Profile"
+                                icon="fa fa-child"
+                                styleClass="ui-button-info ui-button-outlined"
+                                title="Open the baby's inpatient profile"
+                                action="#{admissionController.navigateToAdmissionProfilePage()}" />
+                            <p:commandButton
+                                ajax="false"
+                                immediate="true"
+                                value="Mother's Inpatient Profile"
+                                icon="fa fa-female"
+                                styleClass="ui-button-info ui-button-outlined"
+                                title="Open the mother's inpatient profile"
+                                rendered="#{admissionController.current.parentEncounter != null}"
+                                action="#{admissionController.navigateToAdmissionProfileById(admissionController.current.parentEncounter.id)}" />
+                        </div>
+                        <div class="d-flex gap-2 align-items-center">
+                            <p:commandButton
+                                ajax="false"
+                                immediate="true"
+                                value="New Admission"
+                                icon="fa fa-plus"
+                                styleClass="ui-button-warning"
+                                title="Admit another baby for the same mother"
+                                action="#{admissionController.navigateToNewBabyAdmission()}" />
+                        </div>
+                    </div>
+                </f:facet>
                 <bill:bht admission="#{admissionController.current}"/>
             </p:panel>
 
