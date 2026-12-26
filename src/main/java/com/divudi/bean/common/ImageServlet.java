@@ -2,7 +2,6 @@ package com.divudi.bean.common;
 
 import com.divudi.core.entity.Patient;
 import java.io.IOException;
-import java.io.PrintWriter;
 import javax.inject.Inject;
 import javax.servlet.ServletException;
 import javax.servlet.annotation.WebServlet;
@@ -20,31 +19,11 @@ public class ImageServlet extends HttpServlet {
     @Inject
     PatientController patientController;
 
-    /**
-     * Processes requests for both HTTP <code>GET</code> and <code>POST</code>
-     * methods.
-     *
-     * @param request servlet request
-     * @param response servlet response
-     * @throws ServletException if a servlet-specific error occurs
-     * @throws IOException if an I/O error occurs
-     */
-    protected void processRequest(HttpServletRequest request, HttpServletResponse response)
-            throws ServletException, IOException {
-        response.setContentType("text/html;charset=UTF-8");
-        try ( PrintWriter out = response.getWriter()) {
-            /* TODO output your page here. You may use following sample code. */
-            out.println("<!DOCTYPE html>");
-            out.println("<html>");
-            out.println("<head>");
-            out.println("<title>Servlet ImageServlet</title>");
-            out.println("</head>");
-            out.println("<body>");
-            out.println("<h1>Servlet ImageServlet at " + request.getContextPath() + "</h1>");
-            out.println("</body>");
-            out.println("</html>");
-        }
-    }
+    @Inject
+    SessionController sessionController;
+
+    @Inject
+    TwoFactorAuthController twoFactorAuthController;
 
     // <editor-fold defaultstate="collapsed" desc="HttpServlet methods. Click on the + sign on the left to edit the code.">
     /**
@@ -57,7 +36,13 @@ public class ImageServlet extends HttpServlet {
      */
     @Override
     protected void doGet(HttpServletRequest request, HttpServletResponse response) throws ServletException, IOException {
-        String patientId = request.getPathInfo().substring(1); // Extract patient ID from URL
+        response.setHeader("Cache-Control", "no-store");
+        String pathInfo = request.getPathInfo();
+        if (pathInfo == null || !isWebLogin(request)) {
+            response.sendError(HttpServletResponse.SC_NOT_FOUND);
+            return;
+        }
+        String patientId = pathInfo.substring(1); // Extract patient ID from URL
         Patient patient = patientController.findPatientById(patientId);
 
         if (patient != null && patient.getBaImage() != null) {
@@ -69,8 +54,15 @@ public class ImageServlet extends HttpServlet {
         }
     }
 
+    private boolean isWebLogin(HttpServletRequest request) {
+        return request.getSession(false) != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && !twoFactorAuthController.isSetupRequiredNow();
+    }
+
     /**
-     * Handles the HTTP <code>POST</code> method.
+     * Handles the HTTP <code>POST</code> method. Images are served by GET only.
      *
      * @param request servlet request
      * @param response servlet response
@@ -80,7 +72,7 @@ public class ImageServlet extends HttpServlet {
     @Override
     protected void doPost(HttpServletRequest request, HttpServletResponse response)
             throws ServletException, IOException {
-        processRequest(request, response);
+        response.sendError(HttpServletResponse.SC_NOT_FOUND);
     }
 
     /**
