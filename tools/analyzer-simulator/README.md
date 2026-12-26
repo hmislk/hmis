@@ -32,7 +32,7 @@ Add `--trace` to see all bytes. The arrow `-->` shows what the program that you 
    ```
 
    `SAMPLE_NUMBER` is the number of a sample that you made on the test server.
-   The ports 5000 and 5001 in this tool are examples only. Use the port in the settings of your middleware.
+   The ports in the profiles are examples only. Use the port in the settings of your middleware.
 
 3. Look in the test server for the results of the sample.
 
@@ -165,12 +165,12 @@ A control name must have no digits, and a sample number must never be the number
 |---|---|---|
 | `IndikoPlus` | Profile ready | Profile `indiko-plus` (ASTM). A test with the real middleware program |
 | `BA400` | Profile ready | Profile `ba400` (HL7). A test with the real middleware program |
-| `Sysmex_XS_Series` | To do | Profile only (ASTM). The sample number is component 3 of O-4, and the code is component 5 of R-3 |
-| `XL_200` | To do | Profile only (ASTM), with `recordsPerFrame` = `all` |
-| `MaglumiX3HL7` | To do | Profile only (ASTM, not HL7). There are two middleware programs. Decide which one to follow |
-| `HumaCount5D` | To do | Profile only (HL7), with `answer` = `none` |
-| `MindrayBC5150` | To do | Profile only (HL7). The analyzer is the TCP server, `answer` = `none` |
-| `MindrayCL1000i` | To do | Profile only (ASTM) |
+| `Sysmex_XS_Series` | Profile ready | Profile `sysmex-xs-series` (ASTM). A test with the real middleware program |
+| `XL_200` | Profile ready | Profile `xl-200` (ASTM, all records in one frame). A test with the real middleware program |
+| `MaglumiX3HL7` | Profile ready | Profile `maglumi-x3` (ASTM, not HL7). It follows `ccmw-maglumi`, not `MaglumiX3`. A test with the real middleware program |
+| `HumaCount5D` | Profile ready | Profile `humacount-5d` (HL7, no answer). A test with the real middleware program |
+| `MindrayBC5150` | Profile ready | Profile `mindray-bc5150` (HL7, no answer, the analyzer is the TCP server). A test with the real middleware program |
+| `MindrayCL1000i` | Profile ready | Profile `mindray-cl1000i` (ASTM). It follows `MindrayCL1000i`, not `ccmwMindrayCL1000i`. A test with the real middleware program |
 | `SwelabLumi` | To do | HL7. The HL7 engine needs one more kind of answer |
 | `HumaStar600` | To do | ASTM variant, on a serial port |
 | `Dimension_Clinical_Chemistry_System` | To do | Maker protocol engine, and a serial port. The analyzer asks the middleware for work again and again |
