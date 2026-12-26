@@ -24,6 +24,16 @@ if mode == "empty":
     sys.exit(0)
 with open(os.environ["GH_LOG"], "a") as log:
     log.write(" ".join(sys.argv[2:]) + "\\n")
+if sys.argv[2] == "api":
+    cr = os.environ.get("CRSTATUS", "ok")
+    if cr == "error":
+        sys.stderr.write("boom\\n")
+        sys.exit(1)
+    if cr == "ok":
+        print('{"statuses": [{"context": "CodeRabbit", "state": "success", "description": "Review completed"}]}')
+    else:
+        print(cr)
+    sys.exit(0)
 if any("headRefOid" in a for a in sys.argv[2:]):
     import json
     if os.environ.get("PRJSON") == "garbage":
@@ -41,10 +51,14 @@ OLD = "fedcba9876543210fedcba9876543210fedcba98"
 
 
 def pr_json(comments=(), reviews=(), head=HEAD):
-    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs."""
+    """PR view JSON for the fake gh: comments/reviews are (time, body) pairs,
+    or (time, body, authorAssociation) triples; the default association is MEMBER."""
+    def assoc(x):
+        return x[2] if len(x) > 2 else "MEMBER"
     return json.dumps({"headRefOid": head,
-                       "comments": [{"createdAt": t, "body": b} for t, b in comments],
-                       "reviews": [{"submittedAt": t, "body": b, "state": "COMMENTED"} for t, b in reviews]})
+                       "comments": [{"createdAt": x[0], "body": x[1], "authorAssociation": assoc(x)} for x in comments],
+                       "reviews": [{"submittedAt": x[0], "body": x[1], "state": "COMMENTED",
+                                    "authorAssociation": assoc(x)} for x in reviews]})
 
 
 # Default: a signed REV OK on the head, so merges into development pass the gate.
@@ -54,9 +68,11 @@ PR_OK = pr_json(comments=[("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HE
 MERGE_WORD = "mer" + "ge"
 
 
-def merge_cmd(pr="5", method="--squash", extra=()):
-    """Build the command line from parts (the tests never hold it as one literal)."""
-    return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra))
+def merge_cmd(pr="5", method="--squash", extra=(), match=True):
+    """Build the command line from parts (the tests never hold it as one literal).
+    The head sha flag is added by default, as the development merge gate requires it."""
+    flag = ["--match-head-commit", HEAD] if match and not any("match-head-commit" in e for e in extra) else []
+    return " ".join(["gh", "pr", MERGE_WORD, str(pr)] + ([method] if method else []) + list(extra) + flag)
 
 
 def api_merge_cmd(pr="12"):
@@ -84,8 +100,13 @@ os.environ["GIT_CONFIG_NOSYSTEM"] = "1"
 
 def run(cmd, gh=GH_OK, base="development", extra_env=None, tool="Bash", cwd=None):
     env = dict(os.environ)
+    # No hub by default: a developer's own hub variables must not change the results.
+    env.pop("DEVHUB_URL", None)
+    env.pop("DEVHUB_TOKEN", None)
     env.update({"HMIS_SESSION_GUARD_GH": gh, "BASE": base, "PRJSON": PR_OK,
-                "GH_LOG": os.path.join(TMP, "gh.log")})
+                "GH_LOG": os.path.join(TMP, "gh.log"),
+                "HMIS_SESSION_GUARD_SETTINGS": os.path.join(TMP, "no-settings.json"),
+                "HMIS_SESSION_GUARD_PAUSE_CACHE": os.path.join(TMP, "pause-cache-default.json")})
     env.update(extra_env or {})
     p = subprocess.run([sys.executable, HOOK], input=json.dumps(
         {"tool_name": tool, "tool_input": {"command": cmd}, "cwd": cwd or TMP}),
@@ -148,7 +169,7 @@ class MergeTests(Base):
 
     def test_development_allowed(self):
         for b in ("development", "feature-x"):
-            self.allow(merge_cmd("12", "--merge", ["--match-head-commit", "abc"]), base=b)
+            self.allow(merge_cmd("12", "--merge", ["--match-head-commit", HEAD[:7]]), base=b)
 
     def test_arg_forms_and_repo_flag(self):
         for c in (merge_cmd(extra=["-R", "o/r"]), merge_cmd("my-branch", "--merge")):
@@ -830,7 +851,7 @@ class FalsePositiveTests(Base):
     """Safe commands that mention the merge word only as data, or quote punctuation, are allowed."""
 
     def full(self, method):
-        return merge_cmd("26464", method, ["-R", "hmislk/hmis", "--match-head-commit", SHA40,
+        return merge_cmd("26464", method, ["-R", "hmislk/hmis", "--match-head-commit", HEAD,
                                            "--subject", SUBJECT, "--body-file", "/home/x/body.txt"])
 
     def test_quoted_subject_squash_and_merge(self):
@@ -972,6 +993,29 @@ class MergeGateTests(Base):
         rc, err = self.gate(pr_json(comments=[ok, chg, later_ok]))
         self.assertEqual(rc, 0, err)
 
+    def test_rev_ok_only_from_trusted_authors(self):
+        line = "REV OK %s — Reviewer" % HEAD[:10]
+        for assoc in ("NONE", "CONTRIBUTOR", "FIRST_TIMER", "FIRST_TIME_CONTRIBUTOR", 5, None):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 2, assoc)
+            rc, err = self.gate(pr_json(reviews=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 2, assoc)
+        for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+            rc, err = self.gate(pr_json(comments=[("2026-12-08T10:00:00Z", line, assoc)]))
+            self.assertEqual(rc, 0, err)
+        # A missing authorAssociation is untrusted.
+        raw = json.loads(pr_json(comments=[("2026-12-08T10:00:00Z", line)]))
+        del raw["comments"][0]["authorAssociation"]
+        rc, err = self.gate(json.dumps(raw))
+        self.assertEqual(rc, 2)
+
+    def test_rev_chg_from_untrusted_author_still_blocks(self):
+        ok = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        chg = ("2026-12-08T11:00:00Z", "REV CHG %s — Someone: no" % HEAD[:10], "NONE")
+        rc, err = self.gate(pr_json(comments=[ok, chg]))
+        self.assertEqual(rc, 2)
+        self.assertIn("REV CHG", err)
+
     def test_fail_closed_when_pr_cannot_be_read(self):
         for bad in ("garbage", json.dumps({"comments": []}),
                     json.dumps({"headRefOid": "xyz", "comments": []}),
@@ -980,7 +1024,8 @@ class MergeGateTests(Base):
             rc, err = self.gate(bad)
             self.assertEqual(rc, 2, bad)
         # A missing or null comments/reviews list is unreadable, not empty.
-        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10]}]
+        ok_line = [{"createdAt": "2026-12-08T10:00:00Z", "body": "REV OK %s — Reviewer" % HEAD[:10],
+                    "authorAssociation": "MEMBER"}]
         for bad in (json.dumps({"headRefOid": HEAD, "comments": ok_line}),
                     json.dumps({"headRefOid": HEAD, "comments": ok_line, "reviews": None})):
             rc, err = self.gate(bad)
@@ -988,7 +1033,8 @@ class MergeGateTests(Base):
         # A REV line without a time cannot be ordered.
         for body in ("REV OK %s — Reviewer" % HEAD[:10], "REV CHG — Reviewer"):
             no_time = json.dumps({"headRefOid": HEAD, "comments": ok_line,
-                                  "reviews": [{"submittedAt": None, "body": body}]})
+                                  "reviews": [{"submittedAt": None, "body": body,
+                                                     "authorAssociation": "MEMBER"}]})
             rc, err = self.gate(no_time)
             self.assertEqual(rc, 2, body)
         # A record without a REV line may have no time.
@@ -1000,12 +1046,444 @@ class MergeGateTests(Base):
         rc, err = self.gate(PR_OK, gh=GH_EMPTY)
         self.assertEqual(rc, 2)
 
+    def cr(self, status, prjson=PR_OK):
+        return run(merge_cmd("40"), extra_env={"PRJSON": prjson, "CRSTATUS": status})
+
+    def test_match_head_commit_required(self):
+        m = "--match-head-commit"
+        for cmd in (merge_cmd("40", match=False), merge_cmd("40", extra=[m, OLD]),
+                    merge_cmd("40", extra=[m, HEAD[:6]]), merge_cmd("40", extra=["%s=zzzzzzzz" % m])):
+            rc, err = run(cmd, extra_env={"PRJSON": PR_OK})
+            self.assertEqual(rc, 2, cmd)
+            self.assertIn("--match-head-commit", err)
+        for cmd in (merge_cmd("40"), merge_cmd("40", extra=[m, HEAD[:7]]), merge_cmd("40", extra=["%s=%s" % (m, HEAD)])):
+            rc, err = run(cmd, extra_env={"PRJSON": PR_OK})
+            self.assertEqual(rc, 0, err)
+
+    def test_cr_completed_allowed(self):
+        rc, err = self.cr("ok")
+        self.assertEqual(rc, 0, err)
+        # Context match is case-insensitive.
+        rc, err = self.cr(json.dumps({"statuses": [{"context": "other", "state": "failure", "description": "x"},
+                                                   {"context": "coderabbitai", "state": "success",
+                                                    "description": "Review completed"}]}))
+        self.assertEqual(rc, 0, err)
+
+    def test_cr_not_completed_refused(self):
+        for st in (json.dumps({"statuses": [{"context": "CodeRabbit", "state": "success",
+                                             "description": "Review rate limited"}]}),
+                   json.dumps({"statuses": [{"context": "CodeRabbit", "state": "pending",
+                                             "description": "Review completed"}]}),
+                   json.dumps({"statuses": [{"context": "ci", "state": "success", "description": "ok"}]}),
+                   json.dumps({"statuses": []}), "{}", "garbage"):
+            rc, err = self.cr(st)
+            self.assertEqual(rc, 2, st)
+            self.assertIn("CodeRabbit has not completed", err)
+
+    def test_cr_skipped_comment_allowed(self):
+        rev = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: docs only")]))
+        self.assertEqual(rc, 0, err)
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "not CR skipped: x")]))
+        self.assertEqual(rc, 2)
+
+    def test_cr_skipped_from_untrusted_author_refused(self):
+        rev = ("2026-12-08T10:00:00Z", "REV OK %s — Reviewer" % HEAD[:10])
+        rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: docs only", "NONE")]))
+        self.assertEqual(rc, 2)
+        self.assertIn("CodeRabbit has not completed", err)
+        for assoc in ("CONTRIBUTOR", "FIRST_TIMER", None, 5):
+            rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: x", assoc)]))
+            self.assertEqual(rc, 2, assoc)
+        for assoc in ("OWNER", "MEMBER", "COLLABORATOR"):
+            rc, err = self.cr("{}", pr_json(comments=[rev, ("2026-12-08T10:01:00Z", "CR skipped: x", assoc)]))
+            self.assertEqual(rc, 0, err)
+
+    def test_cr_lookup_error_refused(self):
+        rc, err = self.cr("error")
+        self.assertEqual(rc, 2)
+        self.assertIn("CodeRabbit has not completed", err)
+
     def test_other_bases_unchanged(self):
         # A feature-branch base needs no REV line; deploy bases stay refused.
         rc, err = self.gate(pr_json(), base="some-feature")
         self.assertEqual(rc, 0, err)
         rc, err = self.gate(PR_OK, base="rh-production")
         self.assertEqual(rc, 2)
+
+
+class HardeningBodyTests(Base):
+    """A PR that says "hardening, tracked under" must start its body with the CodeRabbit ignore line."""
+
+    TITLE = "fix: hardening, tracked under #1"
+
+    def body_file(self, name, text):
+        path = os.path.join(TMP, name).replace("\\", "/")
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return path
+
+    def test_refused_without_the_line(self):
+        for sub in ("create", "edit 5"):
+            err = self.deny('gh pr %s --title "%s" --body "Some text"' % (sub, self.TITLE))
+            self.assertIn("coderabbitai ignore", err)
+        self.deny('gh pr create --title "x" --body "hardening, tracked under #1"')
+        self.deny('gh pr create -t "%s" -b "text @coderabbitai ignore"' % self.TITLE)
+        path = self.body_file("no_line.md", "Some text\n")
+        self.deny('gh pr create --title "%s" --body-file %s' % (self.TITLE, path))
+        self.deny('gh pr create --title "%s" -F %s' % (self.TITLE, path))
+
+    def test_allowed_with_the_line(self):
+        self.allow('gh pr create --title "%s" --body "@coderabbitai ignore\nSome text"' % self.TITLE)
+        self.allow('gh pr edit 5 -t "%s" -b "@coderabbitai ignore"' % self.TITLE)
+        path = self.body_file("with_line.md", "@coderabbitai ignore\n\nSome text\n")
+        self.allow('gh pr create --title "%s" --body-file %s' % (self.TITLE, path))
+        self.allow('gh pr edit 5 --title "%s" -F %s' % (self.TITLE, path))
+
+    def test_normal_pr_allowed(self):
+        self.allow('gh pr create --title "fix: a normal change" --body "Closes #1"')
+        self.allow('gh pr create --title "fix: a normal change" --body-file %s' % self.body_file("plain.md", "Text"))
+        self.allow('gh pr edit 5 --title "fix: [WIP] a change?"')
+
+    def test_unreadable_body_on_hardening_title_refused(self):
+        self.deny('gh pr create --title "%s" --body-file %s' % (self.TITLE, os.path.join(TMP, "missing.md").replace("\\", "/")))
+        self.deny('gh pr create --title "%s" --body-file -' % self.TITLE)
+        self.deny('gh pr create --title "%s" --body-file "$BODY_FILE"' % self.TITLE)
+        self.deny('gh pr create --title "%s" --body "$(cat x.md)"' % self.TITLE)
+        self.deny('gh pr create --title "%s"' % self.TITLE)  # no body given: gh would prompt or fill
+
+
+class PauseTests(Base):
+    """Team pause: a local stub plays the hub (loopback only, no real network)."""
+    TOKEN = "test-token-value"
+    HOST = ".".join(["127", "0", "0", "1"])
+
+    @classmethod
+    def setUpClass(cls):
+        import http.server
+        import threading
+        outer = cls
+        cls.hits, cls.auth = [], []
+        cls.reply = (200, b'{"paused": false}')
+        cls.drip = False
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                outer.hits.append(self.path)
+                outer.auth.append(self.headers.get("Authorization"))
+                code, body = outer.reply
+                self.send_response(code)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                if outer.drip:
+                    import time
+                    try:
+                        for i in range(len(body)):
+                            self.wfile.write(body[i:i + 1])
+                            self.wfile.flush()
+                            time.sleep(1)
+                    except Exception:
+                        pass
+                    return
+                self.wfile.write(body)
+
+            def log_message(self, *a):
+                pass
+
+        cls.srv = http.server.ThreadingHTTPServer((cls.HOST, 0), H)
+        threading.Thread(target=cls.srv.serve_forever, daemon=True).start()
+        cls.url = "http://%s:%d" % (cls.HOST, cls.srv.server_address[1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.srv.shutdown()
+        cls.srv.server_close()
+
+    def setUp(self):
+        type(self).hits, type(self).auth = [], []
+        self.cache = os.path.join(TMP, "pause-cache-%s.json" % self.id().split(".")[-1])
+        if os.path.exists(self.cache):
+            os.remove(self.cache)
+        self.env = {"DEVHUB_URL": self.url, "DEVHUB_TOKEN": self.TOKEN, "HMIS_SESSION_GUARD_PAUSE_CACHE": self.cache}
+
+    def set_reply(self, code, body):
+        type(self).reply = (code, body if isinstance(body, bytes) else json.dumps(body).encode())
+
+    def test_paused_true_denies_risky_commands(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "Lead", "reason": "release freeze"})
+        cmds = ["git push origin feat-x", "git -C . push -u origin feat-x", 'gh pr create --title "t" --body "b"',
+                merge_cmd(), "gh workflow run build.yml --ref feat-x"]  # API paths are refused earlier
+        for c in cmds:
+            os.path.exists(self.cache) and os.remove(self.cache)
+            err = self.deny(c, extra_env=self.env)
+            self.assertIn("Team PAUSE is on (all, by Lead: release freeze)", err)
+            self.assertIn("blocked until the user clears it on the dashboard", err)
+        self.assertNotIn(self.TOKEN, err)
+
+    def test_request_uses_bearer_token_and_pause_path(self):
+        self.set_reply(200, {"paused": False})
+        self.allow("git push origin feat-x", extra_env=self.env)
+        self.assertEqual(self.hits, ["/api/pause"])
+        self.assertEqual(self.auth, ["Bearer " + self.TOKEN])
+
+    def test_paused_false_allows(self):
+        self.set_reply(200, {"paused": False, "scope": None})
+        self.allow("git push origin feat-x", extra_env=self.env)
+        self.allow('gh pr create --title "t" --body "b"', extra_env=self.env)
+
+    def test_paused_false_keeps_other_checks(self):
+        self.set_reply(200, {"paused": False})
+        self.deny("git push --force origin feat-x", extra_env=self.env)
+        self.deny("git push origin master", extra_env=self.env)
+
+    def test_http_503_is_unknown(self):
+        self.set_reply(503, {"paused": None})
+        err = self.deny("git push origin feat-x", extra_env=self.env)
+        self.assertIn("Team pause state unknown (hub answered HTTP 503)", err)
+
+    def test_http_404_shows_code(self):
+        self.set_reply(404, {"error": "not found"})
+        err = self.deny("git push origin feat-x", extra_env=self.env)
+        self.assertIn("Team pause state unknown (hub answered HTTP 404)", err)
+
+    def test_network_error_says_not_reachable(self):
+        env = dict(self.env, DEVHUB_URL="http://%s:1" % self.HOST)
+        self.assertIn("Team pause state unknown (hub not reachable)", self.deny("git push origin feat-x", extra_env=env))
+
+    def test_paused_covers_every_sensitive_api_write(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "Lead", "reason": "freeze"})
+        cmds = [
+            "gh api -X POST repos/O/R/pulls -f title=t -f head=feat-x -f base=development",
+            "gh api -X POST repos/O/R/actions/workflows/build.yml/dispatches -f ref=feat-x",
+            "gh api -X POST repos/O/R/dispatches -f event_type=x",
+            "gh api -X POST repos/O/R/git/refs -f ref=refs/heads/feat-x -f sha=abc123",
+            "gh api -X PATCH repos/O/R/git/refs/heads/feat-x -f sha=abc123",
+            "gh api -X PUT repos/O/R/contents/a.txt -f message=m -f content=Zm9v -f branch=feat-x",
+            "gh api -X POST repos/O/R/merge-upstream -f branch=feat-x",
+        ]
+        for c in cmds:
+            os.path.exists(self.cache) and os.remove(self.cache)
+            err = self.deny(c, extra_env=self.env)
+            if not c.endswith("/dispatches -f event_type=x"):  # repository dispatch is refused outright
+                self.assertIn("Team PAUSE is on", err, c)
+
+    def test_unpaused_allows_sensitive_api_write(self):
+        self.set_reply(200, {"paused": False})
+        self.allow("gh api -X POST repos/O/R/pulls -f title=t -f head=feat-x -f base=development", extra_env=self.env)
+
+    def test_paused_get_api_not_checked(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        self.allow("gh api repos/O/R/pulls", extra_env=self.env)
+
+    def test_paused_null_is_unknown(self):
+        self.set_reply(200, {"paused": None})
+        self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+
+    def test_paused_not_boolean_is_unknown(self):
+        for v in (0, 1, "false"):
+            self.set_reply(200, {"paused": v})
+            self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+            self.assertFalse(os.path.exists(self.cache), "non-boolean answer must not be cached")
+
+    def test_slow_drip_answer_is_unknown_within_deadline(self):
+        import time
+        type(self).drip = True
+        try:
+            self.set_reply(200, b'{"paused": false}' + b" " * 20)
+            t0 = time.monotonic()
+            self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+            self.assertLess(time.monotonic() - t0, 8)
+            self.assertFalse(os.path.exists(self.cache))
+        finally:
+            type(self).drip = False
+
+    def test_bad_json_is_unknown(self):
+        self.set_reply(200, b"not json")
+        self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=self.env))
+
+    def test_network_error_is_unknown(self):
+        env = dict(self.env, DEVHUB_URL="http://%s:1" % self.HOST)  # nothing listens on port 1
+        self.assertIn("state unknown", self.deny("git push origin feat-x", extra_env=env))
+
+    def test_no_env_no_check(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        self.allow("git push origin feat-x", extra_env={"HMIS_SESSION_GUARD_PAUSE_CACHE": self.cache})
+        self.assertEqual(self.hits, [])
+
+    def test_settings_file_is_a_source(self):
+        settings = os.path.join(TMP, "pause-settings.json")
+        with open(settings, "w") as f:
+            json.dump({"env": {"DEVHUB_URL": self.url, "DEVHUB_TOKEN": self.TOKEN}}, f)
+        self.set_reply(200, {"paused": True, "scope": "member", "set_by": "A", "reason": "r"})
+        env = {"HMIS_SESSION_GUARD_SETTINGS": settings, "HMIS_SESSION_GUARD_PAUSE_CACHE": self.cache}
+        self.assertIn("Team PAUSE is on (member", self.deny("git push origin feat-x", extra_env=env))
+
+    def test_read_only_commands_not_checked(self):
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        for c in ("git status", "git log -3", "git fetch origin", "git pull", "gh pr view 5", "gh pr list",
+                  "gh issue list", "gh api repos/o/r/pulls/5", "gh run list", "ls"):
+            self.allow(c, extra_env=self.env)
+        self.assertEqual(self.hits, [])
+
+    def test_cache_hit(self):
+        self.set_reply(200, {"paused": False})
+        self.allow("git push origin a", extra_env=self.env)
+        self.allow("git push origin b", extra_env=self.env)
+        self.assertEqual(len(self.hits), 1)
+        # A new pause is seen once the cache is gone (here: expired).
+        with open(self.cache) as f:
+            c = json.load(f)
+        c["t"] -= 61
+        with open(self.cache, "w") as f:
+            json.dump(c, f)
+        self.set_reply(200, {"paused": True, "scope": "all", "set_by": "x", "reason": "y"})
+        self.deny("git push origin c", extra_env=self.env)
+        self.assertEqual(len(self.hits), 2)
+
+    def test_unknown_is_not_cached(self):
+        self.set_reply(503, {"paused": None})
+        self.deny("git push origin a", extra_env=self.env)
+        self.set_reply(200, {"paused": False})
+        self.allow("git push origin a", extra_env=self.env)
+
+
+class PushSizeTests(Base):
+    """Pre-push check: env files, more than 10 MB, more than 50 images. Each test uses a temp git repo."""
+
+    def git(self, d, *a):
+        subprocess.run(["git", "-C", d, "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                        "-c", "commit.gpgsign=false"] + list(a), check=True, capture_output=True)
+
+    def repo(self, files, base="development", head_ref=None):
+        """A repo whose origin/development is the first commit; branch feat-x adds `files` (name -> bytes)."""
+        d = tempfile.mkdtemp(prefix="push-size-", dir=TMP)
+        subprocess.run(["git", "init", "-q", d], check=True)
+        self.git(d, "checkout", "-q", "-b", base or "development")
+        with open(os.path.join(d, "a.txt"), "w") as f:
+            f.write("a")
+        self.git(d, "add", "a.txt")
+        self.git(d, "commit", "-q", "-m", "base")
+        if base:
+            self.git(d, "update-ref", "refs/remotes/origin/" + base, "HEAD")
+        if head_ref:
+            self.git(d, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/" + head_ref)
+        self.git(d, "checkout", "-q", "-b", "feat-x")
+        for name, data in files.items():
+            path = os.path.join(d, *name.split("/"))
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "wb") as f:
+                f.write(data)
+            self.git(d, "add", name)
+        self.git(d, "commit", "-q", "-m", "work")
+        head = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
+        return d, head
+
+    def test_new_branch_base_falls_back_to_master(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"}, base="master")
+        self.allow("git push -u origin feat-x", cwd=d)
+        self.allow("git push origin HEAD:new-branch", cwd=d)
+
+    def test_new_branch_base_uses_origin_head(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"}, base="main", head_ref="main")
+        self.allow("git push -u origin feat-x", cwd=d)
+
+    def test_no_remote_refs_denied(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"}, base=None)
+        err = self.deny("git push -u origin feat-x", cwd=d)
+        self.assertIn("no base branch", err)
+
+    def test_big_add_denied_in_master_only_repo(self):
+        d, _ = self.repo({"big.bin": os.urandom(11 * 1024 * 1024)}, base="master")
+        self.deny("git push -u origin feat-x", cwd=d)
+
+    def test_small_push_ok(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"})
+        self.allow("git push origin feat-x", cwd=d)
+
+    def test_up_to_date_push_ok(self):
+        d, head = self.repo({"src/B.java": b"class B {}"})
+        self.git(d, "update-ref", "refs/remotes/origin/feat-x", head)
+        self.allow("git push origin feat-x", cwd=d)
+        self.allow("git push origin HEAD", cwd=d)
+        self.allow("git push", cwd=d)
+        self.git(d, "checkout", "-q", "development")
+        self.allow("git push origin development", cwd=d)
+
+    def test_refspec_forms(self):
+        d, head = self.repo({"src/B.java": b"class B {}"})
+        # new remote branch, src:dst
+        self.allow("git push origin HEAD:new-branch", cwd=d)
+        self.allow("git push origin feat-x:new-branch", cwd=d)
+        self.allow("git push origin refs/heads/feat-x:refs/heads/new-branch", cwd=d)
+        # redirections are not refspecs
+        self.allow("git push origin HEAD:new-branch 2>&1 | tail -4", cwd=d)
+        self.allow("git push 2>&1", cwd=d)
+        # existing remote branch, up to date
+        self.git(d, "update-ref", "refs/remotes/origin/feat-x", head)
+        self.allow("git push origin HEAD:feat-x", cwd=d)
+        self.allow("git push origin refs/heads/feat-x:refs/heads/feat-x", cwd=d)
+        # bare push, upstream is origin/development, branch name differs
+        self.git(d, "config", "branch.feat-x.remote", "origin")
+        self.git(d, "config", "branch.feat-x.merge", "refs/heads/development")
+        self.allow("git push", cwd=d)
+        # rules still apply through src:dst
+        self.deny("git push origin HEAD:master", cwd=d)
+        self.deny("git push origin +HEAD:new-branch", cwd=d)
+
+    def test_refspec_env_file_denied(self):
+        d, _ = self.repo({".env": b"x=1"})
+        self.deny("git push origin HEAD:new-branch 2>&1 | tail -4", cwd=d)
+        self.deny("git push origin refs/heads/feat-x:refs/heads/new-branch", cwd=d)
+
+    def test_delete_branch_with_env_allowed(self):
+        d, _ = self.repo({".env": b"x=1", "big.bin": os.urandom(11 * 1024 * 1024)})
+        self.allow("git push origin --delete feat-x", cwd=d)
+        self.allow("git push -d origin feat-x", cwd=d)
+        self.allow("git push origin :feat-x", cwd=d)
+        self.deny("git push origin feat-x", cwd=d)
+
+    def test_mixed_delete_and_push_checks_the_push(self):
+        d, _ = self.repo({".env": b"x=1"})
+        self.deny("git push origin --delete old-x HEAD:new-branch", cwd=d)
+        self.deny("git push origin :old-x HEAD:new-branch", cwd=d)
+        d, _ = self.repo({"a.txt": b"x"})
+        self.allow("git push origin --delete old-x HEAD:new-branch", cwd=d)
+        self.allow("git push origin :old-x HEAD:new-branch", cwd=d)
+
+    def test_env_file_denied(self):
+        d, _ = self.repo({".env": b"x=1"})
+        self.assertIn("env file", self.deny("git push origin feat-x", cwd=d))
+
+    def test_env_local_in_subfolder_denied(self):
+        d, _ = self.repo({"conf/deep/.env.local": b"x=1"})
+        self.deny("git push origin feat-x", cwd=d)
+
+    def test_env_named_files_not_env(self):
+        d, _ = self.repo({"conf/env.txt": b"x", "conf/.envrc": b"x"})
+        self.allow("git push origin feat-x", cwd=d)
+
+    def test_large_push_denied(self):
+        d, _ = self.repo({"big.bin": os.urandom(11 * 1024 * 1024)})
+        self.assertIn("MB", self.deny("git push origin feat-x", cwd=d))
+
+    def test_51_images_denied(self):
+        d, _ = self.repo({"img/p%d.png" % i: b"p%d" % i for i in range(51)})
+        self.assertIn("51 images", self.deny("git push origin feat-x", cwd=d))
+
+    def test_50_images_ok(self):
+        d, _ = self.repo({"img/p%d.png" % i: b"p%d" % i for i in range(50)})
+        self.allow("git push origin feat-x", cwd=d)
+
+    def test_timeout_denies(self):
+        d, _ = self.repo({"src/B.java": b"class B {}"})
+        err = self.deny("git push origin feat-x", cwd=d, extra_env={"HMIS_SESSION_GUARD_SIZE_BUDGET": "0.01"})
+        self.assertIn("push size check could not run", err)
+
+    def test_inline_size_variable_changes_nothing(self):
+        d, head = self.repo({".env": b"x=1"})
+        self.deny("HMIS_PUSH_SIZE_OK=%s git push origin feat-x" % head, cwd=d)
+        self.deny("git push origin feat-x", cwd=d, extra_env={"HMIS_PUSH_SIZE_OK": head})
 
 
 if __name__ == "__main__":

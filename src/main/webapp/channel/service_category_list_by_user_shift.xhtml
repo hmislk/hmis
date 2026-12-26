@@ -990,16 +990,22 @@
 
                                     <!-- Empty result -->
                                     <h:panelGroup layout="block" class="text-muted my-3"
-                                                  rendered="#{channelReportController.bookingsByShiftDto.isEmpty()}">
+                                                  rendered="#{channelReportController.bookingsByShiftDto.isEmpty() and not channelReportController.bookingsByShiftDto.stale}">
                                         <h:outputText value="No bills match the selected filters for this shift."/>
                                     </h:panelGroup>
 
-                                    <h:panelGroup layout="block" rendered="#{not channelReportController.bookingsByShiftDto.isEmpty()}">
+                                    <!-- Failed refresh: the old rows do not match the selected filters, so they are not shown -->
+                                    <h:panelGroup layout="block" class="text-danger my-3"
+                                                  rendered="#{channelReportController.bookingsByShiftDto.stale}">
+                                        <h:outputText value="Could not update the report. Click Apply Filters again."/>
+                                    </h:panelGroup>
+
+                                    <h:panelGroup layout="block" rendered="#{not channelReportController.bookingsByShiftDto.isEmpty() and not channelReportController.bookingsByShiftDto.stale}">
 
                                         <!-- One table per payment method section. No paginator: every row must be visible for reconciliation. -->
                                         <ui:repeat value="#{channelReportController.bookingsByShiftDto.sections}" var="section">
                                             <p:dataTable value="#{section.rows}" var="row" rowIndexVar="n"
-                                                         styleClass="mb-3 table-sm"
+                                                         styleClass="mb-3 p-datatable-sm"
                                                          rowKey="#{row.bsId}">
                                                 <f:facet name="header">
                                                     <h:outputText value="#{section.label}"/>
@@ -1119,8 +1125,9 @@
 
                                         <!-- Summary by appointment date -->
                                         <p:dataTable value="#{channelReportController.bookingsByShiftDto.summeryDtos}" var="row" rowIndexVar="n"
-                                                     styleClass="mb-3 table-sm"
-                                                     rowKey="#{row.appoimentDate}">
+                                                     styleClass="mb-3 p-datatable-sm"
+                                                     rowKey="#{row.appoimentDate}"
+                                                     rendered="#{channelReportController.bookingsByShiftDto.hasBookings()}">
                                             <f:facet name="header">
                                                 <h:outputText value="Summary by Appointment Date"/>
                                             </f:facet>
@@ -1188,6 +1195,62 @@
                                             </p:columns>
                                         </p:dataTable>
 
+                                        <!-- Doctor voucher payments and their cancellations made by the cashier in this shift (#26849) -->
+                                        <p:dataTable value="#{channelReportController.bookingsByShiftDto.doctorVoucherPayments}" var="dp" rowIndexVar="n"
+                                                     styleClass="mb-3 p-datatable-sm"
+                                                     rowKey="#{dp.billId}"
+                                                     rendered="#{channelReportController.bookingsByShiftDto.hasDoctorVoucherPayments()}">
+                                            <f:facet name="header">
+                                                <h:outputText value="Doctor Voucher Payments"/>
+                                            </f:facet>
+
+                                            <p:column headerText="Serial" style="text-align: center; width: 3rem;">
+                                                <h:outputText value="#{n+1}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Paid At" style="text-align: center;">
+                                                <h:outputText value="#{dp.paidAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                                </h:outputText>
+                                            </p:column>
+
+                                            <p:column headerText="Bill No" style="text-align: center; white-space: nowrap; min-width: 13em;">
+                                                <h:outputText value="#{dp.billDeptId}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Type" style="text-align: center;">
+                                                <h:outputText value="#{dp.type}" styleClass="#{dp.cancellation ? 'text-danger' : ''}"/>
+                                                <h:outputText value=" (Cancelled)" styleClass="text-danger"
+                                                              rendered="#{dp.cancelled and not dp.cancellation}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Doctor">
+                                                <h:outputText value="#{dp.doctorName}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Session">
+                                                <h:outputText value="#{dp.sessionDate}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
+                                                </h:outputText>
+                                                <h:outputText value=" - #{dp.sessionName}" rendered="#{not empty dp.sessionName}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Payment Method" style="text-align: center;">
+                                                <h:outputText value="#{dp.paymentMethod.label}"/>
+                                            </p:column>
+
+                                            <p:column headerText="Amount" style="text-align: right; font-weight: bold;">
+                                                <h:outputText value="#{dp.amount}">
+                                                    <f:convertNumber pattern="#,##0.00"/>
+                                                </h:outputText>
+                                                <f:facet name="footer">
+                                                    <h:outputText value="#{channelReportController.bookingsByShiftDto.doctorVoucherPaymentTotal}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                </f:facet>
+                                            </p:column>
+                                        </p:dataTable>
+
                                         <!-- Shift End Collection Summary -->
                                         <table class="collection-summary" style="width: 100%; border-collapse: collapse; font-weight: bold; font-size: 14px; text-align: left;">
                                             <ui:repeat value="#{channelReportController.bookingsByShiftDto.collections}" var="c">
@@ -1208,6 +1271,16 @@
                                                 </td>
                                                 <td style="border: 2px solid #ccc; padding: 6px; text-align: right; font-weight: bold;">
                                                     <h:outputText value="#{channelReportController.bookingsByShiftDto.grandCollectionTotal}">
+                                                        <f:convertNumber pattern="#,##0.00"/>
+                                                    </h:outputText>
+                                                </td>
+                                            </tr>
+                                            <tr>
+                                                <td style="border: 2px solid #ccc; padding: 6px;">
+                                                    <h:outputText value="Doctor Voucher Payments"/>
+                                                </td>
+                                                <td style="border: 2px solid #ccc; padding: 6px; text-align: right;">
+                                                    <h:outputText value="#{channelReportController.bookingsByShiftDto.doctorVoucherPaymentTotal}">
                                                         <f:convertNumber pattern="#,##0.00"/>
                                                     </h:outputText>
                                                 </td>

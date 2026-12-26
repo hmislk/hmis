@@ -1225,6 +1225,9 @@ public class PdfController {
             case "InwardPayments":
             case "InwardPaymentsCancel":
             case "InwardPaymentsRefund":
+            case "ChannelBookingsWithPayment":
+            case "ChannelBookingsCancellation":
+            case "ChannelBookingsRefunds":
                 populateTableForopdServiceBilled(document, addingBundle);
                 break;
             case "pharmacyServiceCancellations":

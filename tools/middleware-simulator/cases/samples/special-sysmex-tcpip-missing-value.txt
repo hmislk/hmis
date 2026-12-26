@@ -1,0 +1,7 @@
+H|\^&|||TEST^1^^^^TEST||||||||E1394-97
+P|1
+O|1||^^{{sampleId}}^M|^^^^WBC\^^^^RBC|||||||N||||||||||||||F
+R|1|^^^^WBC^1|5.56|10*3/uL||N||||||{{resultDateTime}}
+R|2|^^^^RBC^1|4.61|10*6/uL||N||||||{{resultDateTime}}
+R|3|^^^^HGB^1|13.2|g/dL||N||||||{{resultDateTime}}
+L|1|N
