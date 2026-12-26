@@ -2164,6 +2164,12 @@
                     </p:menuitem>
                     <p:menuitem
                         ajax="false"
+                        rendered="#{webUserController.hasPrivilege('AgencyViewOwnUsers')}"
+                        action="#{agencyUserController.navigateToMyAgencyUsers()}"
+                        value="My Agency Users" icon="pi pi-users" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
                         rendered="#{webUserController.hasPrivilege('AiChat')}"
                         action="#{aiChatController.toAiChat()}"
                         value="AI Assistant" icon="pi pi-comments" >
@@ -2198,6 +2204,13 @@
                         value="Create Client Portal Account"
                         icon="fa fa-id-card"
                         rendered="#{webUserController.hasPrivilege('ClientPortalCreateAccount')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{agencyUserController.navigateToAdminAgencyUsers()}"
+                        value="Agency Users"
+                        icon="fa fa-users"
+                        rendered="#{webUserController.hasPrivilege('AdminViewAgencyUsers')}" >
                     </p:menuitem>
                     <p:menuitem
                         ajax="false"
