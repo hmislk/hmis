@@ -14,7 +14,7 @@
                             <h:outputText value="Inward Charge Type Labels" style="float: left;"/>
                             <p:commandButton
                                 value="Save All"
-                                icon="pi pi-save"
+                                icon="fa fa-save"
                                 styleClass="ui-button-success"
                                 style="float: right;"
                                 process="chargeTypeLabelForm"
@@ -32,6 +32,7 @@
                             id="labelsTable"
                             value="#{inwardChargeTypeLabelController.chargeTypes}"
                             var="chargeType"
+                            stickyHeader="true"
                             paginator="true"
                             rows="25"
                             paginatorPosition="bottom"
@@ -42,7 +43,7 @@
                                 headerText="Enum Name"
                                 sortBy="#{chargeType.name()}"
                                 filterBy="#{chargeType.name()}"
-                                style="width: 18%; padding: 7px;">
+                                style="width: 16%; padding: 7px;">
                                 <h:outputText value="#{chargeType.name()}" style="font-family: monospace; color: #666;"/>
                             </p:column>
 
@@ -50,13 +51,13 @@
                                 headerText="Default Label"
                                 sortBy="#{chargeType.label}"
                                 filterBy="#{chargeType.label}"
-                                style="width: 20%; padding: 7px;">
+                                style="width: 16%; padding: 7px;">
                                 <h:outputText value="#{chargeType.label}"/>
                             </p:column>
 
                             <p:column
                                 headerText="Custom Label"
-                                style="width: 20%; padding: 7px;">
+                                style="width: 18%; padding: 7px;">
                                 <p:inputText
                                     style="width: 100%;"
                                     value="#{inwardChargeTypeLabelController.labelMap[chargeType.name()]}"
@@ -87,7 +88,7 @@
 
                             <p:column
                                 headerText="Final Bill Group"
-                                style="width: 14%; padding: 7px;">
+                                style="width: 12%; padding: 7px;">
                                 <p:inputText
                                     style="width: 100%;"
                                     value="#{inwardChargeTypeLabelController.finalBillGroupMap[chargeType.name()]}"
@@ -109,10 +110,19 @@
                             </p:column>
 
                             <p:column
+                                headerText="Discountable"
+                                style="width: 8%; padding: 7px; text-align: center;">
+                                <p:selectBooleanCheckbox
+                                    rendered="#{chargeType.name() ne 'ComputedVAT'}"
+                                    value="#{inwardChargeTypeLabelController.discountableMap[chargeType.name()]}"
+                                    title="Tick: a bill level discount at the final bill may fall on #{chargeType.name()}. Clear: this charge type gets no share of it. Applies to all admissions."/>
+                            </p:column>
+
+                            <p:column
                                 headerText="Save"
                                 style="width: 8%; padding: 7px; text-align: center;">
                                 <p:commandButton
-                                    icon="pi pi-save"
+                                    icon="fa fa-save"
                                     styleClass="ui-button-success"
                                     title="Save this label"
                                     process="chargeTypeLabelForm"

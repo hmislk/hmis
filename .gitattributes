@@ -1,0 +1,2 @@
+# Shell launchers for Claude Code hooks must keep LF endings on every checkout.
+.claude/hooks/*.sh text eol=lf

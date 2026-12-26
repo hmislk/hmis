@@ -235,8 +235,31 @@
 
                 <h:form>
                     <h:panelGroup id="gpBillPreview" rendered="#{channelStaffPaymentBillController.printPreview}">
-                        <p:commandButton ajax="false" class="ui-button-success mx-1 my-2" icon="fas fa-plus" style="float: right" value="New Bill" action="#{channelStaffPaymentBillController.makenull()}" />
-                        <bi:staffBill_1  controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                        <p:panel>
+                            <f:facet name="header">
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fas fa-file-invoice-dollar"/>
+                                        <h:outputText value="Doctor Payment Bill"/>
+                                    </div>
+                                    <div class="d-flex align-items-center gap-2">
+                                        <p:commandButton ajax="false" styleClass="ui-button-secondary" icon="fas fa-plus" value="New Bill" action="#{channelStaffPaymentBillController.makenull()}" />
+                                        <p:commandButton id="btnPrintSummary" value="Print" styleClass="ui-button-success" style="min-width:120px" icon="fas fa-print" type="button"
+                                                         rendered="#{channelDoctorVoucherController.enabled}">
+                                            <p:printer target="gpSummaryVoucher"/>
+                                        </p:commandButton>
+                                    </div>
+                                </div>
+                            </f:facet>
+                            <bi:staffBill_1  controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"
+                                             rendered="#{!channelDoctorVoucherController.enabled}"/>
+                            <h:panelGroup rendered="#{channelDoctorVoucherController.enabled}">
+                                <h:panelGroup id="gpSummaryVoucher" layout="block" class="d-flex justify-content-center">
+                                    <bi:channel_doctor_payment_summary_voucher bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                                </h:panelGroup>
+                                <bi:channel_doctor_payment_detailed_section bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                            </h:panelGroup>
+                        </p:panel>
                     </h:panelGroup>
                 </h:form>
             </ui:define>

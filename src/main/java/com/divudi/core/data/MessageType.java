@@ -48,5 +48,6 @@ public enum MessageType {
     InpatientComposedEmail,
     UserNotification,
     PurchaseOrderSms,
-    StaffTwoFactorOTP
+    StaffTwoFactorOTP,
+    LoyaltyRedeemCode
 }

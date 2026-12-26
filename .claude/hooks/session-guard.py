@@ -7,6 +7,10 @@ Refused:
      The base comes from `gh pr view --json baseRefName` (gh api for the API path).
      If the base cannot be read (network, auth, parse), the merge is refused too
      (fail closed). A graphql mergePullRequest / auto-merge mutation is refused.
+     A `gh pr merge` into development also needs the merge gate on the PR: a comment or
+     review line `REV OK <10+ hex of the head sha> — <member>`, and no `REV CHG` line newer
+     than the last such REV OK. If the head sha, comments or reviews cannot be read, the
+     merge is refused (fail closed).
   2. git add -A, --all, . (also with git -C, inside && ; | $( ) and bash -c).
   3. git push --force / -f / --force-with-lease / --force-if-includes / +refspec.
      Always refused.
@@ -20,10 +24,20 @@ any other command that mentions gh and merge is refused. Unreadable input is ref
 Deny = exit 2 with the reason on stderr (same as public-guard.py). The message
 never echoes the command. A failed merge-base lookup is refused (fail closed).
 
+  5. Team pause: while the hub says the team pause is on (or its state cannot be read), a command that
+     pushes, merges, creates a PR or runs a workflow is refused. Only when DEVHUB_URL and DEVHUB_TOKEN are
+     set (environment, else the env block of ~/.claude/settings.json). One GET /api/pause, 3 s timeout,
+     result cached 60 s in the user temp dir. Without those variables nothing changes.
+     The pause is advisory: GitHub MCP merge tools are not checked. A hub answer of HTTP 404 (no /api/pause
+     yet) or any other error blocks too, and the message shows the HTTP code. Merge this only after the hub
+     serves /api/pause (dev-hub PR 194).
+
 Applies to Claude Code Bash and PowerShell calls.
-Env for tests: HMIS_SESSION_GUARD_GH = gh binary or command line (default gh).
+Env for tests: HMIS_SESSION_GUARD_GH = gh binary or command line (default gh);
+HMIS_SESSION_GUARD_SETTINGS = settings file for the hub variables; HMIS_SESSION_GUARD_PAUSE_CACHE = cache file.
 Tests: .claude/hooks/test_session_guard.py. Policy: developer_docs/rules/git.md
 """
+import hashlib
 import json
 import os
 import posixpath
@@ -32,10 +46,19 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
+import threading
 import time
+import urllib.error
 import urllib.parse
+import urllib.request
 
 DEPLOY_BASE = re.compile(r"^(?:master|staging|production|.+-(?:production|staging|prod|stg))$", re.I)
+# The private team tool repo is the only repo where a merge to master is allowed (explicit -R or URL only).
+DEVHUB_REPO = re.compile(r"^(?:(?:https://)?github\.com/)?buddhika75/dev-hub$", re.I)
+# The public wiki repo (no PRs): push only, never a merge. The remote URL must match exactly.
+WIKI_REMOTE = re.compile(r"^(?:https://github\.com/|ssh://git@github\.com/|git@github\.com:)hmislk/hmis\.wiki(?:\.git)?$", re.I)
+PR_URL = re.compile(r"^https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+$", re.I)
 WRAPPERS = {"sudo", "env", "command", "exec", "time", "nice", "nohup", "builtin", "xargs"}
 WRAPPER_ARG_OPTS = {"sudo": {"-u", "-g", "-C", "-h", "-p", "-r", "-t", "-U"}, "env": {"-u", "-C"},
                     "nice": {"-n"}, "xargs": {"-I", "-n", "-P", "-L", "-d", "-s"}}
@@ -63,9 +86,9 @@ MSG_SSH = ("session-guard hook: reading app-server DB pool settings over ssh is 
            "Do not read domain.xml or asadmin pool/property/password values. Ask the user.")
 
 
-MSG_DYNAMIC = ("session-guard hook: this command builds a program name or an API path from a variable or "
-               "substitution and mentions a merge, so it cannot be checked and is refused. "
-               "Write the literal command.")
+MSG_DYNAMIC = ("session-guard hook: this command takes a program name, a gh subcommand, an API path or a "
+               "destination from a variable or substitution, so it cannot be checked and is refused. "
+               "Write the literal command, or run the gh command alone with literal values.")
 MSG_GQL = ("session-guard hook: this GraphQL call could change a protected branch or merge a pull request, "
            "and it cannot be checked, so it is refused. Write the literal query with fixed values, or ask the user.")
 MSG_MCP = ("session-guard hook: this GitHub tool call targets a protected branch, or its target could not be "
@@ -75,10 +98,16 @@ MSG_FORM = ("session-guard hook: a merge must be one literal command: `gh pr mer
             "with one of --merge, --squash or --rebase, and optionally --match-head-commit, -R, --delete-branch. "
             "No shell syntax, no wrapper, no --admin, no --auto. Use a literal sha, not a variable. "
             "For prose, use --body-file or a quoted heredoc (<<'EOF'). Write one literal gh pr merge command.")
+MSG_HARDENING = ("session-guard hook: a PR that says \"hardening, tracked under\" must start its body with "
+                 "`@coderabbitai ignore` (developer_docs/rules/security.md), so CodeRabbit posts nothing in public. "
+                 "The body could not be read or does not start with that line. Put the line first, in a literal "
+                 "--body or in a --body-file that exists.")
 MSG_ALONE_GQL = ("session-guard hook: this GraphQL call reads a file that could change before gh reads it, "
                  "so it must be the only command on the line. Run it on its own.")
 MSG_ALONE_REST = ("session-guard hook: this API call reads a body file that could change before gh reads it, "
                   "so it must be the only command on the line. Run it on its own.")
+MSG_PAUSE_UNKNOWN = ("Team pause state unknown (%s); push/merge/deploy blocked. "
+                     "Retry when the hub answers.")
 MSG_UNKNOWN = "session-guard hook: unknown gh command, so it cannot be checked and is refused. Use a built-in gh command."
 MSG_ALIAS_GH = "session-guard hook: gh alias set/import with merge or api in the expansion is refused."
 
@@ -105,6 +134,110 @@ DYNAMIC_PROG = re.compile(
 
 class Deny(Exception):
     pass
+
+
+RISKY = [False]  # set when the command pushes, merges, creates a PR or runs a workflow
+PAUSE_TTL = 60.0  # seconds a hub answer is reused
+
+
+def hub_settings():
+    """(url, token) of the hub from the environment, else the env block of the user settings file; or None."""
+    url, token = os.environ.get("DEVHUB_URL"), os.environ.get("DEVHUB_TOKEN")
+    if not (url and token):
+        path = os.environ.get("HMIS_SESSION_GUARD_SETTINGS") or \
+            os.path.join(os.path.expanduser("~"), ".claude", "settings.json")
+        try:
+            with open(path, encoding="utf-8-sig") as f:
+                env = json.load(f).get("env") or {}
+            url, token = url or env.get("DEVHUB_URL"), token or env.get("DEVHUB_TOKEN")
+        except Exception:
+            pass
+    if isinstance(url, str) and isinstance(token, str) and url.strip() and token.strip():
+        return url.strip().rstrip("/"), token.strip()
+    return None
+
+
+def pause_cache_file(url, token):
+    path = os.environ.get("HMIS_SESSION_GUARD_PAUSE_CACHE")
+    if path:
+        return path
+    key = hashlib.sha256((url + "\0" + token).encode("utf-8")).hexdigest()[:16]
+    return os.path.join(tempfile.gettempdir(), "hmis-session-guard-pause-%s.json" % key)
+
+
+PAUSE_TIMEOUT = 3.0  # seconds for the whole hub request
+LAST_PAUSE_ERR = ["hub not reachable"]
+
+
+def fetch_pause(url, token):
+    """The pause state dict from the hub, or None when it cannot be read (network, HTTP error, bad JSON).
+    LAST_PAUSE_ERR[0] says why: the HTTP code, or "hub not reachable"."""
+    LAST_PAUSE_ERR[0] = "hub not reachable"
+    req = urllib.request.Request(url + "/api/pause", headers={"Authorization": "Bearer " + token,
+                                                              "Accept": "application/json"})
+    out = {}
+
+    def work():
+        try:
+            with urllib.request.urlopen(req, timeout=PAUSE_TIMEOUT) as r:
+                out["st"] = json.loads(r.read(65536).decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as e:
+            out["err"] = "hub answered HTTP %d" % e.code
+        except Exception:
+            pass
+
+    # One total deadline for connect, headers and body: a slow-drip answer is "unknown", not a long wait.
+    t = threading.Thread(target=work, daemon=True)
+    t.start()
+    t.join(PAUSE_TIMEOUT)
+    if t.is_alive():
+        return None
+    if "err" in out:
+        LAST_PAUSE_ERR[0] = out["err"]
+        return None
+    st = out.get("st")
+    return st if isinstance(st, dict) else None
+
+
+def pause_state(url, token):
+    """Cached (60 s) pause state. Only a definite true/false answer is cached."""
+    path = pause_cache_file(url, token)
+    try:
+        with open(path, encoding="utf-8") as f:
+            c = json.load(f)
+        if isinstance(c, dict) and isinstance(c.get("state"), dict) and 0 <= time.time() - float(c["t"]) < PAUSE_TTL \
+                and isinstance(c["state"].get("paused"), bool):
+            return c["state"]
+    except Exception:
+        pass
+    st = fetch_pause(url, token)
+    if isinstance(st, dict) and isinstance(st.get("paused"), bool):
+        try:
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump({"t": time.time(), "state": st}, f)
+        except Exception:
+            pass
+    return st
+
+
+def pause_text(v):
+    return re.sub(r"\s+", " ", str(v if v is not None else "-"))[:200]
+
+
+def check_pause():
+    """Refuse a risky command while the team pause is on, or its state is unknown. No hub variables: no check."""
+    hub = hub_settings()
+    if hub is None:
+        return
+    st = pause_state(*hub)
+    paused = st.get("paused") if isinstance(st, dict) else None
+    if paused is False:
+        return
+    if paused is True:
+        raise Deny("Team PAUSE is on (%s, by %s: %s). Push, merge, deploy and production work are blocked "
+                   "until the user clears it on the dashboard."
+                   % (pause_text(st.get("scope")), pause_text(st.get("set_by")), pause_text(st.get("reason"))))
+    raise Deny(MSG_PAUSE_UNKNOWN % (LAST_PAUSE_ERR[0] if st is None else "hub answer not usable"))
 
 
 def tokenize(cmd, ps=False, posix=True):
@@ -192,7 +325,7 @@ def current_branch(cwd, gitdir=None):
     if left <= 0.5:
         raise Deny(MSG_PUSH)
     try:
-        out = subprocess.run(cmd, capture_output=True, text=True, timeout=min(5.0, left), cwd=cwd)
+        out = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(5.0, left), cwd=cwd)
     except subprocess.TimeoutExpired:
         raise Deny(MSG_PUSH)
     except Exception:
@@ -229,14 +362,202 @@ def git_opts(tokens):
     return out
 
 
-def check_push(rest, cwd=None, opts=None, prefix=()):
+ENV_TAINT = re.compile(r"(?<![\w-])[A-Za-z_]\w*=|(?<![\w-])(?:env|export)(?![\w-])|GH_REPO|GH_HOST|GH_CONFIG_DIR|HOME=|XDG_CONFIG_HOME", re.I)
+RAW_CMD = [""]
+
+
+def devhub_merge_target(repo, pr):
+    """True only for an explicit -R/--repo buddhika75/dev-hub, or a full dev-hub PR URL, and only when the
+    command line has no env assignment, env wrapper, export or gh/home config variable."""
+    if ENV_TAINT.search(RAW_CMD[0]):
+        return False
+    m = PR_URL.match(pr or "")
+    url_repo = m.group(1) if m else None
+    if pr and "/" in pr and not url_repo:
+        return False
+    if repo and url_repo:
+        return bool(DEVHUB_REPO.match(repo)) and bool(DEVHUB_REPO.match(url_repo))
+    if repo or url_repo:
+        return bool(DEVHUB_REPO.match(repo or url_repo))
+    return False
+
+
+WIKI_CFG_BAD = r"^(push\.|remote\..*\.(mirror|push|vcs)$|url\..*\.(insteadof|pushinsteadof)$)"
+# Stored keys under push.* that only pick the default refspec or upstream; they never change the target.
+WIKI_CFG_HARMLESS = {"push.default", "push.autosetupremote"}
+# A path with shell expansion (~, $, globs, braces) is not checked literally; the shell may pick another repo.
+SHELL_EXPANSION = re.compile(r"[~$`*?\[\]{}]")
+WIKI_OK_OPTS = ("-u", "--set-upstream", "-q", "--quiet", "-v", "--verbose")
+
+
+def _wiki_git(args, where, gitdir):
+    left = time_left()
+    if left <= 0.5:
+        return None
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(5.0, left), cwd=where)
+    except Exception:
+        return None
+
+
+def wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+    """True only for a plain push of master whose every push URL is provably hmislk/hmis.wiki on github.com:
+    no env assignment, no chained command, no -c/--config-env, only a short list of harmless options,
+    an explicit remote, destination master only, no wildcard, no stored push/url rewrite config,
+    and every push URL git resolves (or the literal URL) matches exactly."""
+    if repo_flag or not positional or not where or ENV_TAINT.search(RAW_CMD[0]) or COMPOUND[0]:
+        return False
+    if SHELL_EXPANSION.search(where) or (gitdir and SHELL_EXPANSION.search(gitdir)):
+        return False
+    if any(a == "-c" or a.startswith("-c") or a.startswith("--config-env") for a in prefix):
+        return False
+    if any(a.startswith("-") and a not in WIKI_OK_OPTS for a in rest):
+        return False
+    for r in positional[1:]:
+        if r.startswith(("+", ":")) or "*" in r or (r.split(":", 1)[1] if ":" in r else r) != "master":
+            return False
+    if len(positional) == 1:
+        cur = _wiki_git(["symbolic-ref", "--short", "-q", "HEAD"], where, gitdir)
+        if cur is None or cur.returncode != 0 or cur.stdout.strip() != "master":
+            return False
+    cfg = _wiki_git(["config", "--get-regexp", WIKI_CFG_BAD], where, gitdir)
+    if cfg is None or cfg.returncode not in (0, 1):
+        return False
+    if cfg.returncode == 0 and any(line.split(None, 1)[0].lower() not in WIKI_CFG_HARMLESS
+                                   for line in cfg.stdout.splitlines() if line.strip()):
+        return False
+    remote = positional[0]
+    if WIKI_REMOTE.match(remote):
+        return True
+    if not re.match(r"^[\w][\w.-]*$", remote):
+        return False
+    out = _wiki_git(["remote", "get-url", "--push", "--all", remote], where, gitdir)
+    if out is None or out.returncode != 0:
+        return False
+    urls = [u.strip() for u in out.stdout.splitlines() if u.strip()]
+    return bool(urls) and all(WIKI_REMOTE.match(u) for u in urls)
+
+
+SIZE_BUDGET = 2.0  # seconds in total for the push size check
+SIZE_MAX_BYTES = 10 * 1024 * 1024
+SIZE_MAX_IMAGES = 50
+IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp", ".tif", ".tiff", ".pdf")
+MSG_SIZE_RUN = ("session-guard hook: push size check could not run (%s), so the push is refused. "
+                "Check the repository and run the push again.")
+MSG_SIZE_BAD = ("Push refused: it adds %s, which is not allowed in a normal push. Remove the file(s). "
+                "For a large push that is really needed, ask the user.")
+
+
+def _size_git(args, where, gitdir, deadline, stdin=None):
+    left = min(deadline - time.monotonic(), time_left())
+    if left <= 0.05:
+        raise Deny(MSG_SIZE_RUN % "time budget used")
+    cmd = ["git"] + (["--git-dir=" + gitdir] if gitdir else []) + args
+    try:
+        return subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=left, cwd=where, input=stdin)
+    except subprocess.TimeoutExpired:
+        raise Deny(MSG_SIZE_RUN % "timeout")
+    except Exception:
+        raise Deny(MSG_SIZE_RUN % "git error")
+
+
+def size_refs(positional, repo_flag, deleting=False):
+    """(remote, [(source ref, destination branch)]) for the push."""
+    # shell redirections (2>&1, >out, &>x) are not git arguments
+    positional = [p for p in positional if not re.match(r"^(?:\d*[<>]|&>)", p)]
+    remote = "origin" if (repo_flag or not positional) else positional[0]
+    specs = positional if repo_flag else positional[1:]
+    out = []
+    for r in (specs if (specs or deleting) else ["HEAD"]):
+        src, _, dst = r.partition(":")
+        if (":" in r and not src) or (deleting and ":" not in r):
+            continue
+        src = src or "HEAD"
+        dst = re.sub(r"^refs/heads/", "", dst) if dst else (src if src not in ("HEAD", "@") else "")
+        out.append((src, dst))
+    return remote, out
+
+
+def check_push_size(positional, repo_flag, where, gitdir, env, deleting=False):
+    """Refuse a push that adds an env file, more than 10 MB, or more than 50 images/PDFs. Fails closed."""
+    budget = SIZE_BUDGET
+    try:  # the test hook can only shorten the budget
+        budget = min(budget, float(os.environ.get("HMIS_SESSION_GUARD_SIZE_BUDGET", budget)))
+    except ValueError:
+        pass
+    deadline = time.monotonic() + budget
+    probe = _size_git(["rev-parse", "--git-dir"], where, gitdir, deadline)
+    if probe.returncode != 0 and "not a git repository" in probe.stderr.lower():
+        return  # no repository here: the push itself cannot run
+    remote, refs = size_refs(positional, repo_flag, deleting)
+    for src, dst in refs:
+        if not re.match(r"^[\w][\w./@{}^~-]*$", src) or src.startswith("-"):
+            raise Deny(MSG_SIZE_RUN % "unusual ref")
+        head = _size_git(["rev-parse", "--verify", "-q", src + "^{commit}"], where, gitdir, deadline)
+        if head.returncode != 0 or not head.stdout.strip():
+            if src.isdigit() and dst == src:
+                continue  # shell redirection leftover, not a ref
+            raise Deny(MSG_SIZE_RUN % "git error")
+        head = head.stdout.strip().lower()
+        if not dst:
+            cur = current_branch(where, gitdir)
+            dst = cur or ""
+        base = None
+        if dst and re.match(r"^[\w][\w./-]*$", dst) and re.match(r"^[\w][\w.-]*$", remote):
+            b = _size_git(["rev-parse", "--verify", "-q", "refs/remotes/%s/%s" % (remote, dst)], where, gitdir, deadline)
+            if b.returncode == 0 and b.stdout.strip():
+                base = b.stdout.strip()
+        if base is None:
+            rem = remote if re.match(r"^[\w][\w.-]*$", remote) else "origin"
+            for r in ((rem,) if rem == "origin" else (rem, "origin")):  # a stray word may be taken for the remote
+                for name in ("HEAD", "development", "master", "main"):
+                    if base is None:
+                        b = _size_git(["rev-parse", "--verify", "-q", "refs/remotes/%s/%s" % (r, name)], where, gitdir, deadline)
+                        if b.returncode == 0 and b.stdout.strip():
+                            base = b.stdout.strip()
+            if base is None:
+                raise Deny(MSG_SIZE_RUN % "no base branch")
+        d = _size_git(["diff", "--raw", "-z", "--no-renames", "--abbrev=40", "--diff-filter=A", base + "..." + head],
+                      where, gitdir, deadline)
+        if d.returncode != 0:
+            raise Deny(MSG_SIZE_RUN % "git error")
+        parts = d.stdout.split("\0")
+        files = []  # (path, blob sha)
+        for k in range(0, len(parts) - 1, 2):
+            meta = parts[k].split()
+            if len(meta) >= 4 and k + 1 < len(parts):
+                files.append((parts[k + 1], meta[3]))
+        why = []
+        if any(re.match(r"^\.env(\..*)?$", f[0].replace("\\", "/").rsplit("/", 1)[-1], re.I) for f in files):
+            why.append("an env file")
+        images = [f for f in files if f[0].lower().endswith(IMAGE_EXT)]
+        if len(images) > SIZE_MAX_IMAGES:
+            why.append("%d images or PDFs" % len(images))
+        if files:
+            sz = _size_git(["cat-file", "--batch-check=%(objectsize)"], where, gitdir, deadline,
+                           stdin="".join(f[1] + "\n" for f in files))
+            if sz.returncode != 0:
+                raise Deny(MSG_SIZE_RUN % "git error")
+            total = sum(int(x) for x in sz.stdout.split() if x.isdigit())
+            if total > SIZE_MAX_BYTES:
+                why.append("%d MB" % (total // (1024 * 1024)))
+        if why:
+            raise Deny(MSG_SIZE_BAD % " and ".join(why))
+
+
+def check_push(rest, cwd=None, opts=None, prefix=(), env=None):
     for k, a in enumerate(prefix):
         val = prefix[k + 1] if a == "-c" and k + 1 < len(prefix) else (a[2:] if a.startswith("-c") else "")
         if re.match(r"(?i)^(?:remote\.[^=]*\.(?:push|mirror)|push\.)", val or ""):
             raise Deny(MSG_PUSH)
     positional, repo_flag, i = [], False, 0
+    deleting = False
     while i < len(rest):
         a = rest[i]
+        if a in ("-d", "--delete"):
+            deleting = True
         if a in ("-f", "--force", "--force-if-includes") or a.startswith("--force-with-lease"):
             raise Deny(MSG_FORCE)
         if a.startswith("-") and not a.startswith("--") and re.match(r"^-[A-Za-z]+$", a) and "f" in a[1:]:
@@ -260,6 +581,8 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
     gitdir = opts["gitdir"]
     where = os.path.join(cwd, *opts["C"]) if (cwd and opts["C"]) else cwd
     pinned = bool(gitdir or opts["C"])
+    if wiki_push_ok(rest, positional, repo_flag, where, gitdir, prefix):
+        return
     specs = positional if repo_flag else positional[1:]
     for r in specs:
         if ":" in r:
@@ -274,6 +597,8 @@ def check_push(rest, cwd=None, opts=None, prefix=()):
             raise Deny(MSG_PUSH)
         if cur and protected_name(cur):
             raise Deny(MSG_PUSH)
+    if where or gitdir:  # Build the refspec list for the size check.
+        check_push_size(positional, repo_flag, where, gitdir, env, deleting)
 
 
 def gh_command():
@@ -309,7 +634,7 @@ def run_gh(args, env, cwd):
     full = dict(os.environ)
     full.update(env)
     try:
-        out = subprocess.run(cmd + args, capture_output=True, text=True, timeout=min(8.0, left), env=full, cwd=cwd)
+        out = subprocess.run(cmd + args, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=min(8.0, left), env=full, cwd=cwd)
     except Exception:
         return None
     val = out.stdout.strip() if out.returncode == 0 else None
@@ -327,7 +652,7 @@ def check_base(base):
 def check_pr_merge(rest, env, cwd, repo=None):
     with_val = {"-R", "--repo", "-b", "--body", "-t", "--subject", "-F", "--body-file", "-A",
                 "--author-email", "--match-head-commit"}
-    pr, i = None, 0
+    pr, i, match = None, 0, None
     if any(a in ("--admin", "--auto") or a.startswith(("--admin=", "--auto=")) for a in rest):
         raise Deny(MSG_FORM)
     while i < len(rest):
@@ -341,6 +666,12 @@ def check_pr_merge(rest, env, cwd, repo=None):
         elif a.startswith("-R") and len(a) > 2:
             repo = a[2:]
             i += 1
+        elif a == "--match-head-commit" and i + 1 < len(rest):
+            match = rest[i + 1]
+            i += 2
+        elif a.startswith("--match-head-commit="):
+            match = a.split("=", 1)[1]
+            i += 1
         elif a in with_val:
             i += 2
         elif a.startswith("-"):
@@ -348,10 +679,133 @@ def check_pr_merge(rest, env, cwd, repo=None):
         else:
             pr = pr or a
             i += 1
-    args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName", "-q", ".baseRefName"]
+    if devhub_merge_target(repo, pr):
+        return
+    # One lookup gives the base and, for a development merge, the review record.
+    args = ["pr", "view"] + ([pr] if pr else []) + ["--json", "baseRefName,headRefOid,comments,reviews"]
     if repo:
         args += ["-R", repo]
-    check_base(run_gh(args, env, cwd))
+    raw = run_gh(args, env, cwd)
+    try:
+        data = json.loads(raw) if raw else None
+    except ValueError:
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("baseRefName"), str):
+        raise Deny(MSG_BASE)
+    base = data["baseRefName"]
+    check_base(base)
+    if re.sub(r"^refs/heads/", "", base.strip()).lower() == "development":
+        check_match(data, match)
+        check_rev(data)
+        check_cr(data, repo, env, cwd)
+
+
+# A signed review line: "REV OK <10-40 hex of the head sha> — <member>" (any dash), at the start
+# of a line of a PR comment or review body. Leading quote or emphasis marks are allowed.
+# Only spaces and tabs between the fields: the member name must be on the same line, and it
+# must start with a letter, so markdown marks such as "**" are not a name. The leading marks are
+# one flat character class (no nested repeat), so a long run of marks cannot make the match slow.
+REV_OK = re.compile(r"^[ \t>*_`]*REV OK[ \t]+([0-9a-fA-F]{10,40})\b[ \t]*[—–-]+[ \t]*[A-Za-z]", re.M)
+REV_CHG = re.compile(r"^[ \t>*_`]*REV CHG\b", re.M)
+MSG_REV_READ = ("session-guard hook: could not read the head sha, comments or reviews of this pull request, "
+                "so the development merge is refused (merge gate). Retry; if it keeps failing, check gh auth and network.")
+
+
+TRUSTED_ASSOC = ("OWNER", "MEMBER", "COLLABORATOR")
+
+
+def trusted(item):
+    """True when the comment or review author is an owner, member or collaborator.
+    The repo is public, so anyone can comment; a missing authorAssociation is untrusted."""
+    return isinstance(item, dict) and item.get("authorAssociation") in TRUSTED_ASSOC
+
+
+def rev_events(data):
+    """(time, kind, sha) for each REV OK / REV CHG line in the PR comments and reviews."""
+    out = []
+    for key, tkey in (("comments", "createdAt"), ("reviews", "submittedAt")):
+        items = data.get(key)
+        # A missing or null list is unreadable, not empty: a REV CHG in it could be missed.
+        if not isinstance(items, list):
+            raise Deny(MSG_REV_READ)
+        for it in items:
+            if not isinstance(it, dict):
+                raise Deny(MSG_REV_READ)
+            body, when = it.get("body") or "", it.get(tkey) or ""
+            if not isinstance(body, str) or not isinstance(when, str):
+                raise Deny(MSG_REV_READ)
+            # REV OK counts only from a trusted author; REV CHG counts from anyone (fail-safe).
+            oks = [m.group(1).lower() for m in REV_OK.finditer(body)] if trusted(it) else []
+            chg = bool(REV_CHG.search(body))
+            # A REV line without a time cannot be ordered, so it cannot be trusted.
+            if (oks or chg) and not when:
+                raise Deny(MSG_REV_READ)
+            for sha in oks:
+                out.append((when, "ok", sha))
+            if chg:
+                out.append((when, "chg", None))
+    return out
+
+
+def check_rev(data):
+    """Merge gate for development: a signed REV OK on the head sha, and no REV CHG after it."""
+    head = data.get("headRefOid")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+        raise Deny(MSG_REV_READ)
+    head = head.lower()
+    events = rev_events(data)
+    ok_times = [t for t, k, s in events if k == "ok" and head.startswith(s)]
+    short = head[:10]
+    if not ok_times:
+        raise Deny("session-guard hook: merge gate: this pull request has no signed line "
+                   "`REV OK %s — <member>` (10+ characters of the head sha) in a comment or review, "
+                   "so the development merge is refused. A REV OK on an older commit does not count. "
+                   "Get a non-author review of the head first." % short)
+    last_ok = max(ok_times)
+    if any(k == "chg" and t > last_ok for t, k, s in events):
+        raise Deny("session-guard hook: merge gate: a `REV CHG` line is newer than the last "
+                   "`REV OK %s` on the head, so the development merge is refused. "
+                   "Get a new REV OK on the head after the changes." % short)
+
+
+CR_SKIPPED = re.compile(r"^[ \t>*_`]*CR skipped:", re.M)
+MSG_CR = ("session-guard hook: merge gate: CodeRabbit has not completed a review of the head commit "
+          "(or record 'CR skipped: <reason>'), so the development merge is refused.")
+
+
+MSG_MATCH = ("session-guard hook: merge gate: pass --match-head-commit with the PR head sha, "
+             "so the development merge is refused.")
+
+
+def check_match(data, match):
+    """--match-head-commit must be the head sha: the full sha, or 7+ hex characters it starts with."""
+    head = data.get("headRefOid")
+    if not isinstance(head, str) or not re.fullmatch(r"[0-9a-fA-F]{40}", head):
+        raise Deny(MSG_REV_READ)
+    if not match or not re.fullmatch(r"[0-9a-fA-F]{7,40}", match) or not head.lower().startswith(match.lower()):
+        raise Deny(MSG_MATCH)
+
+
+def check_cr(data, repo, env, cwd):
+    """Merge gate for development: CodeRabbit status 'Review completed' on the head, or a 'CR skipped:' line."""
+    for key in ("comments", "reviews"):
+        for it in data.get(key) or []:
+            body = it.get("body") if isinstance(it, dict) else None
+            if trusted(it) and isinstance(body, str) and CR_SKIPPED.search(body):
+                return
+    head = data["headRefOid"].lower()
+    raw = run_gh(["api", "repos/%s/commits/%s/status" % (repo or "{owner}/{repo}", head)], env, cwd)
+    try:
+        st = json.loads(raw) if raw else None
+    except ValueError:
+        st = None
+    items = st.get("statuses") if isinstance(st, dict) else None
+    if not isinstance(items, list):
+        raise Deny(MSG_CR)
+    cr = [x for x in items if isinstance(x, dict) and isinstance(x.get("context"), str)
+          and "coderabbit" in x["context"].lower()]
+    if not cr or not all(x.get("state") == "success" and x.get("description") == "Review completed" for x in cr):
+        raise Deny(MSG_CR)
 
 
 def api_field(rest, name):
@@ -430,6 +884,14 @@ def input_args(rest):
     return out
 
 
+def input_groups(rest, raw):
+    """For each --input file (stdin excluded), the parsed value plus the raw-text value as a second choice:
+    the raw text keeps Windows separators, which the parse drops. Raw values with no parsed partner follow."""
+    files = [f for f in input_args(rest) if f != "-"]
+    ri = raw_inputs(raw)
+    return [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(files)] + [[f] for f in ri[len(files):]]
+
+
 def input_arg(rest):
     """The last --input value, or None."""
     vals = input_args(rest)
@@ -441,20 +903,16 @@ def is_graphql_call(rest):
     return any(norm_path(a).lower() == "graphql" for a in api_positionals(rest))
 
 
-def read_first(cands, cwd):
+def read_all(cands, cwd):
+    """The distinct texts of every candidate path that can be read (each also with / for \\).
+    The shell decides which path the program gets, so every readable one is checked."""
+    out = []
     for c in cands:
-        t = read_any(c, cwd)
-        if t is not None:
-            return t
-    return None
-
-
-def read_any(path, cwd):
-    for cand in (path, path.replace("\\", "/")):
-        t = read_text(cand, cwd)
-        if t is not None:
-            return t
-    return None
+        for cand in (c, c.replace("\\", "/")):
+            t = read_text(cand, cwd)
+            if t is not None and t not in out:
+                out.append(t)
+    return out
 
 
 def json_strings(obj):
@@ -469,7 +927,7 @@ def json_strings(obj):
 
 def check_graphql(rest, raw, cwd):
     """Scan the query text, files it reads, and the command text for ref and merge mutations."""
-    text, qtext, qfiles, ifiles = raw + "\n" + " ".join(rest), "", [], []
+    text, qtext, qfiles = raw + "\n" + " ".join(rest), "", []
     is_gql = is_graphql_call(rest)
     if is_gql and ("$(" in raw or "`" in raw):
         raise Deny(MSG_GQL)
@@ -492,23 +950,21 @@ def check_graphql(rest, raw, cwd):
     inputs = input_args(rest)
     if "-" in inputs and is_gql:
         raise Deny(MSG_GQL)  # the body arrives on stdin and cannot be read here
-    ifiles.extend(f for f in inputs if f != "-")
     # Read paths from the raw text as a second choice: it keeps Windows separators.
-    rq, ri = raw_paths(raw) if is_gql else [], raw_inputs(raw) if is_gql else []
+    rq = raw_paths(raw) if is_gql else []
     qgroups = [[f] + ([rq[k]] if k < len(rq) else []) for k, f in enumerate(qfiles)] + \
         [[f] for f in rq[len(qfiles):]]
-    igroups = [[f] + ([ri[k]] if k < len(ri) else []) for k, f in enumerate(ifiles)] + \
-        [[f] for f in ri[len(ifiles):]]
+    igroups = input_groups(rest, raw)
     if is_gql and (qgroups or igroups) and COMPOUND[0]:
         raise Deny(MSG_ALONE_GQL)  # the file could change before gh reads it
     for g in qgroups:
-        t = read_first(g, cwd)
-        if t is None:
+        ts = read_all(g, cwd)
+        if not ts:
             raise Deny(MSG_GQL)
-        text += "\n" + t
-        qtext += "\n" + t
-    for g in igroups:
-        t = read_first(g, cwd)
+        for t in ts:
+            text += "\n" + t
+            qtext += "\n" + t
+    for t in [t for g in igroups for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_GQL)
         text += "\n" + t
@@ -549,13 +1005,12 @@ def check_graphql(rest, raw, cwd):
         raise Deny(MSG_GQL)
 
 
-def read_bodies(rest, cwd):
+def read_bodies(rest, cwd, raw=""):
     """Every JSON body given with --input (both forms); stdin or an unreadable body is refused."""
     out = []
-    for f in input_args(rest):
-        if f == "-":
-            raise Deny(MSG_BASE)
-        t = read_any(f, cwd)
+    if "-" in input_args(rest):
+        raise Deny(MSG_BASE)
+    for t in [t for g in input_groups(rest, raw) for t in (read_all(g, cwd) or [None])]:
         if t is None:
             raise Deny(MSG_BASE)
         try:
@@ -626,7 +1081,7 @@ def api_method(rest):
 SENSITIVE = re.compile(r"^(repos/[^/]+/[^/]+|repositories/[^/]+)/"
                        r"(?:(pulls/([^/]+)/merge)|(merges)|(git/refs(?:/(.*))?)|(contents(?:/.*)?)|"
                        r"(branches/[^/]+/protection(?:/.*)?)|(merge-upstream)|(dispatches)|"
-                       r"(actions/workflows/[^/]+/dispatches)|(pulls/[^/]+))$", re.I)
+                       r"(actions/workflows/[^/]+/dispatches)|(pulls(?:/[^/]+)?))$", re.I)
 
 
 def check_api(rest, env, cwd, raw=""):
@@ -646,9 +1101,10 @@ def check_api(rest, env, cwd, raw=""):
         if not m:
             continue
         prefix = m.group(1)
+        RISKY[0] = True  # every sensitive write is push-equivalent: the pause check applies
         if api_has_file_value(rest) and not m.group(12):
             raise Deny(MSG_DYNAMIC)
-        bodies = read_bodies(rest, cwd)
+        bodies = read_bodies(rest, cwd, raw)
         if bodies and COMPOUND[0]:
             raise Deny(MSG_ALONE_REST)  # the file could change before gh reads it
         for key in ("ref", "branch"):
@@ -756,10 +1212,37 @@ def dyn(t):
     return any(c in DYN_CHARS for c in t)
 
 
+def unquoted_view(s):
+    """The text with quoted values removed, so punctuation inside them is not read as shell syntax.
+    A single-quoted value is always literal. A double-quoted value is removed only when it holds no
+    `$`, backtick or backslash; otherwise it stays, and the caller refuses it. An unclosed quote stays."""
+    out, i, n = [], 0, len(s)
+    while i < n:
+        c = s[i]
+        if c == "'":
+            e = s.find("'", i + 1)
+            if e < 0:
+                out.append(s[i:])
+                break
+            i = e + 1
+        elif c == '"':
+            e = s.find('"', i + 1)
+            if e < 0 or re.search(r"[$`\\]", s[i + 1:e]):
+                out.append(s[i:] if e < 0 else s[i:e + 1])
+                i = n if e < 0 else e + 1
+            else:
+                i = e + 1
+        else:
+            out.append(c)
+            i += 1
+    return "".join(out)
+
+
 def parse_strict(command):
     """The pieces of a command that is one literal `gh pr merge` in the allowed form, else None."""
     m = re.match(r"""^\s*(?:\$\w+\s*=\s*)?(?:&\s+)?("[^"\n]*"|'[^'\n]*'|[^\s"']+)\s+(.*)$""", command, re.S)
-    if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[$`{}~*?;|&<>()\n\r]", m.group(2)):
+    if not m or re.search(r"[$`;|&<>\n\r]", m.group(1)) or re.search(r"[\n\r]", m.group(2)) or \
+            re.search(r"[$`{}~*?;|&<>()\n\r]", unquoted_view(m.group(2))):
         return None
     if not is_gh(m.group(1)):
         return None
@@ -787,9 +1270,11 @@ def parse_strict(command):
             j += 1
         elif a in ("--delete-branch", "-d"):
             j += 1
-        elif a in ("--match-head-commit", "-R", "--repo") and j + 1 < len(rest):
+        elif a in ("--match-head-commit", "-R", "--repo", "--subject", "-t", "--body", "-b", "--body-file",
+                   "-F", "--author-email", "-A") and j + 1 < len(rest):
             j += 2
-        elif a.startswith("--match-head-commit=") or a.startswith("--repo=") or (a.startswith("-R") and len(a) > 2):
+        elif a.startswith(("--match-head-commit=", "--repo=", "--subject=", "--body=", "--body-file=",
+                           "--author-email=")) or (a.startswith("-R") and len(a) > 2):
             j += 1
         elif not a.startswith("-") and re.match(r"^(?:\d+|https://github\.com/[\w.-]+/[\w.-]+/pull/\d+|[\w./-]+)$", a):
             targets += 1
@@ -806,6 +1291,59 @@ def strict_simple(command):
     return parse_strict(command) is not None
 
 
+
+
+HARDENING_PHRASE = "hardening, tracked under"
+CODERABBIT_LINE = "@coderabbitai ignore"
+PR_TEXT_FLAGS = {"--title": "title", "-t": "title", "--body": "body", "-b": "body",
+                 "--body-file": "file", "-F": "file"}
+
+
+def read_utf8(path, cwd):
+    try:
+        with open(os.path.join(cwd, path), encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except Exception:
+        return None
+
+
+def pr_text_args(args):
+    """(kind, value) pairs for the title and body flags of a `gh pr create` / `gh pr edit` command."""
+    out, k = [], 0
+    while k < len(args):
+        a = args[k]
+        kind, val = None, None
+        if a in PR_TEXT_FLAGS and k + 1 < len(args):
+            kind, val = PR_TEXT_FLAGS[a], args[k + 1]
+            k += 1
+        elif a.startswith("--") and "=" in a and a.split("=", 1)[0] in PR_TEXT_FLAGS:
+            kind, val = PR_TEXT_FLAGS[a.split("=", 1)[0]], a.split("=", 1)[1]
+        elif re.match(r"-[tbF].", a) and not a.startswith("--"):
+            kind, val = PR_TEXT_FLAGS[a[:2]], a[2:]
+        if kind:
+            out.append((kind, val))
+        k += 1
+    return out
+
+
+def check_hardening_body(args, cwd):
+    """A PR that says "hardening, tracked under" must start its body with `@coderabbitai ignore`.
+    A body that cannot be read (dynamic value, missing file, stdin) is refused when the title says it."""
+    titles, bodies = [], []   # bodies: text, or None when it cannot be read
+    for kind, val in pr_text_args(args):
+        if kind == "title":
+            titles.append(val)
+        elif kind == "body":
+            bodies.append(val)
+        else:
+            bodies.append(None if val == "-" or dyn(val) else read_utf8(val, cwd))
+    hard = any(HARDENING_PHRASE in t.lower() for t in titles) or \
+        any(b is not None and HARDENING_PHRASE in b.lower() for b in bodies)
+    if not hard:
+        return
+    # A literal body that starts with the line is fine whatever follows: the start cannot change.
+    if not bodies or not all(b is not None and b.lstrip().lower().startswith(CODERABBIT_LINE) for b in bodies):
+        raise Deny(MSG_HARDENING)
 
 
 def check_gh(args, env, cwd, raw):
@@ -846,6 +1384,8 @@ def check_gh(args, env, cwd, raw):
         sub = rest[j]
         if dyn(sub):
             raise Deny(MSG_DYNAMIC)
+        if sub in ("merge", "create"):
+            RISKY[0] = True
         if sub == "edit":
             for k, a in enumerate(rest[j + 1:]):
                 base = None
@@ -868,6 +1408,7 @@ def check_gh(args, env, cwd, raw):
     elif top == "extension" and rest[:1] == ["exec"]:
         raise Deny(MSG_UNKNOWN)
     elif top == "workflow" and rest[:1] == ["run"]:
+        RISKY[0] = True
         for k, a in enumerate(rest):
             ref = None
             if a in ("--ref", "-r") and k + 1 < len(rest):
@@ -882,10 +1423,10 @@ def check_gh(args, env, cwd, raw):
         if rest[:1] and rest[0] in ("set", "import"):
             text = " ".join(rest[1:])
             for f in [a for a in rest[1:] if not a.startswith("-")][:1] if rest[0] == "import" else []:
-                t = None if f == "-" else read_any(f, cwd)
-                if t is None:
+                ts = [] if f == "-" else read_all([f], cwd)
+                if not ts:
                     raise Deny(MSG_ALIAS_GH)
-                text += " " + t
+                text += " " + " ".join(ts)
             if rest[0] == "import" and not [a for a in rest[1:] if not a.startswith("-")]:
                 raise Deny(MSG_ALIAS_GH)
             exp = [a for a in rest[1:] if not a.startswith("-")][1:]
@@ -949,13 +1490,39 @@ def check_segment(seg, raw, cwd, depth, ps=False, rseg=None):
         if sub == "add":
             check_add(args)
         elif sub == "push":
-            check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1])
+            RISKY[0] = True
+            check_push(args, cwd, git_opts(rseg if (ps and rseg) else seg), rest[:len(rest) - len(args) - 1], env)
     elif prog in REMOTE:
         check_remote(raw)
 
 
+def check_hardening_cmd(command, cwd, ps=False):
+    """Run check_hardening_body on every `gh pr create` / `gh pr edit` in the raw command. check_gh sees text
+    that blank_prose has already emptied, so the title and body are read here from the unblanked command."""
+    try:
+        segs = tokenize(command, ps)
+    except ValueError:
+        if HARDENING_PHRASE in command.lower() and re.search(r"(?<![\w-])pr\s+(?:-\S+\s+)*(?:create|edit)\b", command):
+            raise Deny(MSG_HARDENING)
+        return
+    for seg in segs:
+        if ps:
+            seg = strip_ps_prefix(seg)
+        for j, t in enumerate(seg):
+            if is_gh(t) and transparent(seg[:j], ps):
+                args = [x.strip("'\"") for x in seg[j + 1:]]
+                k = 0
+                while k < len(args) and args[k].startswith("-"):
+                    k += 2 if args[k] in GH_GLOBAL_VAL else 1
+                if k + 1 < len(args) and args[k] == "pr" and args[k + 1] in ("create", "edit"):
+                    check_hardening_body(args[k + 2:], cwd)
+                break
+
+
 def raw_fallback(cmd):
     """Used only when shlex cannot parse the command."""
+    if re.search(r"\bgit\b[^\n;&|]*\bpush\b|\bgh\b[^\n]*\b(?:pr\s+(?:merge|create)|workflow\s+run)\b", cmd):
+        RISKY[0] = True
     if re.search(r"\bgit\b[^\n;&|]*\badd\s+(?:[^\n;&|]*\s)?(?:-[A-Za-z]*A[A-Za-z]*|--all|\./?)(?=\s|$|[;&|)\"'])", cmd):
         raise Deny(MSG_ADD)
     if re.search(r"\bgit\b[^\n;&|]*\bpush\b[^\n;&|]*(?:\s-[A-Za-z]*f|\s--force|\s\+\S)", cmd):
@@ -982,15 +1549,148 @@ def analyse(cmd, cwd, depth=0, ps=False):
         segs2 = []
     for i, seg in enumerate(segs):
         check_segment(seg, cmd, cwd, depth, ps, segs2[i] if len(segs2) == len(segs) else None)
+    if not ps:
+        # A substitution inside a double-quoted word is one token above; check its command on its own.
+        for body in subst_bodies(cmd):
+            analyse(body, cwd, depth + 1)
     if depth == 0:
         for seg in segs2:
             env, _ = split_prefix(seg)
             scan_gh(seg, env, cwd, cmd, ps)
 
 
+HARMLESS_MERGE = re.compile(r"merge(?:statestatus|able|commit\w*|dat|dby|d)(?![a-z0-9_])")
+CTRL = r"(?:(?:do|then|else|elif|if|while|until|!|\{)[ \t]+)*(?:[A-Za-z_]\w*=[^\s$`\"'()]*[ \t]+)*"
+SCRIPT_RUN = re.compile(
+    r"(?P<head>^[ \t]*" + CTRL + r")(?P<prog>node|python3?|ruby|perl|php)(?P<sp>[ \t]+)"
+    r"(?P<script>[~./\w][^\s\"'$`;&|<>()]*\.(?:js|mjs|cjs|py|rb|pl|php))(?=\s|$)")
+DATA_HEAD = re.compile(
+    r"^(?P<head>[ \t]*" + CTRL + r")(?P<prog>jq|echo|printf|grep|egrep|rg|cat|sleep|date|wc|head|tail|sort|uniq|"
+    r"test|\[\[?|ls|stat|tr|cut|basename|dirname|seq|true|false|pwd|realpath)(?=\s|$)(?P<rest>.*)$", re.S)
+
+
+def subst_bodies(text):
+    """Bodies of the `$( )` and backtick substitutions in text that are not inside single quotes."""
+    out, i, n, q = [], 0, len(text), None
+    while i < n:
+        c = text[i]
+        if q == "'":
+            if c == "'":
+                q = None
+        elif q == "$'":
+            # ANSI-C quote $'..': a backslash escapes the next character, so \' does not end it.
+            if c == "\\":
+                i += 1
+            elif c == "'":
+                q = None
+        elif c == "\\":
+            i += 1
+        elif q is None and text.startswith("$'", i):
+            q = "$'"
+            i += 2
+            continue
+        elif c == "'" and q is None:
+            q = "'"
+        elif c == '"':
+            q = None if q == '"' else '"'
+        elif text.startswith("$(", i):
+            depth, j, iq = 1, i + 2, None
+            while j < n and depth:
+                d = text[j]
+                if iq == "'":
+                    iq = None if d == "'" else iq
+                elif d == "\\":
+                    j += 1
+                elif d in "'\"":
+                    iq = d if iq is None else (None if iq == d else iq)
+                elif iq is None and d == "(":
+                    depth += 1
+                elif iq is None and d == ")":
+                    depth -= 1
+                j += 1
+            out.append(text[i + 2:j - 1] if depth == 0 else text[i + 2:])
+            i = j
+            continue
+        elif c == "`":
+            e = text.find("`", i + 1)
+            out.append(text[i + 1:] if e < 0 else text[i + 1:e])
+            i = n if e < 0 else e + 1
+            continue
+        i += 1
+    return out
+
+
+def data_view(text, depth=0):
+    """Text for the merge-word checks only. The arguments of a program that only handles data (jq, echo,
+    test, or node/python running a script file) are dropped, but the commands inside their `$( )` stay,
+    so a merge word inside a quoted message or JSON text is not read as a command. Other text is unchanged."""
+    if depth > 4:
+        return text
+    parts, last = [], 0
+    for a, b in split_simple(text):
+        seg = text[a:b]
+        m = SCRIPT_RUN.match(seg)
+        if m:
+            head, rest = m.group("head") + "scriptrun " + m.group("script"), seg[m.end():]
+        else:
+            m = DATA_HEAD.match(seg)
+            if not m:
+                continue
+            head, rest = m.group("head") + m.group("prog"), m.group("rest")
+        subs = subst_bodies(rest)
+        parts.append(text[last:a] + head + ' ""' + "".join(" ; " + data_view(x, depth + 1) for x in subs))
+        last = b
+    parts.append(text[last:])
+    return "".join(parts)
+
+
+def script_neutral(text):
+    """Replace the interpreter word of a script-file run (`node file.js`) so it is not read as inline code."""
+    parts, last = [], 0
+    for a, b in split_simple(text):
+        m = SCRIPT_RUN.match(text[a:b])
+        if m:
+            parts.append(text[last:a] + m.group("head") + "scriptrun" + m.group("sp") + text[a + m.start("script"):b])
+            last = b
+    parts.append(text[last:])
+    return "".join(parts)
+
+
+def subst_after_gh(text):
+    """True when a substitution sits in the arguments of a `gh pr` / `gh api` command (up to the end of that
+    command, or the `)` that closes an enclosing substitution), so its output could choose the subcommand or path."""
+    for m in re.finditer(r"(?<![\w-])['\"]?gh(?:\.exe)?['\"]?\s+(?:-\S+\s+)*['\"]?(?:pr|api)['\"]?(?![\w-])", text, re.I):
+        i, depth, q, n = m.end(), 0, None, len(text)
+        while i < n:
+            c = text[i]
+            if q == "'":
+                if c == "'":
+                    q = None
+            elif c == "\\":
+                i += 1
+            elif c == "'":
+                q = "'"
+            elif c == '"':
+                q = None if q == '"' else '"'
+            elif c == "`" or text.startswith("$(", i):
+                return True
+            elif q is None and c in ";&|\n":
+                break
+            elif q is None and c == "(":
+                depth += 1
+            elif q is None and c == ")":
+                depth -= 1
+                if depth < 0:
+                    break
+            i += 1
+    return False
+
+
 GH_WORD = re.compile(r"(?<![\w-])gh(?:\.exe|\.cmd)?(?![\w-])")
 EXEC_WORD = re.compile(r"(?<![\w-])(?:bash|sh|zsh|dash|ksh|pwsh|powershell|cmd|eval|iex|invoke-expression|"
-                       r"source|start-process|saps|python3?|node|perl|ruby|php)(?![\w-])|<<<")
+                       r"source|start-process|saps|python3?|node|perl|ruby|php)"
+                       # Not a file name such as cmd.txt or node.json; .exe and a version (python3.11) still count.
+                       r"(?![\w-]|\.(?!exe(?![\w-])|\d)\w)|<<<")
 HEREDOC = re.compile(r"(<<-?[ \t]*(['\"]?)(\w+)\2[^\n]*\n)(.*?)(\n[ \t]*\3[ \t]*)(?=\n|$)", re.S)
 MSG_BAD_INPUT = "session-guard hook: could not read the tool call, so it is refused."
 
@@ -1134,33 +1834,43 @@ def _main():
         sys.stderr.write(MSG_BAD_INPUT + "\n")
         return 2
     command = re.sub(r"\\\r?\n", "", command)
+    RAW_CMD[0] = command
     if tool == "PowerShell":
         command = re.sub(r"`\r?\n", "", command)
     bodies = [m.group(4) for m in HEREDOC.finditer(command)]
     stripped = HEREDOC.sub(lambda m: (m.group(1) + m.group(5)) if m.group(2) else m.group(0), command)
     unq = QUOTED.sub('""', stripped).lower()
     exec_present = bool(EXEC_WORD.search(unq) or PATHEXEC.search(QUOTED.sub('""', stripped)))
+    ps_tool = tool == "PowerShell"
     an = command if exec_present else blank_prose(stripped)
     COMPOUND[0] = len([1 for a, b in split_simple(an) if an[a:b].strip()]) > 1
     vs = variants(an)
     gh_present = any(GH_WORD.search(v) for v in vs)
-    merge_present = any("merge" in v for v in vs)
+    # The merge word counts where it can be a command, a subcommand or an API path; not in the data
+    # arguments of jq / echo / script runs, and not in field names such as mergeStateStatus.
+    # Inline code (node -e, python -c, bash -c, eval ...) keeps the old rule: the word anywhere counts.
+    inline_exec = bool(EXEC_WORD.search(QUOTED.sub('""', script_neutral(stripped)).lower())
+                       or PATHEXEC.search(QUOTED.sub('""', stripped)))
+    hv = vs if (ps_tool or inline_exec) else variants(data_view(an))
+    merge_present = any("merge" in HARMLESS_MERGE.sub("", v) for v in hv)
     STRICT_OK = strict_simple(command)
     try:
         if exec_present and any(merge_intent(b) for b in bodies) and not STRICT_OK:
             raise Deny(MSG_FORM)
         intent = merge_intent(an)
-        if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", an):
+        if intent and re.search(r"(?:^|[;&|{(\s])[&.]\s*\(", QUOTED.sub('""', an)):
             raise Deny(MSG_FORM)
         if intent and (gh_present or exec_present):
+            RISKY[0] = True
             info = parse_strict(command)
             if info is None:
                 raise Deny(MSG_FORM)
             check_pr_merge(info["rest"], {}, cwd, info["repo"])
-        if gh_present and ("$(" in an or "`" in an) and \
-                re.search(r"(?<![\w-])['\"]?gh(?:\.exe)?['\"]?\s+(?:-\S+\s+)*['\"]?(?:pr|api)['\"]?(?![\w-])", an, re.I):
+        if gh_present and subst_after_gh(an):
             raise Deny(MSG_DYNAMIC)
-        if merge_present and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
+        # A program taken from a variable can get its words from anywhere (an assignment, a file,
+        # printf -v), so here the raw word counts, also in data arguments and field names.
+        if any("merge" in v for v in vs) and DYNAMIC_PROG.search(ps_neutralise(an) if tool == "PowerShell" else an):
             raise Deny(MSG_DYNAMIC)
         if exec_present and merge_present and not STRICT_OK and ("$" in an or "`" in an):
             raise Deny(MSG_DYNAMIC)
@@ -1172,7 +1882,11 @@ def _main():
         if not any(re.search(r"\b(?:git|gh|ssh|scp|sftp|rsync|eval|iex|Invoke-Expression)\b", v) for v in vs) \
                 and not gh_present:
             return 0
+        if gh_present:
+            check_hardening_cmd(command, cwd, ps=(tool == "PowerShell"))
         analyse(an, cwd, ps=(tool == "PowerShell"))
+        if RISKY[0]:
+            check_pause()
     except Deny as d:
         sys.stderr.write(str(d) + "\n")
         return 2

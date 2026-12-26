@@ -23,6 +23,8 @@ SET @sql = IF(@billfee_table IS NOT NULL AND @col IS NOT NULL,
     CONCAT('ALTER TABLE ', @billfee_table, ' DROP COLUMN ', @col),
     'SELECT "COLLECTEDBYDOCTORATBILLING not found - nothing to drop" AS info'
 );
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 SELECT 'Rollback v2.22.0 complete' AS status;

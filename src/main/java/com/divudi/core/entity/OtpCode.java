@@ -66,6 +66,10 @@ public class OtpCode implements Serializable {
     @ManyToOne
     private Sms sms;
 
+    // Set only for codes sent to a patient (LOYALTY_REDEEM); column PATIENT_ID, migration v2.43.0
+    @ManyToOne
+    private Patient patient;
+
     public boolean isActive() {
         return consumedAt == null && invalidatedAt == null;
     }
@@ -188,6 +192,14 @@ public class OtpCode implements Serializable {
 
     public void setSms(Sms sms) {
         this.sms = sms;
+    }
+
+    public Patient getPatient() {
+        return patient;
+    }
+
+    public void setPatient(Patient patient) {
+        this.patient = patient;
     }
 
     @Override

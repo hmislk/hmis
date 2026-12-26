@@ -81,6 +81,8 @@ public class PaymentSchemeDuplicationService {
         dup.setSeniorCitizenRequired(source.isSeniorCitizenRequired());
         dup.setPregnantMotherRequired(source.isPregnantMotherRequired());
         dup.setExpiryDate(source.getExpiryDate());
+        dup.setMinimumBillValue(source.getMinimumBillValue());
+        dup.setFlatRate(source.isFlatRate());
         dup.setCliantType(source.getCliantType());
         dup.setInstitution(source.getInstitution());
         dup.setPerson(source.getPerson());

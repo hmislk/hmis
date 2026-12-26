@@ -133,6 +133,133 @@ public class BillSession implements Serializable, RetirableEntity  {
     private boolean reservedBooking = false;
     private boolean recheduledSession = false;
 
+    /**
+     * Returns the bill session that now holds the booking. After a reschedule
+     * the old bill session points to the new one; follow that link.
+     */
+    public static BillSession followReschedule(BillSession start) {
+        BillSession current = start;
+        int guard = 0;
+        while (current != null && current.getRescheduledToBillSession() != null && guard < 10) {
+            current = current.getRescheduledToBillSession();
+            guard++;
+        }
+        return current;
+    }
+
+    /**
+     * Returns the first bill session of a rescheduled chain: the one the booking
+     * was first made on. Returns the same session when it was not rescheduled.
+     */
+    public static BillSession originOfReschedule(BillSession start) {
+        BillSession current = start;
+        int guard = 0;
+        while (current != null && current.getRescheduledFromBillSession() != null && guard < 10) {
+            current = current.getRescheduledFromBillSession();
+            guard++;
+        }
+        return current;
+    }
+
+    /**
+     * The bill session that holds an agent booking now. Starts from the paid bill when
+     * there is one (staff reschedule the paid bill session, not the pending one), then
+     * follows any reschedule.
+     */
+    public static BillSession currentOfBooking(Bill bookingBill) {
+        if (bookingBill == null) {
+            return null;
+        }
+        Bill start = bookingBill.getPaidBill() != null ? bookingBill.getPaidBill() : bookingBill;
+        BillSession current = followReschedule(start.getSingleBillSession());
+        return current != null ? current : bookingBill.getSingleBillSession();
+    }
+
+    /**
+     * The completed online (agent) payment bill that a bill session came from, or
+     * null when the booking is not an eChannelling booking. Works for a booking
+     * that staff rescheduled to another session.
+     */
+    public static Bill onlineOriginBill(BillSession session) {
+        BillSession origin = originOfReschedule(session);
+        if (origin == null || origin.getBill() == null) {
+            return null;
+        }
+        Bill b = origin.getBill();
+        if (b.getBillTypeAtomic() != com.divudi.core.data.BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
+            return null;
+        }
+        return b;
+    }
+
+    /**
+     * The OnlineBooking behind a booking bill: from its reference bill, or, for a bill
+     * that staff made by rescheduling an online booking, from the online origin bill.
+     * Null for a booking that staff made.
+     */
+    public static OnlineBooking onlineBookingOfBill(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        return onlineBookingOfSession(bill.getSingleBillSession(), bill);
+    }
+
+    /**
+     * Same as onlineBookingOfBill, for a bill session whose bill is known. A booking that
+     * was not rescheduled costs no extra reads: only a session that has a
+     * rescheduledFromBillSession walks the chain.
+     */
+    public static OnlineBooking onlineBookingOfSession(BillSession session, Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        if (bill.getReferenceBill() != null && bill.getReferenceBill().getOnlineBooking() != null) {
+            return bill.getReferenceBill().getOnlineBooking();
+        }
+        if (session == null || session.getRescheduledFromBillSession() == null) {
+            return null;
+        }
+        Bill origin = onlineOriginBill(session);
+        if (origin == null || origin == bill || origin.getReferenceBill() == null) {
+            return null;
+        }
+        return origin.getReferenceBill().getOnlineBooking();
+    }
+
+    /**
+     * The online booking to print on a booking or cancel receipt: the one behind the bill, or
+     * behind the bill that a cancel bill cancels (also after a reschedule). Null for a
+     * booking that staff made.
+     */
+    public static OnlineBooking onlineBookingForPrint(Bill bill) {
+        if (bill == null) {
+            return null;
+        }
+        OnlineBooking ob = onlineBookingOfBill(bill);
+        if (ob != null) {
+            return ob;
+        }
+        Bill billed = bill.getBilledBill();
+        if (billed == null || billed == bill) {
+            return null;
+        }
+        return onlineBookingOfBill(billed);
+    }
+
+    /**
+     * The online booking behind this bill session (its own, or the one of the first bill of
+     * a reschedule chain), or null for a booking that staff made. Static methods cannot be
+     * called from EL, so pages read this as bs.onlineBookingOfBillSession.
+     */
+    public OnlineBooking getOnlineBookingOfBillSession() {
+        Bill b = getBill();
+        // A moved booking whose bill has a patient: staff replaced the patient (Change Patient), so the pages show that patient.
+        if (b != null && getRescheduledFromBillSession() != null && b.getPatient() != null) {
+            return null;
+        }
+        return onlineBookingOfSession(this, b);
+    }
+
     public void copy(BillSession billSession) {
         packege = billSession.getPackege();
         item = billSession.getItem();

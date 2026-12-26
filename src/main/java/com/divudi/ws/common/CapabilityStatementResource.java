@@ -419,9 +419,20 @@ public class CapabilityStatementResource {
                         + "validForBilledBills, validForChanneling, and eligibility flags "
                         + "(staffMemberRequired, membershipRequired, staffRequired, staffOrFamilyRequired, "
                         + "memberRequired, memberOrFamilyRequired, seniorCitizenRequired, pregnantMotherRequired). "
+                        + "Also returns minimumBillValue: the minimum bill gross total to qualify for the scheme discount "
+                        + "(null or 0 = no minimum). PUT accepts minimumBillValue; a value below 0 returns 400. "
                         + "PUT /{id} performs a partial update — only fields present in the request body are changed.",
                         "API Key (Finance header)",
                         "GET", "PUT"))
+                .add(resource("Loyalty Point Rates", "/api/loyalty-rates",
+                        "Read and set loyalty point earning rates (percent of the bill value) for each membership scheme "
+                        + "and bill type. GET lists active rates (optional ?membershipSchemeId=). "
+                        + "GET /membership-schemes lists scheme ids and names. "
+                        + "POST body: membershipSchemeId, billTypeAtomic (OPD_BILL_WITH_PAYMENT), ratePercent (0 to 100, "
+                        + "at most 3 decimals; 0 retires the rate). The key must be of type Finance; "
+                        + "POST also needs the privilege LoyaltyRatesManage.",
+                        "API Key (Finance header)",
+                        "GET", "POST"))
                 .add(resource("Pharmacy Search", "/api/pharmacy_adjustments/search",
                         "Pharmacy stock search",
                         "API Key",

@@ -1,0 +1,93 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+    <h:body>
+        <ui:composition template="/membership/analytics/index.xhtml">
+            <ui:define name="subcontent">
+                <h:form id="frmLoyaltyLedger">
+                    <p:growl id="growl" showDetail="true" />
+                    <p:panel header="Loyalty Points: Ledger and Balance Report"
+                             rendered="#{webUserController.hasPrivilege('LoyaltyPointsReport')}">
+                        <div class="row mb-2">
+                            <div class="col-md-3">
+                                <p:outputLabel for="fromDate" value="From" />
+                                <p:calendar id="fromDate" value="#{loyaltyLedgerReportController.fromDate}"
+                                            styleClass="w-100" inputStyleClass="w-100 form-control"
+                                            pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                            </div>
+                            <div class="col-md-3">
+                                <p:outputLabel for="toDate" value="To" />
+                                <p:calendar id="toDate" value="#{loyaltyLedgerReportController.toDate}"
+                                            styleClass="w-100" inputStyleClass="w-100 form-control"
+                                            pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                            </div>
+                            <div class="col-md-3">
+                                <p:outputLabel for="acPatient" value="Patient (optional)" />
+                                <p:autoComplete id="acPatient" value="#{loyaltyLedgerReportController.patient}"
+                                                completeMethod="#{patientController.completePatient}"
+                                                var="apt" itemLabel="#{apt.person.nameWithTitle}" itemValue="#{apt}"
+                                                forceSelection="true" minQueryLength="3" inputStyleClass="w-100" styleClass="w-100"
+                                                placeholder="Name, code, NIC or mobile" />
+                            </div>
+                            <div class="col-md-3">
+                                <p:outputLabel for="selType" value="Entry type (optional)" />
+                                <p:selectOneMenu id="selType" value="#{loyaltyLedgerReportController.entryType}" styleClass="w-100">
+                                    <f:selectItem itemLabel="All types" itemValue="#{null}" noSelectionOption="true" />
+                                    <f:selectItems value="#{loyaltyLedgerReportController.entryTypes}" var="et"
+                                                   itemValue="#{et}" itemLabel="#{et.label}" />
+                                </p:selectOneMenu>
+                            </div>
+                        </div>
+                        <div class="mb-2">
+                            <p:commandButton id="btnProcess" value="Process" icon="fa fa-cogs"
+                                             styleClass="ui-button-success"
+                                             title="Show the ledger rows of the range"
+                                             action="#{loyaltyLedgerReportController.process()}"
+                                             process="@form" update="tblLedger growl" />
+                        </div>
+
+                        <p:dataTable id="tblLedger" value="#{loyaltyLedgerReportController.rows}" var="row"
+                                     styleClass="p-datatable-sm" stickyHeader="true"
+                                     emptyMessage="No rows. Select the range and press Process.">
+                            <p:column headerText="Date and Time" style="width:11em">
+                                <h:outputText value="#{row.createdAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Patient Code">
+                                <h:outputText value="#{row.patientCode}" />
+                            </p:column>
+                            <p:column headerText="Patient">
+                                <h:outputText value="#{row.patientName}" />
+                            </p:column>
+                            <p:column headerText="Entry Type">
+                                <h:outputText value="#{row.entryType.label}" />
+                            </p:column>
+                            <p:column headerText="Bill No">
+                                <h:outputText value="#{row.billNumber}" />
+                            </p:column>
+                            <p:column headerText="Points" style="text-align:right">
+                                <h:outputText value="#{row.points}" />
+                            </p:column>
+                            <p:column headerText="Comments">
+                                <h:outputText value="#{row.comments}" />
+                            </p:column>
+                            <p:column headerText="User">
+                                <h:outputText value="#{row.createrName}" />
+                            </p:column>
+                            <f:facet name="footer">
+                                <h:outputText value="Total points of the rows shown: #{loyaltyLedgerReportController.total}" />
+                            </f:facet>
+                        </p:dataTable>
+                    </p:panel>
+                    <h:outputText value="You have no privilege to view this report."
+                                  rendered="#{not webUserController.hasPrivilege('LoyaltyPointsReport')}" />
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

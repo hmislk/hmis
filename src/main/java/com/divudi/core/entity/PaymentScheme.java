@@ -74,6 +74,18 @@ public class PaymentScheme implements Serializable {
     @Temporal(javax.persistence.TemporalType.TIMESTAMP)
     private Date expiryDate;
 
+    /**
+     * Minimum bill gross total to qualify for the scheme discount. Null or 0 = no minimum.
+     */
+    private Double minimumBillValue;
+
+    /**
+     * True = every discountable item gets the one flat rate of the payment
+     * method, when the option "Discount Schemes - Flat Rate Enabled" is on.
+     * Null or false = item, category and department rates.
+     */
+    private Boolean flatRate;
+
     @Transient
     private Boolean expired;
 
@@ -349,6 +361,22 @@ public class PaymentScheme implements Serializable {
 
     public void setExpiryDate(Date expiryDate) {
         this.expiryDate = expiryDate;
+    }
+
+    public Double getMinimumBillValue() {
+        return minimumBillValue;
+    }
+
+    public void setMinimumBillValue(Double minimumBillValue) {
+        this.minimumBillValue = minimumBillValue;
+    }
+
+    public boolean isFlatRate() {
+        return flatRate != null && flatRate;
+    }
+
+    public void setFlatRate(boolean flatRate) {
+        this.flatRate = flatRate;
     }
 
 }

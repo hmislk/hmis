@@ -1,0 +1,19 @@
+{
+  "version": "v2.41.0",
+  "description": "Create the LOYALTYRATE and LOYALTYPOINTENTRY tables for loyalty points (earn rates and the points ledger)",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-02",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["loyaltyrate", "loyaltypointentry"],
+  "affectedModules": ["Membership", "OPD Billing"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps LoyaltyRate and LoyaltyPointEntry."
+  ],
+  "migrationSteps": [
+    {"description": "Create LOYALTYRATE with an index on the membership scheme"},
+    {"description": "Create LOYALTYPOINTENTRY with indexes on the patient and the bill"}
+  ],
+  "rollbackNotes": ["rollback.sql drops both tables and deletes every loyalty rate and every points ledger row."]
+}

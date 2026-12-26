@@ -248,6 +248,10 @@ public class StoreBhtIssueReturnController implements Serializable {
 //            JsfUtil.addErrorMessage("Checked Bill. Can not Return");
 //            return;
 //        }
+        if (inwardBean.refuseChangesAfterFinalBill(getBill().getPatientEncounter())) {
+            getBill().setPatientEncounter(inwardBean.reloadAdmission(getBill().getPatientEncounter()));
+            return;
+        }
         saveReturnBill();
         saveComponent();
 

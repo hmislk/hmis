@@ -5,6 +5,7 @@
 package com.divudi.bean.store;
 
 import com.divudi.bean.common.BillBeanController;
+import com.divudi.bean.common.BillController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.common.WebUserController;
@@ -1043,50 +1044,6 @@ public class StoreBillSearch implements Serializable {
         getBillFacade().edit(can);
     }
 
-    private void pharmacyCancelReturnBillItemsWithReducingStock(Bill can) {
-        for (PharmaceuticalBillItem nB : getPharmacyBillItems()) {
-            BillItem b = new BillItem();
-            b.setBill(can);
-            b.copy(nB.getBillItem());
-            b.invertValue(nB.getBillItem());
-
-            b.setReferanceBillItem(nB.getBillItem().getReferanceBillItem());
-            b.setCreatedAt(new Date());
-            b.setCreater(getSessionController().getLoggedUser());
-
-            PharmaceuticalBillItem ph = new PharmaceuticalBillItem();
-            ph.copy(nB);
-            ph.invertValue(nB);
-
-            getPharmaceuticalBillItemFacade().create(ph);
-
-            b.setPharmaceuticalBillItem(ph);
-            getBillItemFacede().create(b);
-
-            ph.setBillItem(b);
-            getPharmaceuticalBillItemFacade().edit(ph);
-
-            //System.err.println("Updating QTY " + ph.getQtyInUnit());
-            boolean returnFlag = getStoreBean().deductFromStock(ph.getStock(), Math.abs(ph.getQtyInUnit()), ph, getSessionController().getDepartment());
-
-            if (!returnFlag) {
-                b.setTmpQty(0);
-                getPharmaceuticalBillItemFacade().edit(b.getPharmaceuticalBillItem());
-            }
-
-//
-//            //    updateRemainingQty(nB);
-            // if (b.getReferanceBillItem() != null) {
-            //    b.setPharmaceuticalBillItem(b.getReferanceBillItem().getPharmaceuticalBillItem());
-            //  }
-            getBillItemFacede().edit(b);
-
-            can.getBillItems().add(b);
-        }
-
-        getBillFacade().edit(can);
-    }
-
 //    private void pharmacyCancelReturnBillItems(Bill can) {
 //        for (PharmaceuticalBillItem nB : getPharmacyBillItems()) {
 //            BillItem b = new BillItem();
@@ -1428,66 +1385,6 @@ public class StoreBillSearch implements Serializable {
         getBillFacade().edit(bill);
     }
 
-    public void pharmacyReturnBhtCancel() {
-        if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
-
-            if (checkDepartment(getBill())) {
-                return;
-            }
-
-            if (getBill().getCheckedBy() != null) {
-                JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
-                return;
-            }
-
-            RefundBill cb = pharmacyCreateRefundCancelBill();
-            cb.setDeptId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getDepartment(), cb.getBillType(), BillClassType.RefundBill, BillNumberSuffix.RETCAN));
-            cb.setInsId(getBillNumberBean().institutionBillNumberGenerator(getSessionController().getInstitution(), cb.getBillType(), BillClassType.RefundBill, BillNumberSuffix.RETCAN));
-
-            if (cb.getId() == null) {
-                getBillFacade().create(cb);
-            }
-
-            pharmacyCancelReturnBillItemsWithReducingStock(cb);
-
-            // cancelPreBillFees(cb.getBillItems());
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit(getBill());
-            billBean.refreshSurgeryHeaderAfterChildChange(getBill().getForwardReferenceBill());
-            JsfUtil.addSuccessMessage("Cancelled");
-
-            printPreview = true;
-
-        } else {
-            JsfUtil.addErrorMessage("No Bill to cancel");
-        }
-    }
-
-    private RefundBill pharmacyCreateRefundCancelBill() {
-        RefundBill cb = new RefundBill();
-        cb.invertQty();
-        cb.copy(getBill());
-        cb.invertAndAssignValuesFromOtherBill(getBill());
-        cb.setRefundedBill(getBill());
-        cb.setReferenceBill(getBill().getReferenceBill());
-        cb.setForwardReferenceBill(getBill().getForwardReferenceBill());
-
-        cb.setPaymentMethod(paymentMethod);
-        cb.setPaymentScheme(getBill().getPaymentScheme());
-        cb.setBalance(0.0);
-        cb.setCreatedAt(new Date());
-        cb.setCreater(getSessionController().getLoggedUser());
-
-        cb.setDepartment(getSessionController().getLoggedUser().getDepartment());
-        cb.setInstitution(getSessionController().getInstitution());
-
-        cb.setComments(getBill().getComments());
-        cb.setPaymentMethod(getPaymentMethod());
-
-        return cb;
-    }
-
     public void pharmacyGrnCancel() {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
@@ -1537,6 +1434,47 @@ public class StoreBillSearch implements Serializable {
         }
     }
 
+    /**
+     * Hardening, tracked under #26854. Recomputes request completion from live quantities.
+     * Failure is logged and shown; the cancellation stays saved.
+     */
+    void recomputeRequestCompletionSafely(Bill issue) {
+        try {
+            recomputeRequestCompletion(issue);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(StoreBillSearch.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Request completion update failed", e);
+            JsfUtil.addErrorMessage("The cancellation is saved, but the request status was not updated.");
+        }
+    }
+
+    /**
+     * Hardening, tracked under #26854. Clears the flag only when quantity remains.
+     */
+    void recomputeRequestCompletion(Bill issue) {
+        Bill request = issue != null ? issue.getReferenceBill() : null;
+        if (request == null || request.getId() == null) {
+            return;
+        }
+        Bill fresh = getBillFacade().findWithoutCache(request.getId());
+        if (fresh == null || !fresh.isFullyIssued()) {
+            return;
+        }
+        List<BillItem> lines = billController.billItemsOfBill(fresh);
+        if (!StoreRequestRemaining.anyRemaining(storeCalculation, lines)) {
+            return;
+        }
+        fresh.setFullyIssued(false);
+        fresh.setFullyIssuedAt(null);
+        fresh.setFullyIssuedBy(null);
+        getBillFacade().edit(fresh);
+    }
+
+    @Inject
+    BillController billController;
+    @Inject
+    StoreCalculation storeCalculation;
+
     public void pharmacyTransferIssueCancel() {
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (pharmacyErrorCheck()) {
@@ -1554,6 +1492,7 @@ public class StoreBillSearch implements Serializable {
             getBill().setCancelled(true);
             getBill().setCancelledBill(cb);
             getBillFacade().edit(getBill());
+            recomputeRequestCompletionSafely(getBill());
 
 //            getBill().getBackwardReferenceBill().setForwardReferenceBill(null);
 //            getBillFacade().edit(getBill().getBackwardReferenceBill());
@@ -2045,18 +1984,6 @@ public class StoreBillSearch implements Serializable {
             return null;
         }
         return "/store/store_cancel_bill_retail_bht?faces-redirect=true";
-    }
-
-    public String navigateToCancelStoreReturnDirectIssueToInpatients() {
-        if (bill == null) {
-            JsfUtil.addErrorMessage("No Bill Selected");
-            return null;
-        }
-        if (bill.getCheckeAt() != null) {
-            JsfUtil.addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
-            return null;
-        }
-        return "/store/store_cancel_bill_return_bht?faces-redirect=true";
     }
 
     public void setBill(Bill bill) {

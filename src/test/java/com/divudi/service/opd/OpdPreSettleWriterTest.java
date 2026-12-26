@@ -2,10 +2,18 @@ package com.divudi.service.opd;
 
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillFee;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
+import com.divudi.core.facade.BillFeeFacade;
+import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.Payment;
+import com.divudi.core.entity.PaymentScheme;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.Staff;
 import com.divudi.core.facade.BillFacade;
@@ -83,6 +91,118 @@ class OpdPreSettleWriterTest {
             request.getPatientsToSave().add(patient);
         }
         return request;
+    }
+
+    private static class DbCheckPatientFacade extends RecordingPatientFacade {
+
+        boolean retired;
+        boolean fail;
+        int checks;
+
+        @Override
+        public boolean isRetiredInDatabase(Long patientId) {
+            if (patientId == null) {
+                return false; // the real check treats a patient without an id as not retired
+            }
+            checks++;
+            if (fail) {
+                throw new IllegalStateException("query failed");
+            }
+            return retired;
+        }
+    }
+
+    private OpdPreSettleWriter writerWith(DbCheckPatientFacade patientFacade) {
+        OpdPreSettleWriter writer = new OpdPreSettleWriter();
+        writer.billFacade = new RecordingBillFacade();
+        writer.paymentFacade = new PaymentFacade() {
+            @Override
+            public void create(Payment p) {
+            }
+        };
+        writer.patientFacade = patientFacade;
+        return writer;
+    }
+
+    @Test
+    void retiredPatientInTheDatabase_stopsTheSettleWithTheBusinessException_andIsNotWritten() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.retired = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), patient);
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writerWith(patientFacade).settle(request));
+
+        assertEquals(PatientFacade.RETIRED_PATIENT_MESSAGE, e.getMessage());
+        assertEquals(1, patientFacade.checks);
+        assertTrue(patientFacade.edited.isEmpty());
+        assertTrue(OpdPreSettleException.class.isAnnotationPresent(javax.ejb.ApplicationException.class));
+    }
+
+    @Test
+    void failedPatientCheck_stopsTheSettle_andThePatientIsNotWritten() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.fail = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), patient);
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writerWith(patientFacade).settle(request));
+
+        assertEquals(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, e.getMessage());
+        assertTrue(patientFacade.edited.isEmpty());
+    }
+
+    @Test
+    void cashSettleOfRetiredPatient_isRefusedBeforeAnyWrite() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.retired = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        Bill sale = new BilledBill();
+        sale.setPatient(patient);
+        Bill pre = new PreBill();
+        pre.setPatient(patient);
+        OpdPreSettleRequest request = request(sale, pre, null); // no deposit use: the patients-to-save path is empty
+        OpdPreSettleWriter writer = writerWith(patientFacade);
+        RecordingBillFacade billFacade = (RecordingBillFacade) writer.billFacade;
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writer.settle(request));
+
+        assertEquals(PatientFacade.RETIRED_PATIENT_MESSAGE, e.getMessage());
+        assertTrue(billFacade.created.isEmpty());
+        assertTrue(billFacade.edited.isEmpty());
+        assertTrue(patientFacade.edited.isEmpty());
+    }
+
+    @Test
+    void cashSettleWithFailedPatientCheck_isRefusedBeforeAnyWrite() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        patientFacade.fail = true;
+        Patient patient = new Patient();
+        patient.setId(5L);
+        Bill sale = new BilledBill();
+        sale.setPatient(patient);
+        OpdPreSettleRequest request = request(sale, new PreBill(), null);
+        OpdPreSettleWriter writer = writerWith(patientFacade);
+
+        OpdPreSettleException e = assertThrows(OpdPreSettleException.class, () -> writer.settle(request));
+
+        assertEquals(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, e.getMessage());
+        assertTrue(((RecordingBillFacade) writer.billFacade).created.isEmpty());
+    }
+
+    @Test
+    void activePatientInTheDatabase_isWritten() {
+        DbCheckPatientFacade patientFacade = new DbCheckPatientFacade();
+        Patient patient = new Patient();
+        patient.setId(5L);
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), patient);
+
+        writerWith(patientFacade).settle(request);
+
+        assertEquals(1, patientFacade.edited.size());
     }
 
     @Test
@@ -191,6 +311,57 @@ class OpdPreSettleWriterTest {
         assertNull(sale.getId());
         assertNull(pre.getReferenceBill());
         assertSame(earlier, individual.getReferenceBill());
+    }
+
+    private List<Bill> settleWithScheme(PaymentScheme scheme, Bill sale, Bill individualPre) {
+        Bill pre = new PreBill();
+        OpdPreSettleRequest request = request(sale, pre, null);
+        request.getPreIndividualBills().add(individualPre);
+        request.setPaymentScheme(scheme);
+        WebUser user = new WebUser();
+        Department department = new Department();
+        department.setInstitution(new Institution());
+        user.setDepartment(department);
+        request.setLoggedUser(user);
+        OpdPreSettleWriter writer = new OpdPreSettleWriter() {
+            @Override
+            void applyPaymentMethodData(Bill bill, OpdPreSettleRequest r) {
+            }
+        };
+        writer.billFacade = new RecordingBillFacade();
+        writer.paymentFacade = new PaymentFacade() {
+            @Override
+            public void create(Payment p) {
+            }
+        };
+        writer.patientFacade = new RecordingPatientFacade();
+        return writer.settle(request);
+    }
+
+    @Test
+    void chosenSchemeIsSavedOnTheSettleBillAndOnEachIndividualBilledBill() {
+        PaymentScheme scheme = new PaymentScheme();
+        scheme.setId(9L);
+        Bill sale = new BilledBill();
+        List<Bill> created = settleWithScheme(scheme, sale, new PreBill());
+
+        assertSame(scheme, sale.getPaymentScheme());
+        assertEquals(1, created.size());
+        assertSame(scheme, created.get(0).getPaymentScheme());
+    }
+
+    @Test
+    void noChosenSchemeLeavesTheSchemeOfThePreBillAsItWas() {
+        PaymentScheme onPre = new PaymentScheme();
+        onPre.setId(4L);
+        Bill sale = new BilledBill();
+        sale.setPaymentScheme(onPre);
+        Bill individualPre = new PreBill();
+        individualPre.setPaymentScheme(onPre);
+        List<Bill> created = settleWithScheme(null, sale, individualPre);
+
+        assertSame(onPre, sale.getPaymentScheme());
+        assertSame(onPre, created.get(0).getPaymentScheme());
     }
 
     @Test
@@ -311,5 +482,46 @@ class OpdPreSettleWriterTest {
         OpdPreSettleRequest request = new OpdPreSettleRequest();
         request.addDepositUse(new Patient(), 0.0);
         assertTrue(request.getDepositUses().isEmpty());
+    }
+
+    @Test
+    void withheldDiscountOfThePreBillIsSavedByTheWriterInsideTheSettle() {
+        BillFee fee = new BillFee();
+        BillItem item = new BillItem();
+        Bill individual = new PreBill();
+        OpdPreSettleRequest request = request(new BilledBill(), new PreBill(), null);
+        request.getFeesToSave().add(fee);
+        request.getItemsToSave().add(item);
+        request.getBillsToSave().add(individual);
+
+        final List<Object> saved = new ArrayList<>();
+        RecordingBillFacade billFacade = new RecordingBillFacade() {
+            @Override
+            public void edit(Bill b) {
+                saved.add(b);
+                super.edit(b);
+            }
+        };
+        OpdPreSettleWriter writer = new OpdPreSettleWriter();
+        writer.billFacade = billFacade;
+        writer.billFeeFacade = new BillFeeFacade() {
+            @Override
+            public void edit(BillFee f) {
+                saved.add(f);
+            }
+        };
+        writer.billItemFacade = new BillItemFacade() {
+            @Override
+            public void edit(BillItem i) {
+                saved.add(i);
+            }
+        };
+        writer.paymentFacade = new FailingPaymentFacade();
+        writer.patientFacade = new RecordingPatientFacade();
+
+        assertThrows(IllegalStateException.class, () -> writer.settle(request));
+
+        // Saved by the writer, before the failed payment, so the database rolls them back with the settle.
+        assertEquals(List.of(fee, item, individual), saved);
     }
 }

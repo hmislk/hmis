@@ -76,6 +76,14 @@
                                         action="#{financialTransactionController.navigateToMyShifts}">
                                     </p:commandButton>
 
+                                    <p:commandButton
+                                        class="my-1 w-100 ui-button-info"
+                                        value="Shift End Summary"
+                                        icon="fa fa-file-invoice-dollar"
+                                        ajax="false"
+                                        action="#{cashierShiftEndSummaryController.navigateToMyShiftEndSummary()}">
+                                    </p:commandButton>
+
                                     <!-- Discrepancy recording — orange: requires attention before closing -->
                                     <p:commandButton
                                         class="my-1 w-100 ui-button-warning"

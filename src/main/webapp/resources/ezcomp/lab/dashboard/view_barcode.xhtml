@@ -39,6 +39,14 @@
                 </div>
             </f:facet>
 
+            <h:panelGroup rendered="#{laboratoryManagementController.currentBill.needSpecialAttention}" layout="block">
+                <div class="alert alert-danger d-flex justify-content-center align-items-center gap-3 w-100 py-2 px-3 mb-3 border-start border-4 border-danger"
+                     role="alert">
+                    <i class="fa fa-exclamation-triangle fa-lg" aria-hidden="true"></i>
+                    <div class="fw-bold">Need Special Attention</div>
+                </div>
+            </h:panelGroup>
+
             <h:panelGroup id="barcode">
                 <h:panelGroup id="allBatchBarcode" rendered="#{laboratoryManagementController.printIndividualBarcodes eq false}">
                     <p:commandButton

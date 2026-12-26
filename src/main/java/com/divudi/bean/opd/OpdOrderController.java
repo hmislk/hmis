@@ -245,6 +245,8 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
     private Date sessionDate;
     private String strTenderedValue;
     private PaymentMethodData paymentMethodData;
+    @javax.ejb.EJB
+    private com.divudi.service.LoyaltyPointService loyaltyPointService;
     private Integer index;
     private boolean fromOpdEncounter = false;
     private String opdEncounterComments = "";
@@ -1529,11 +1531,13 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         this.sessionDate = sessionDate;
     }
 
+    /**
+     * The patient record decides: a foreign patient is marked, a local one is
+     * not. The bean field is used only while no patient is selected.
+     */
     public boolean isForeigner() {
-        if (configOptionApplicationController.getBooleanValueByKey("Save the Patient with Patient Status")) {
-            if (patient != null) {
-                foreigner = patient.getPerson().isForeigner();
-            }
+        if (patient != null && patient.getPerson() != null) {
+            return patient.getPerson().isForeigner();
         }
         return foreigner;
     }
@@ -1589,7 +1593,36 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
         savePatient();
     }
 
-    private void savePatient() {
+    /** Message for the last refused savePatient(): retired patient, or the check itself failed. */
+    private String savePatientRefusalMessage = PatientFacade.RETIRED_PATIENT_MESSAGE;
+
+    /**
+     * Answers true when the write of the patient must be skipped: the patient is
+     * retired (merged) in the database. failClosed true: a failed check also
+     * answers true. Use false only after the bill is saved, where the settle
+     * cannot be aborted (#26631).
+     */
+    private boolean patientRetiredInDbSkipWrite(String step, boolean failClosed) {
+        savePatientRefusalMessage = PatientFacade.RETIRED_PATIENT_MESSAGE;
+        try {
+            Patient p = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                        "Patient write skipped, the patient is retired in the database. Step: {0}, patient id {1}",
+                        new Object[]{step, p.getId()});
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING,
+                    "Patient retired check failed at step " + step, e);
+            savePatientRefusalMessage = PatientFacade.PATIENT_CHECK_FAILED_MESSAGE;
+            return failClosed;
+        }
+        return false;
+    }
+
+    /** Returns false when the settle must stop: the patient is retired in the database, or the check failed. */
+    boolean savePatient() {
         if (getPatient().getId() == null) {
             if (getPatient().getPerson().getName() != null) {
                 String updatedPatientName;
@@ -1617,6 +1650,10 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
                 getPatientFacade().edit(getPatient());
             }
         } else {
+            // Do not write a patient that was merged or retired after it was selected (#26631)
+            if (patientRetiredInDbSkipWrite("savePatient", true)) {
+                return false;
+            }
             if (getPatient().getPerson().getId() != null) {
 //                getPatientFacade().edit(getPatient());
                 getPersonFacade().edit(getPatient().getPerson());
@@ -1627,6 +1664,7 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
                 getPersonFacade().create(getPatient().getPerson());
             }
         }
+        return true;
     }
 
     public void sendSmsOnOpdBillSettling(UserPreference ap, String smsMessage) {
@@ -1954,7 +1992,10 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
             } else {
                 getPatient().setRunningBalance(0.0 - netTotal);
             }
-            getPatientFacade().edit(getPatient());
+            // Fail open: the bill is already saved, so the settle cannot be aborted here (#26631).
+            if (!patientRetiredInDbSkipWrite("deposit balance", false)) {
+                getPatientFacade().edit(getPatient());
+            }
         } catch (RuntimeException e) {
             log.log(java.util.logging.Level.WARNING, "Patient balance update failed. Bill " + billId + ", deposit " + depositId, e);
         }
@@ -1985,7 +2026,10 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
     }
 
     private boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
-        savePatient();
+        if (!savePatient()) {
+            JsfUtil.addErrorMessage(savePatientRefusalMessage);
+            return false;
+        }
         bills = new ArrayList<>();
         boolean oneOpdBillForAllDepartments = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true);
         boolean oneOpdBillForEachDepartment = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false);
@@ -2632,6 +2676,22 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
     }
 
     private boolean errorCheck() {
+        String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
+        if (loyaltyRefusal != null) {
+            JsfUtil.addErrorMessage(loyaltyRefusal);
+            return true;
+        }
+        try {
+            Patient selected = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(selected == null ? null : selected.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
         if (getLstBillEntries().isEmpty()) {
             JsfUtil.addErrorMessage("No Items are added to the bill to settle");
             return true;
@@ -3290,14 +3350,42 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
 
     }
 
-    public void markAsForeigner() {
-        setForeigner(true);
+    /**
+     * Saves the Local/Foreigner choice on the patient record. An existing
+     * Person is saved now. A new, unsaved Person keeps the value and is saved
+     * with the patient.
+     */
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
+            return false;
+        }
+        Person person = patient.getPerson();
+        person.setForeigner(value);
+        foreigner = value;
+        if (person.getId() != null) {
+            getPersonFacade().edit(person);
+        }
+        return true;
+    }
+
+    public void foreignerChanged() {
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
+    public void markAsForeigner() {
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
+        }
+    }
+
     public void markAsLocal() {
-        setForeigner(false);
-        calTotals();
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     long startIdForVat;
@@ -3683,7 +3771,10 @@ public class OpdOrderController implements Serializable, ControllerWithPatient, 
                         } else {
                             getPatient().setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         }
-                        getPatientFacade().edit(getPatient());
+                        // Fail open: the bill is already saved, so the settle cannot be aborted here (#26631).
+                        if (!patientRetiredInDbSkipWrite("multiple payment deposit balance", false)) {
+                            getPatientFacade().edit(getPatient());
+                        }
                         p.setPaidValue(cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         break;
                     case Slip:

@@ -74,6 +74,22 @@ public class OpdPreSettleWriter {
         if (saleBill == null || preBill == null) {
             throw new OpdPreSettleException("There is no bill to settle.");
         }
+        // First step, for every payment method: the patient may have been merged after the pre-bill was made (#26631).
+        refuseWhenRetiredInDatabase(saleBill.getPatient());
+        refuseWhenRetiredInDatabase(preBill.getPatient());
+        if (request.getPaymentScheme() != null) {
+            saleBill.setPaymentScheme(request.getPaymentScheme());
+        }
+        // Pre-bill fees, items and bills with a withheld scheme discount: saved here so they roll back with the settle.
+        for (BillFee fee : request.getFeesToSave()) {
+            billFeeFacade.edit(fee);
+        }
+        for (BillItem item : request.getItemsToSave()) {
+            billItemFacade.edit(item);
+        }
+        for (Bill b : request.getBillsToSave()) {
+            billFacade.edit(b);
+        }
         if (saleBill.getId() == null) {
             billFacade.create(saleBill);
         }
@@ -82,6 +98,7 @@ public class OpdPreSettleWriter {
             paymentFacade.create(p);
         }
         for (Patient patient : request.getPatientsToSave()) {
+            refuseWhenRetiredInDatabase(patient);
             patientFacade.edit(patient);
         }
         for (OpdPreSettleRequest.DepositUse use : request.getDepositUses()) {
@@ -102,6 +119,23 @@ public class OpdPreSettleWriter {
         }
         billFacade.edit(preBill);
         return created;
+    }
+
+    /**
+     * A patient merged or retired after it was selected must not be written (#26631).
+     * Throws the business exception, so the whole settle rolls back. A failed check
+     * also stops the settle.
+     */
+    private void refuseWhenRetiredInDatabase(Patient patient) {
+        boolean retired;
+        try {
+            retired = patientFacade.isRetiredInDatabase(patient == null ? null : patient.getId());
+        } catch (RuntimeException e) {
+            throw new OpdPreSettleException(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE, e);
+        }
+        if (retired) {
+            throw new OpdPreSettleException(PatientFacade.RETIRED_PATIENT_MESSAGE);
+        }
     }
 
     /**
@@ -130,6 +164,9 @@ public class OpdPreSettleWriter {
         out.copy(individualPreBill);
         out.copyValue(individualPreBill);
         out.setBalance(0.0);
+        if (request.getPaymentScheme() != null) {
+            out.setPaymentScheme(request.getPaymentScheme());
+        }
         out.setBillClassType(BillClassType.BilledBill);
         out.setBillType(BillType.OpdBill);
         out.setBillTypeAtomic(BillTypeAtomic.OPD_BILL_PAYMENT_COLLECTION_AT_CASHIER);

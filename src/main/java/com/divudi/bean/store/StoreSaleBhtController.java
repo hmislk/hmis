@@ -501,8 +501,8 @@ public class StoreSaleBhtController implements Serializable {
             return;
         }
 
-        if(getPatientEncounter().isDischarged()){
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return;
         }
 

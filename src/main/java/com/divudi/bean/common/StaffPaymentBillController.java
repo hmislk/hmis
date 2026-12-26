@@ -175,6 +175,13 @@ public class StaffPaymentBillController implements Serializable {
         ));
 
         metadata.addConfigOption(new ConfigOptionInfo(
+            "OPD Doctor payment bill is five five printed paper",
+            "Uses the 5x5 voucher for pre-printed paper (no letterhead) for OPD Doctor Payment voucher (default off)",
+            "opd/professional_payments/payment_staff_bill",
+            OptionScope.APPLICATION
+        ));
+
+        metadata.addConfigOption(new ConfigOptionInfo(
             "OPD Doctor payment bill is POS paper",
             "Uses POS receipt format for OPD Doctor Payment voucher",
             "opd/professional_payments/payment_staff_bill",

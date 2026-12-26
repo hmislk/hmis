@@ -33,6 +33,15 @@ public class OpdSaleSummaryDTO implements Serializable {
     // of the gross amount. Net = Gross + Service Charge - Discount. Zero for OPD rows.
     private Double serviceCharge = 0.0;
 
+    // Payment breakdown of the net amount (issue #26814). Signed like netTotal: cancellations
+    // and refunds reduce the column of the method they were paid back with. Cash, Card and
+    // Credit (PaymentType.CREDIT: Credit, Staff Credit) are the main groups; every other method
+    // (cheque, slip, e-wallet, patient deposit, IOU, none) goes to Other so nothing is dropped.
+    private Double cashAmount = 0.0;
+    private Double cardAmount = 0.0;
+    private Double creditAmount = 0.0;
+    private Double otherAmount = 0.0;
+
     public OpdSaleSummaryDTO() {
     }
 
@@ -245,5 +254,85 @@ public class OpdSaleSummaryDTO implements Serializable {
 
     public void setServiceCharge(Double serviceCharge) {
         this.serviceCharge = serviceCharge;
+    }
+
+    public Double getCashAmount() {
+        return cashAmount;
+    }
+
+    public void setCashAmount(Double cashAmount) {
+        this.cashAmount = cashAmount;
+    }
+
+    public Double getCardAmount() {
+        return cardAmount;
+    }
+
+    public void setCardAmount(Double cardAmount) {
+        this.cardAmount = cardAmount;
+    }
+
+    public Double getCreditAmount() {
+        return creditAmount;
+    }
+
+    public void setCreditAmount(Double creditAmount) {
+        this.creditAmount = creditAmount;
+    }
+
+    public Double getOtherAmount() {
+        return otherAmount;
+    }
+
+    public void setOtherAmount(Double otherAmount) {
+        this.otherAmount = otherAmount;
+    }
+
+    /**
+     * Total of the payment columns. By construction it equals netTotal.
+     */
+    public Double getTotalAmount() {
+        return nz(cashAmount) + nz(cardAmount) + nz(creditAmount) + nz(otherAmount);
+    }
+
+    private static double nz(Double d) {
+        return d == null ? 0.0 : d;
+    }
+
+    // User-wise itemized sales summary (issue #26815). The user who created the bill, and a row
+    // kind: ITEM (normal row), USER_SUBTOTAL (subtotal of one user) or GRAND_TOTAL.
+    public static final String ROW_ITEM = "ITEM";
+    public static final String ROW_USER_SUBTOTAL = "USER_SUBTOTAL";
+    public static final String ROW_GRAND_TOTAL = "GRAND_TOTAL";
+    private Long userId;
+    private String userName;
+    private String rowType = ROW_ITEM;
+
+    public Long getUserId() {
+        return userId;
+    }
+
+    public void setUserId(Long userId) {
+        this.userId = userId;
+    }
+
+    public String getUserName() {
+        return userName;
+    }
+
+    public void setUserName(String userName) {
+        this.userName = userName;
+    }
+
+    public String getRowType() {
+        return rowType;
+    }
+
+    public void setRowType(String rowType) {
+        this.rowType = rowType;
+    }
+
+    public boolean isTotalRow() {
+        return !ROW_ITEM.equals(rowType);
     }
 }

@@ -552,6 +552,16 @@ public class BillItem implements Serializable, RetirableEntity {
         this.Rate = Rate;
     }
 
+    /**
+     * Sets the rate to the unit gross value charged (grossValue / qty), so
+     * the rate matches the fee used for the patient (local or foreign). If
+     * the quantity is missing or zero, the quantity is taken as 1.
+     */
+    public void syncRateWithGrossValue() {
+        double q = (qty == null || qty <= 0.0) ? 1.0 : qty;
+        this.Rate = grossValue / q;
+    }
+
     public double getDiscountRate() {
         return discountRate;
     }

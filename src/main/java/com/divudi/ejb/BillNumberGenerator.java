@@ -36,6 +36,7 @@ import com.divudi.core.facade.UserPreferenceFacade;
 import com.divudi.core.entity.UserPreference;
 import java.text.DecimalFormat;
 import java.time.Month;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Date;
@@ -2949,6 +2950,67 @@ public class BillNumberGenerator {
         return departmentBillNumberGenerator(dep, billType, billClassType, billNumberSuffix);
     }
 
+    /**
+     * Inward final bill number without a department code, from ONE counter
+     * shared by all admitting departments: "INWFINAL/serial". The counter row
+     * has no department, institution or toDepartment. On first use it starts
+     * at the highest per-department INWFINAL counter, so no printed number
+     * repeats. The caller adds the version suffix.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public synchronized String sharedInwardFinalBillNumberGeneratorInNewTransaction() {
+        String sql = "SELECT b FROM BillNumber b where b.retired=false"
+                + " and b.billType=:bTp and b.billClassType=:bcl and b.billTypeAtomic=:bta"
+                + " and b.department is null and b.institution is null and b.toDepartment is null";
+        HashMap<String, Object> hm = new HashMap<>();
+        hm.put("bTp", BillType.InwardFinalBill);
+        hm.put("bcl", BillClassType.BilledBill);
+        hm.put("bta", BillTypeAtomic.INWARD_FINAL_BILL);
+        BillNumber billNumber = billNumberFacade.findFreshByJpql(sql, hm);
+        if (billNumber == null) {
+            billNumber = new BillNumber();
+            billNumber.setBillType(BillType.InwardFinalBill);
+            billNumber.setBillClassType(BillClassType.BilledBill);
+            billNumber.setBillTypeAtomic(BillTypeAtomic.INWARD_FINAL_BILL);
+            String seedSql = "SELECT b.lastBillNumber FROM BillNumber b where b.retired=false"
+                    + " and b.billType=:bTp and b.billClassType=:bcl and b.department is not null";
+            HashMap<String, Object> sm = new HashMap<>();
+            sm.put("bTp", BillType.InwardFinalBill);
+            sm.put("bcl", BillClassType.BilledBill);
+            List<?> existing = billNumberFacade.findLightsByJpqlStrict(seedSql, sm);
+            List<Long> values = new ArrayList<>();
+            if (existing != null) {
+                for (Object o : existing) {
+                    values.add((Long) o);
+                }
+            }
+            billNumber.setLastBillNumber(seedForSharedInwardFinalCounter(values));
+            billNumberFacade.createAndFlush(billNumber);
+        }
+        long next = (billNumber.getLastBillNumber() == null ? 0L : billNumber.getLastBillNumber()) + 1;
+        billNumber.setLastBillNumber(next);
+        billNumberFacade.editAndFlush(billNumber);
+        return formatSharedInwardFinalBillNumber(next, getBillNumberDelimiter());
+    }
+
+    /** Highest of the given per-department counters; 0 when none. */
+    static long seedForSharedInwardFinalCounter(List<Long> departmentCounters) {
+        long max = 0L;
+        if (departmentCounters != null) {
+            for (Long v : departmentCounters) {
+                if (v != null && v > max) {
+                    max = v;
+                }
+            }
+        }
+        return max;
+    }
+
+    /** "INWFINAL" + delimiter + serial, no department code. */
+    static String formatSharedInwardFinalBillNumber(long serial, String delimiter) {
+        return BillNumberSuffix.INWFINAL + delimiter + serial;
+    }
+
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public String institutionBillNumberGeneratorInNewTransaction(Institution ins, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
         return institutionBillNumberGenerator(ins, billType, billClassType, billNumberSuffix);
@@ -4862,6 +4924,12 @@ public class BillNumberGenerator {
             admissionNumberFacade.createAndFlush(an);
         }
 
+        // Database row lock, so another app server on the same database waits (#26694).
+        an = lockCounterRow(an);
+        if (an == null) {
+            throw new IllegalStateException("The BHT counter row could not be read. Try again.");
+        }
+
         // Increment
         Long last = effectiveLast(an, institution, institutionBased, shared, year);
         an.setLastAdmissionNumber(last + 1);
@@ -4909,7 +4977,8 @@ public class BillNumberGenerator {
         ReentrantLock lock = lockMap.computeIfAbsent(lockKey, k -> new ReentrantLock());
         lock.lock();
         try {
-            AdmissionNumber an = findAdmissionNumberRecord(admissionType, institution, institutionBased, shared, year);
+            AdmissionNumber an = lockCounterRow(
+                    findAdmissionNumberRecord(admissionType, institution, institutionBased, shared, year));
             Long previous;
             if (an == null) {
                 previous = seedLastAdmissionNumber(admissionType, institution, institutionBased, shared, year);
@@ -4971,7 +5040,8 @@ public class BillNumberGenerator {
         ReentrantLock lock = lockMap.computeIfAbsent(lockKey, k -> new ReentrantLock());
         lock.lock();
         try {
-            AdmissionNumber an = findAdmissionNumberRecord(admissionType, institution, institutionBased, shared, year);
+            AdmissionNumber an = lockCounterRow(
+                    findAdmissionNumberRecord(admissionType, institution, institutionBased, shared, year));
             if (an == null || an.getLastAdmissionNumber() == null
                     || an.getLastAdmissionNumber() != bhtLong) {
                 return false;
@@ -5012,8 +5082,8 @@ public class BillNumberGenerator {
         try {
             HashMap<String, Object> hm = new HashMap<>();
             hm.put("id", row.getId());
-            AdmissionNumber an = admissionNumberFacade.findFreshByJpql(
-                    "SELECT an FROM AdmissionNumber an WHERE an.id=:id", hm);
+            AdmissionNumber an = lockCounterRow(admissionNumberFacade.findFreshByJpql(
+                    "SELECT an FROM AdmissionNumber an WHERE an.id=:id", hm));
             if (an == null) {
                 throw new java.util.ConcurrentModificationException("Counter record no longer exists.");
             }
@@ -5029,6 +5099,24 @@ public class BillNumberGenerator {
         } finally {
             lock.unlock();
         }
+    }
+
+    /**
+     * Takes a database row lock (PESSIMISTIC_WRITE) on a counter row and returns
+     * the row read fresh under that lock (#26694). The JVM lock above serializes
+     * callers on one app server only; this lock also makes another app server on
+     * the same database wait. Each public counter method runs in its own
+     * transaction (the callers are CDI beans), so the lock is released when the
+     * method returns. A new row that is not yet saved has nothing to lock.
+     *
+     * @return the locked row, the same row when it has no id, null when the row
+     *         is null or no longer exists
+     */
+    AdmissionNumber lockCounterRow(AdmissionNumber an) {
+        if (an == null || an.getId() == null) {
+            return an;
+        }
+        return admissionNumberFacade.findWithLock(an.getId());
     }
 
     private AdmissionNumber findAdmissionNumberRecord(AdmissionType admissionType, Institution institution,

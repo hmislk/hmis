@@ -14,10 +14,13 @@
 
             <ui:define name="content">
                 <h:form>
-                    <p:panel header="Reprint"  rendered="#{!billController.printPreview}">
+                    <p:panel rendered="#{!billController.printPreview}">
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center w-100 gap-2">
-                                <h:outputText value="Payment For OPD Bill"/>
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fas fa-money-bill"/>
+                                    <h:outputText value="Payment For OPD Bill"/>
+                                </div>
                                 <div class="d-flex align-items-center gap-2">
                                     <p:inputText placeholder="Enter Comment" value="#{billController.comment}"/>
                                     <p:commandButton value="Pay" action="#{billController.saveBillOPDCredit}" ajax="false"
@@ -160,11 +163,21 @@
                     <h:panelGroup  rendered="#{billController.printPreview}">
                         <p:panel>
                             <f:facet name="header">
-                                <p:commandButton value="Back" class="ui-button-info ui-button-outlined" icon="fas fa-arrow-left" ajax="false" action="/opd_search_bill_to_pay" actionListener="#{billController.clear()}"  >
-                                </p:commandButton>
-                                <p:commandButton value="Print" class="ui-button-info" style="float: right" icon="fas fa-print" ajax="false" action="#"  >
-                                    <p:printer target="gpBillPreview" ></p:printer>
-                                </p:commandButton>
+                                <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fas fa-receipt"/>
+                                        <h:outputText value="Payment Receipt"/>
+                                    </div>
+                                    <div class="d-flex gap-2">
+                                        <p:commandButton value="Back" class="ui-button-info ui-button-outlined" icon="fas fa-arrow-left" ajax="false" action="/opd_search_bill_to_pay" actionListener="#{billController.clear()}"  >
+                                        </p:commandButton>
+                                    </div>
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <p:commandButton value="Print" class="ui-button-success" style="min-width:120px" icon="fas fa-print" ajax="false" action="#"  >
+                                            <p:printer target="gpBillPreview" ></p:printer>
+                                        </p:commandButton>
+                                    </div>
+                                </div>
 
                             </f:facet>
                             <div  class="justify-content-center" style="display: flex; justify-content: center; align-items: center; margin: auto;">
@@ -411,13 +424,13 @@
                                                 </tr>
 
 
-                                                <h:panelGroup rendered="#{billController.opdBill.referenceBill.balance gt 1}" >
+                                                <h:panelGroup rendered="#{billController.receiptBalanceAsAt(billController.opdBill) gt 1}" >
                                                     <tr>
                                                         <td class="totalsBlock" style="text-align: left; width: 60%;">
                                                             <h:outputLabel value="Balance" style="  text-align: right!important;  font-size: 15px!important;   "/>
                                                         </td>
                                                         <td class="totalsBlock" style="text-align: right; width: 40%; padding-right: 30px;">
-                                                            <h:outputLabel value="#{billController.opdBill.referenceBill.balance}"  style=" font-weight: bold ; text-align: right!important; font-size: 15px!important;    ">
+                                                            <h:outputLabel value="#{billController.receiptBalanceAsAt(billController.opdBill)}"  style=" font-weight: bold ; text-align: right!important; font-size: 15px!important;    ">
                                                                 <f:convertNumber pattern="#,#00.00" />
                                                             </h:outputLabel>
                                                         </td>

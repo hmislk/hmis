@@ -94,6 +94,16 @@ $env:JAVA_HOME="<path-to-jdk>"
   failed redeploy: stop the domain, delete only `applications/<app>` and
   `generated/*/<app>`, start the domain, deploy once. With one local app, e2e
   runs are serial.
+- **Check that the war holds the code under test.** A reused war, or an older war
+  with files zipped in, can miss a change that merged later. Before the first click,
+  check the deployed classes for each change the test depends on, for example
+  `unzip -p <war> WEB-INF/classes/<package>/<Class>.class | strings | grep -c <new method or message>`.
+  On 7 Dec 2026 a war built before a guard merged ran the old code, and two
+  clicks wrote test data that had to be restored.
+- **A config row written straight to the database needs a redeploy.** The app reads
+  options at start-up. Before your write, a page may already have created the key
+  with its default value. Read the key's rows after the redeploy, and retire any
+  second active row.
 - **Credentials.** Never write a password into a helper script or file, and
   never `cat`/`grep`/`sed` a file that may hold one. Query with
   `mysql --defaults-extra-file=<file>` without reading the file.

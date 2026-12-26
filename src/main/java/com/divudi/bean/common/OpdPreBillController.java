@@ -28,6 +28,10 @@ import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.core.entity.*;
 import com.divudi.service.StaffService;
+import com.divudi.service.patient.PatientSaveService;
+import com.divudi.service.patient.RetiredPatientException;
+import com.divudi.service.FlatRateDiscountService;
+import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.entity.hr.WorkingTime;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
@@ -82,6 +86,8 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
     private PersonFacade personFacade;
     @EJB
     private PatientFacade patientFacade;
+    @EJB
+    PatientSaveService patientSaveService;
     @EJB
     private BillComponentFacade billComponentFacade;
     @EJB
@@ -635,11 +641,13 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         this.sessionDate = sessionDate;
     }
 
+    /**
+     * The patient record decides: a foreign patient is marked, a local one is
+     * not. The bean field is used only while no patient is selected.
+     */
     public boolean isForeigner() {
-        if (configOptionApplicationController.getBooleanValueByKey("Save the Patient with Patient Status")) {
-            if (patient != null) {
-                foreigner = patient.getPerson().isForeigner();
-            }
+        if (patient != null && patient.getPerson() != null) {
+            return patient.getPerson().isForeigner();
         }
         return foreigner;
     }
@@ -721,6 +729,22 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         lstBillItemsPrint = lstBillItems;
     }
 
+    /** True when the selected patient is retired in the database or the check failed; the settle must stop (#26631). */
+    private boolean patientRetiredOrUnchecked() {
+        try {
+            Patient p = getPatient();
+            if (getPatientFacade().isRetiredInDatabase(p == null ? null : p.getId())) {
+                JsfUtil.addErrorMessage(PatientFacade.RETIRED_PATIENT_MESSAGE);
+                return true;
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.WARNING, "Patient retired check failed", e);
+            JsfUtil.addErrorMessage(PatientFacade.PATIENT_CHECK_FAILED_MESSAGE);
+            return true;
+        }
+        return false;
+    }
+
     private Patient savePatient(Patient p) {
 
         if (p == null) {
@@ -733,34 +757,37 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         if (p.getPerson().getId() == null) {
             p.getPerson().setCreater(sessionController.getLoggedUser());
             p.getPerson().setCreatedAt(new Date());
-            if (p.getId() != null) {
-                // Existing patient: the patient is merged below, which cascades a merge, so a
-                // brand-new person still has to be persisted here.
-                personFacade.create(p.getPerson());
-            }
-            // New patient: the person is persisted by the cascade from patientFacade.create(p)
-            // below. Persisting it here too leaves an unreferenced duplicate PERSON row
-            // (#23887).
-        } else {
-            personFacade.edit(p.getPerson());
+            // The person is saved by the shared patient save (#23887, #26631).
         }
 
         if (p.getId() == null) {
             p.setCreater(sessionController.getLoggedUser());
             p.setCreatedAt(new Date());
-            patientFacade.create(p);
-        } else {
-            patientFacade.edit(p);
         }
+        // Existing patient: locked, checked and written in one step; throws RetiredPatientException.
+        patientSaveService.saveChecked(p, false);
 
         return p;
     }
 
     public String settleBill() {
+        if (flatRateDiscountService.isFlatRateApplied(paymentScheme)) {
+            // The rate of a flat rate scheme is final at Settle (#26591).
+            calTotals();
+        }
         if (errorCheck()) {
             return null;
         }
-        savePatient(getPatient());
+        // Before any write: the patient may have been merged after it was selected (#26631).
+        if (patientRetiredOrUnchecked()) {
+            return null;
+        }
+        try {
+            savePatient(getPatient());
+        } catch (RetiredPatientException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return null;
+        }
         if (getBillBean().checkDepartment(getLstBillEntries()) == 1) {
             PreBill newPreBill = new PreBill();
             PreBill b = saveBill(lstBillEntries.get(0).getBillItem().getItem().getDepartment(), newPreBill);
@@ -1360,6 +1387,8 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
 
     @Inject
     PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
 
     public PriceMatrixController getPriceMatrixController() {
         return priceMatrixController;
@@ -1387,6 +1416,10 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         double billGross = 0.0;
         double billNet = 0.0;
 
+        // A flat rate scheme (#26591): one rate for the whole bill, chosen by its gross total.
+        boolean flatRate = flatRateDiscountService.isFlatRateApplied(paymentScheme);
+        PaymentSchemeDiscount flatRateOfBill = flatRate ? flatRateOfBillEntries() : null;
+
         for (BillEntry be : getLstBillEntries()) {
             //////// // System.out.println("bill item entry");
             double entryGross = 0.0;
@@ -1406,8 +1439,10 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
                     item = bf.getBillItem().getItem();
                 }
 
-                priceMatrix = getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, department, item);
-                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, getCreditCompany(), priceMatrix);
+                priceMatrix = flatRate ? flatRateOfBill
+                        : getPriceMatrixController().getPaymentSchemeDiscount(paymentMethod, paymentScheme, department, item);
+                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme,
+                        flatRate ? null : getCreditCompany(), priceMatrix);
 
                 entryGross += bf.getFeeGrossValue();
                 entryNet += bf.getFeeValue();
@@ -1418,6 +1453,7 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
 
             bi.setDiscount(entryDis);
             bi.setGrossValue(entryGross);
+            bi.syncRateWithGrossValue();
             bi.setNetValue(entryNet);
 
             //////// // System.out.println("item is " + bi.getItem().getName());
@@ -1456,6 +1492,22 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         //      //////// // System.out.println("bill tot is " + billGross);
     }
 
+    // Works out the gross values without a discount and returns the flat rate range of the range total.
+    private PaymentSchemeDiscount flatRateOfBillEntries() {
+        boolean discountableOnly = flatRateDiscountService.isRangeByDiscountableTotal();
+        double rangeTotal = 0.0;
+        for (BillEntry be : getLstBillEntries()) {
+            for (BillFee bf : be.getLstBillFees()) {
+                getBillBean().setBillFees(bf, isForeigner(), paymentMethod, paymentScheme, null, null);
+                if (discountableOnly && !bf.getBillItem().getItem().isDiscountAllowed()) {
+                    continue;
+                }
+                rangeTotal += bf.getFeeGrossValue();
+            }
+        }
+        return flatRateDiscountService.fetchFlatRate(paymentScheme, paymentMethod, rangeTotal);
+    }
+
     public void reloadCurrentlyWorkingStaff() {
         List<WorkingTime> wts = workingTimeController.findCurrentlyActiveWorkingTimes();
         currentlyWorkingStaff = new ArrayList<>();
@@ -1480,14 +1532,42 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
 
     }
 
-    public void markAsForeigner() {
-        setForeigner(true);
+    /**
+     * Saves the Local/Foreigner choice on the patient record. An existing
+     * Person is saved now. A new, unsaved Person keeps the value and is saved
+     * with the patient.
+     */
+    private boolean saveForeignerOnPatient(boolean value) {
+        if (patient == null || patient.getPerson() == null) {
+            JsfUtil.addErrorMessage("Need to Add Patient first ..! ");
+            return false;
+        }
+        Person person = patient.getPerson();
+        person.setForeigner(value);
+        foreigner = value;
+        if (person.getId() != null) {
+            getPersonFacade().edit(person);
+        }
+        return true;
+    }
+
+    public void foreignerChanged() {
+        if (patient != null && patient.getPerson() != null) {
+            saveForeignerOnPatient(patient.getPerson().isForeigner());
+        }
         calTotals();
     }
 
+    public void markAsForeigner() {
+        if (saveForeignerOnPatient(true)) {
+            calTotals();
+        }
+    }
+
     public void markAsLocal() {
-        setForeigner(false);
-        calTotals();
+        if (saveForeignerOnPatient(false)) {
+            calTotals();
+        }
     }
 
     public void prepareNewBill() {

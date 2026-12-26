@@ -31,13 +31,13 @@
                                           styleClass="text-danger fw-bold" />
                         </p:panel>
 
-                        <p:panel styleClass="alignTop" rendered="#{inwardSearch.patient.person ne null and inwardSearch.bill ne null and (inwardSearch.bill.approveAt ne null or webUserController.hasPrivilege('InwardFinalBillViewUnapproved') or webUserController.hasPrivilege('InwardFinalBillApprove'))}" class="">
+                        <p:panel styleClass="alignTop sticky-panel-header" rendered="#{inwardSearch.patient.person ne null and inwardSearch.bill ne null and (inwardSearch.bill.approveAt ne null or webUserController.hasPrivilege('InwardFinalBillViewUnapproved') or webUserController.hasPrivilege('InwardFinalBillApprove'))}">
                             <f:facet name="header">
                                 <div class="d-flex justify-content-between align-items-center w-100">
                                     <!-- LEFT: title -->
                                     <div class="d-flex align-items-center gap-2">
                                         <h:outputText styleClass="fas fa-print"></h:outputText>
-                                        <h:outputLabel value="Final Bill"></h:outputLabel>
+                                        <h:outputText value="Final Bill"></h:outputText>
                                     </div>
 
                                     <!-- CENTER: entity navigation -->
@@ -60,7 +60,8 @@
                                     <!-- RIGHT: actions, left = least important -->
                                     <div class="d-flex gap-2 align-items-center">
                                         <p:selectBooleanCheckbox value="#{inwardSearch.showOrginalBill}"
-                                                                 label="Show Original Bill" itemLabel="Show Original Bill">
+                                                                 label="Show Original Bill" itemLabel="Show Original Bill"
+                                                                 title="Show the original bill">
                                             <p:ajax process="@this" update="@all"/>
                                         </p:selectBooleanCheckbox>
                                         <p:commandButton
@@ -70,7 +71,8 @@
                                             value="To Cancel Bill"
                                             title="Go to cancel this final bill"
                                             action="inward_cancel_bill_final?faces-redirect=true"
-                                            disabled="#{inwardSearch.bill.cancelled or inwardSearch.billACancellationBill}"  />
+                                            rendered="#{not inwardSearch.bill.cancelled}"
+                                            disabled="#{inwardSearch.billACancellationBill}"  />
                                         <p:commandButton
                                             ajax="false"
                                             icon="fa fa-plus"
@@ -85,7 +87,8 @@
                                             value="Process Bill"
                                             title="Reload the bill"
                                             action="#"
-                                            ajax="false" />
+                                            ajax="false"
+                                            rendered="#{not inwardSearch.bill.cancelled}" />
                                     </div>
                                 </div>
 
@@ -111,7 +114,10 @@
 
                             </f:facet>
 
-
+                            <h:panelGroup layout="block" styleClass="alert alert-danger" rendered="#{inwardSearch.bill.cancelled}">
+                                <h:outputText styleClass="fas fa-ban me-2"></h:outputText>
+                                <h:outputText value="This final bill is cancelled. It cannot be printed." styleClass="fw-bold"/>
+                            </h:panelGroup>
 
                             <!-- <div class="row" >
                                                             <div class="col-md-6">
@@ -182,10 +188,10 @@
                                 <div class="col-lg-4">
                                     <p:panel>
                                         <f:facet name="header">
-                                            <div class="d-flex justify-content-between">
-                                                <div class="d-flex gap-2 mt-2">
-                                                    <i Class="fa fa-file-invoice mt-1"></i>
-                                                    <h:outputLabel value="Bill Details" ></h:outputLabel>
+                                            <div class="d-flex justify-content-between align-items-center w-100">
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <h:outputText styleClass="fa fa-file-invoice"></h:outputText>
+                                                    <h:outputText value="Bill Details"></h:outputText>
                                                 </div>
                                                 <div>
                                                     <p:commandButton
@@ -296,7 +302,8 @@
                                                             ajax="false"
                                                             icon="fa fa-pencil"
                                                             id="edit_credit_limit"
-                                                            class="ui-button-warning"
+                                                            styleClass="ui-button-warning"
+                                                            title="Edit Credit Limit"
                                                             action="#{inwardSearch.edit()}">
                                                         </p:commandButton>
                                                     </div>
@@ -349,9 +356,6 @@
                                 </div>
                             </div>
 
-                            <h:panelGroup layout="block" styleClass="alert alert-danger" rendered="#{inwardSearch.bill.cancelled}">
-                                <h:outputText value="This final bill is cancelled. It cannot be printed."/>
-                            </h:panelGroup>
                             <p:tabView rendered="#{inwardSearch.bill.approveAt eq null and not inwardSearch.bill.cancelled}">
                                 <p:tab title="Final Bill"  >
 
@@ -372,7 +376,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Hospital Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="finalOriginalBillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -403,7 +407,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Hospital Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="finalDuplicateBillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -439,7 +443,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Hospital Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="originalHospitalBillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -469,7 +473,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Hospital Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="duplicateHospitalBillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -498,7 +502,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Professional Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="originalProfessionalBillBillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -522,7 +526,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Professional Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="duplicateProfessionalBillBillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -557,7 +561,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Final Bill Summary"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="OriginalFinalBillSummaryPriview" ></p:printer>
                                                             </p:commandButton>
@@ -592,7 +596,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Final Bill Summary"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="duplicateFinalBillSummaryPriview" ></p:printer>
                                                             </p:commandButton>
@@ -624,7 +628,7 @@
                                                     <p:commandButton
                                                         icon="fa fa-print"
                                                         value="Credit Company Letter"
-                                                        class="ui-button-info"
+                                                        styleClass="ui-button-info"
                                                         ajax="false">
                                                         <p:printer target="creditCompanyLetterPriview" ></p:printer>
                                                     </p:commandButton>
@@ -662,7 +666,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Custom Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="originalCustom2BillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -686,7 +690,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Custom Bill"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="duplicateCustom2BillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -715,7 +719,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Custom Bill 2"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="originalCustom3BillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -739,7 +743,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Custom Bill 2"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="duplicateCustom3BillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -768,7 +772,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Custom Bill 3"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 type="button"
                                                                 onclick="printCustom4Bill('#{p:resolveFirstComponentWithId('originalCustom4BillPriview',view).clientId}', '#{resource['js:paged.polyfill.js']}'); return false;" />
                                                                 <p:commandButton styleClass="ui-button-info" id="btnFinalRawTextOriginal"
@@ -797,7 +801,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Custom Bill 3"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 type="button"
                                                                 onclick="printCustom4Bill('#{p:resolveFirstComponentWithId('duplicateCustom4BillPriview',view).clientId}', '#{resource['js:paged.polyfill.js']}'); return false;" />
                                                         </div>
@@ -921,7 +925,11 @@
 
                                             <h:panelGroup id="reprintC4ClaimPatient" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
-                                                <bi:finalBillCustomBill4 bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" duplicate="false" showProfessional="true"/>
+                                                <bi:finalBillCustomBill4 
+                                                    headerText="**Final Bill Original**"
+                                                    bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" 
+                                                    duplicate="false" 
+                                                    showProfessional="true"/>
                                             </h:panelGroup>
                                             <h:panelGroup id="reprintC4ClaimHospital" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
@@ -963,7 +971,11 @@
 
                                             <h:panelGroup id="reprintC4NoClaimPatient" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
-                                                <bi:finalBillCustomBill4 bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" duplicate="false" showProfessional="false"/>
+                                                <bi:finalBillCustomBill4
+                                                    headerText="**Final Bill Original**"
+                                                    bill="#{inwardSearch.showOrginalBill ? inwardSearch.bill.referenceBill : inwardSearch.bill}" 
+                                                    duplicate="false" 
+                                                    showProfessional="false"/>
                                             </h:panelGroup>
                                             <h:panelGroup id="reprintC4NoClaimHospital" styleClass="noBorder customBill4Wrapper">
                                                 <bi:unapprovedHeading bill="#{inwardSearch.bill}" />
@@ -991,7 +1003,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Bundled Custom 1"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="originalBundledCustom1BillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -1015,7 +1027,7 @@
                                                             <p:commandButton
                                                                 icon="fa fa-print"
                                                                 value="Bundled Custom 1"
-                                                                class="ui-button-info"
+                                                                styleClass="ui-button-info"
                                                                 ajax="false">
                                                                 <p:printer target="duplicateBundledCustom1BillPriview" ></p:printer>
                                                             </p:commandButton>
@@ -1092,13 +1104,13 @@
                                                     <p:commandButton
                                                         value="Apply &amp; Close"
                                                         icon="fas fa-save"
-                                                        class="ui-button-success"
+                                                        styleClass="ui-button-success"
                                                         ajax="false"
                                                         action="#{bhtSummeryController.saveCustom2Config}" />
                                                     <p:commandButton
                                                         value="Cancel"
                                                         icon="fas fa-times"
-                                                        class="ui-button-secondary"
+                                                        styleClass="ui-button-secondary"
                                                         onclick="PF('custom2ConfigDialog').hide(); return false;"
                                                         type="button" />
                                                 </div>
