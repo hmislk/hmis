@@ -1,0 +1,19 @@
+{
+  "version": "v2.52.0",
+  "description": "Add SMS.SENDINGSTARTEDAT, the time a sender claimed a queued SMS, if missing",
+  "githubIssue": "27066",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-23",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["sms"],
+  "affectedModules": ["Channelling"],
+  "preRequisites": [
+    "Run migration.sql by hand on the database BEFORE deploying a build that maps this field.",
+    "Idempotent; changes no data. The new column is nullable."
+  ],
+  "migrationSteps": [
+    {"description": "Add the SENDINGSTARTEDAT column to SMS"}
+  ],
+  "rollbackNotes": ["rollback.sql changes nothing: drop the column by hand only after checking."]
+}

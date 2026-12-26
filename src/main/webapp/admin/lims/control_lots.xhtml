@@ -1,0 +1,580 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/admin/lims/index.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+
+    <ui:define name="subcontent">
+
+        <h:panelGroup layout="block" rendered="#{not webUserController.hasPrivilege('LabQualityControlSetup')}">
+            <h:outputText value="You do not have the privilege for this page." />
+        </h:panelGroup>
+
+        <h:panelGroup layout="block" rendered="#{webUserController.hasPrivilege('LabQualityControlSetup')}">
+            <style>
+                /* The fields scroll in a low window. The message and the buttons stay visible. */
+                .control-dialog {
+                    display: flex;
+                    flex-direction: column;
+                    max-height: calc(100vh - 8rem);
+                }
+                .control-dialog-fields {
+                    flex: 0 1 auto;
+                    min-height: 0;
+                    overflow-y: auto;
+                    padding: 0 .25rem;
+                }
+                .control-dialog .ui-panelgrid {
+                    table-layout: fixed;
+                }
+                .control-dialog .ui-panelgrid-cell {
+                    overflow-wrap: anywhere;
+                }
+                /* A long name ends before the arrow of the closed box. */
+                .control-dialog .ui-selectonemenu-label {
+                    text-overflow: ellipsis;
+                }
+                /* The open lists are outside the dialog. A long name goes on the next line. */
+                .control-dialog-list {
+                    max-width: min(620px, 95vw);
+                }
+                .control-dialog-list .ui-selectonemenu-item {
+                    white-space: normal;
+                    overflow-wrap: anywhere;
+                }
+                /* Six weeks and the time must fit in a low window. */
+                body .ui-datepicker.control-dialog-calendar table th, body .ui-datepicker.control-dialog-calendar table td {
+                    padding: .1rem;
+                }
+            </style>
+
+            <h:form id="frmLots">
+                <h:panelGroup id="gpAlerts" layout="block">
+                    <h:panelGroup layout="block" styleClass="alert alert-danger py-2 mb-2" rendered="#{labControlLotController.expiredCount gt 0}">
+                        <h:outputText styleClass="fa fa-circle-exclamation me-2" />
+                        <h:outputText value="Active control lots past the expiry date: #{labControlLotController.expiredCount}. Do not use them. Add the new lot and make the old one inactive." />
+                    </h:panelGroup>
+                    <h:panelGroup layout="block" styleClass="alert alert-warning py-2 mb-2" rendered="#{labControlLotController.nearExpiryCount gt 0}">
+                        <h:outputText styleClass="fa fa-triangle-exclamation me-2" />
+                        <h:outputText value="Active control lots that expire in #{labControlLotController.expiryWarningDays} days or less: #{labControlLotController.nearExpiryCount}." />
+                    </h:panelGroup>
+                    <h:panelGroup layout="block" styleClass="alert alert-warning py-2 mb-2" rendered="#{not empty labControlLotController.lotWarnings}">
+                        <h:outputText styleClass="d-block fw-bold" value="The lot is saved. Check these points:" />
+                        <ui:repeat value="#{labControlLotController.lotWarnings}" var="w">
+                            <h:outputText styleClass="d-block" value="#{w}" />
+                        </ui:repeat>
+                    </h:panelGroup>
+                </h:panelGroup>
+
+                <p:panel>
+                    <f:facet name="header">
+                        <div class="d-flex justify-content-between align-items-center w-100">
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-boxes-stacked" />
+                                <h:outputText value="Control Lots" />
+                            </div>
+                            <div class="d-flex gap-2">
+                                <p:commandButton id="btnMaterials"
+                                                 value="Control Materials"
+                                                 icon="fa fa-vial"
+                                                 title="Open the control materials"
+                                                 ajax="false"
+                                                 immediate="true"
+                                                 styleClass="ui-button-info ui-button-outlined"
+                                                 action="#{labControlMaterialController.navigateToControlMaterials()}" />
+                            </div>
+                            <div class="d-flex gap-2 align-items-center">
+                                <p:commandButton id="btnAddLot"
+                                                 value="Add Lot"
+                                                 icon="fa fa-plus"
+                                                 title="Add one level of a control lot"
+                                                 styleClass="ui-button-success"
+                                                 style="min-width:120px"
+                                                 action="#{labControlLotController.prepareAddLot()}"
+                                                 process="@this"
+                                                 update=":frmLotDialog:gpLot :frmLots:gpAlerts">
+                                    <p:resetInput target=":frmLotDialog:gpLot" />
+                                </p:commandButton>
+                            </div>
+                        </div>
+                    </f:facet>
+
+                    <p:dataTable id="tblLots"
+                                 value="#{labControlLotController.lots}"
+                                 var="l"
+                                 rowKey="#{l.id}"
+                                 rows="20"
+                                 paginator="true"
+                                 paginatorPosition="bottom"
+                                 paginatorAlwaysVisible="false"
+                                 rowStyleClass="#{l eq labControlLotController.selectedLot ? 'ui-state-highlight' : ''}"
+                                 styleClass="p-datatable-sm"
+                                 tableStyle="min-width:59rem"
+                                 size="small"
+                                 emptyMessage="No control lots. Add the control material first, then click Add Lot.">
+                        <p:column headerText="Material" sortBy="#{l.material.name}" filterBy="#{l.material.name}" filterMatchMode="contains" styleClass="text-break">
+                            <h:outputText value="#{l.material.name}" />
+                            <h:outputText styleClass="ms-1 text-secondary" value="(#{l.material.materialType.label})" rendered="#{l.material.materialType eq 'CALIBRATOR'}" />
+                        </p:column>
+                        <p:column headerText="Lot Number" sortBy="#{l.lotNumber}" filterBy="#{l.lotNumber}" filterMatchMode="contains" width="7.5rem" styleClass="text-break">
+                            <h:outputText value="#{l.lotNumber}" />
+                        </p:column>
+                        <p:column headerText="Level" sortBy="#{l.controlLevel}" width="4.5rem" styleClass="text-break">
+                            <h:outputText value="#{l.controlLevel}" />
+                        </p:column>
+                        <p:column headerText="Sample Number" sortBy="#{l.registeredSampleNumber}" width="7.5rem" styleClass="text-break">
+                            <h:outputText value="#{l.registeredSampleNumber}" rendered="#{not empty l.registeredSampleNumber}" />
+                            <h:outputText value="Not set" styleClass="text-secondary" rendered="#{empty l.registeredSampleNumber}" />
+                        </p:column>
+                        <p:column headerText="Expiry Date" sortBy="#{l.expiryDate}" width="9.25rem">
+                            <h:outputText value="#{l.expiryDate}">
+                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                            </h:outputText>
+                            <h:outputText styleClass="badge bg-danger d-block mt-1" value="#{labControlLotController.getExpiryText(l)}"
+                                          rendered="#{labControlLotController.getExpiryStatus(l) eq 'EXPIRED'}" />
+                            <h:outputText styleClass="badge bg-warning text-dark d-block mt-1" value="#{labControlLotController.getExpiryText(l)}"
+                                          rendered="#{labControlLotController.getExpiryStatus(l) eq 'NEAR_EXPIRY'}" />
+                            <h:panelGroup layout="block" styleClass="small text-secondary" rendered="#{l.openDate ne null}">
+                                <h:outputText value="Opened " />
+                                <h:outputText value="#{l.openDate}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
+                                </h:outputText>
+                            </h:panelGroup>
+                        </p:column>
+                        <p:column headerText="Active" sortBy="#{l.active}" width="4.5rem" styleClass="text-center">
+                            <h:outputText value="#{l.active ? 'Yes' : 'No'}" />
+                        </p:column>
+                        <p:column headerText="Actions" width="8.5rem" styleClass="text-center">
+                            <p:commandButton id="btnTargets"
+                                             icon="fa fa-bullseye"
+                                             title="Show the targets of this lot"
+                                             styleClass="ui-button-info ui-button-sm"
+                                             action="#{labControlLotController.openTargets()}"
+                                             process="@this"
+                                             update=":frmLots:gpAlerts :frmLots:tblLots :frmTargets:gpTargets :growl">
+                                <f:param name="lotId" value="#{l.id}" />
+                            </p:commandButton>
+                            <p:commandButton id="btnEditLot"
+                                             icon="fa fa-pencil"
+                                             title="Edit this lot"
+                                             styleClass="ui-button-warning ui-button-sm ms-1"
+                                             action="#{labControlLotController.prepareEditLot()}"
+                                             process="@this"
+                                             update=":frmLotDialog:gpLot :frmLots:gpAlerts :frmLots:tblLots :growl">
+                                <f:param name="lotId" value="#{l.id}" />
+                                <p:resetInput target=":frmLotDialog:gpLot" />
+                            </p:commandButton>
+                            <p:commandButton id="btnRetireLot"
+                                             icon="fa fa-trash"
+                                             title="Retire this lot"
+                                             styleClass="ui-button-danger ui-button-sm ms-1"
+                                             action="#{labControlLotController.prepareRetireLot()}"
+                                             process="@this"
+                                             update=":frmRetireDialog:gpRetire :frmLots:gpAlerts :frmLots:tblLots :growl">
+                                <f:param name="lotId" value="#{l.id}" />
+                                <p:resetInput target=":frmRetireDialog:gpRetire" />
+                            </p:commandButton>
+                        </p:column>
+                    </p:dataTable>
+                </p:panel>
+            </h:form>
+
+            <h:form id="frmTargets">
+                <!-- The target buttons call these commands. A button of a list that a different tab
+                     changed does not exist on the server, and then its click gives no message. -->
+                <p:remoteCommand name="rcAddTarget"
+                                 action="#{labControlLotController.prepareAddTarget()}"
+                                 process="@this"
+                                 update=":frmTargetDialog:gpTarget :frmTargets:gpTargets :frmLots:gpAlerts :frmLots:tblLots :growl">
+                    <p:resetInput target=":frmTargetDialog:gpTarget" />
+                </p:remoteCommand>
+                <p:remoteCommand name="rcChangeTarget"
+                                 action="#{labControlLotController.prepareChangeTarget()}"
+                                 process="@this"
+                                 update=":frmTargetDialog:gpTarget :frmTargets:gpTargets :frmLots:gpAlerts :frmLots:tblLots :growl">
+                    <p:resetInput target=":frmTargetDialog:gpTarget" />
+                </p:remoteCommand>
+                <p:remoteCommand name="rcRetireTarget"
+                                 action="#{labControlLotController.prepareRetireTarget()}"
+                                 process="@this"
+                                 update=":frmRetireDialog:gpRetire :frmTargets:gpTargets :frmLots:gpAlerts :frmLots:tblLots :growl">
+                    <p:resetInput target=":frmRetireDialog:gpRetire" />
+                </p:remoteCommand>
+                <h:panelGroup id="gpTargets" layout="block" styleClass="mt-3">
+                    <p:panel rendered="#{labControlLotController.selectedLot ne null}">
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-bullseye" />
+                                    <h:outputText value="Targets: #{labControlLotController.selectedLot.material.name}, lot #{labControlLotController.selectedLot.lotNumber}, level #{labControlLotController.selectedLot.controlLevel}" />
+                                </div>
+                                <div class="d-flex gap-3 align-items-center">
+                                    <p:selectBooleanCheckbox id="chkHistory"
+                                                             value="#{labControlLotController.showTargetHistory}"
+                                                             itemLabel="Show replaced and retired targets"
+                                                             title="Show all targets of this lot">
+                                        <p:ajax process="@this" update=":frmTargets:gpTargets" />
+                                    </p:selectBooleanCheckbox>
+                                    <p:commandButton id="btnAddTarget"
+                                                     value="Add Target"
+                                                     icon="fa fa-plus"
+                                                     title="Add a target for one test on one analyzer"
+                                                     styleClass="ui-button-success"
+                                                     style="min-width:120px"
+                                                     rendered="#{labControlLotController.targetsAllowed}"
+                                                     type="button"
+                                                     onclick="rcAddTarget([{name: 'lotId', value: '#{labControlLotController.selectedLot.id}'}]);" />
+                                </div>
+                            </div>
+                        </f:facet>
+
+                        <h:outputText styleClass="d-block mb-2 text-secondary"
+                                      value="Targets are for control materials only. This lot is a calibrator."
+                                      rendered="#{not labControlLotController.targetsAllowed}" />
+
+                        <p:dataTable id="tblTargets"
+                                     value="#{labControlLotController.targets}"
+                                     var="t"
+                                     rowKey="#{t.id}"
+                                     rows="50"
+                                     paginator="true"
+                                     paginatorPosition="bottom"
+                                     paginatorAlwaysVisible="false"
+                                     styleClass="p-datatable-sm"
+                                     tableStyle="min-width:61rem"
+                                     size="small"
+                                     emptyMessage="No targets in force or planned.">
+                            <p:column headerText="Test Code" width="6rem" styleClass="text-break">
+                                <h:outputText value="#{t.testCode}" />
+                            </p:column>
+                            <p:column headerText="Department Analyzer" styleClass="text-break">
+                                <h:outputText value="#{labControlLotController.describeAnalyzer(t.departmentAnalyzer)}" />
+                            </p:column>
+                            <p:column headerText="Mean" width="7rem" styleClass="text-end text-break">
+                                <h:outputText value="#{t.targetMean}">
+                                    <f:convertNumber minFractionDigits="0" maxFractionDigits="6" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="SD" width="5rem" styleClass="text-end text-break">
+                                <h:outputText value="#{t.targetSd}">
+                                    <f:convertNumber minFractionDigits="0" maxFractionDigits="6" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Unit" width="4rem" styleClass="text-break">
+                                <h:outputText value="#{t.unit}" />
+                            </p:column>
+                            <p:column headerText="Start" width="6.5rem">
+                                <h:outputText value="#{t.fromDate}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Status and Source" width="7rem">
+                                <h:outputText styleClass="badge #{labControlLotController.getTargetStatus(t) eq 'IN_FORCE' ? 'bg-success' : (labControlLotController.getTargetStatus(t) eq 'PLANNED' ? 'bg-info text-dark' : 'bg-secondary')}"
+                                              value="#{labControlLotController.getTargetStatus(t).label}" />
+                                <h:outputText styleClass="d-block mt-1 small text-secondary" value="#{t.source.label}" />
+                            </p:column>
+                            <p:column headerText="Actions" width="5.25rem" styleClass="text-center">
+                                <h:panelGroup rendered="#{labControlLotController.isChangeable(t)}">
+                                    <p:commandButton id="btnChangeTarget"
+                                                     icon="fa fa-pencil"
+                                                     title="Change this target. The change makes a new record."
+                                                     styleClass="ui-button-warning ui-button-sm"
+                                                     type="button"
+                                                     onclick="rcChangeTarget([{name: 'lotId', value: '#{t.controlLot.id}'}, {name: 'targetId', value: '#{t.id}'}]);" />
+                                    <p:commandButton id="btnRetireTarget"
+                                                     icon="fa fa-trash"
+                                                     title="Retire this target"
+                                                     styleClass="ui-button-danger ui-button-sm ms-1"
+                                                     type="button"
+                                                     onclick="rcRetireTarget([{name: 'lotId', value: '#{t.controlLot.id}'}, {name: 'targetId', value: '#{t.id}'}]);" />
+                                </h:panelGroup>
+                            </p:column>
+                        </p:dataTable>
+                    </p:panel>
+                </h:panelGroup>
+            </h:form>
+
+            <h:form id="frmLotDialog">
+                <p:dialog id="dlgLot" widgetVar="dlgLot" header="Control Lot"
+                          modal="true" resizable="false" responsive="true" closeOnEscape="true" width="620">
+                    <h:panelGroup id="gpLot" layout="block" styleClass="control-dialog">
+                        <h:inputHidden id="hidLotKey" value="#{labControlLotController.lotKey}" />
+                        <h:panelGroup layout="block" styleClass="alert alert-danger py-2" rendered="#{not empty labControlLotController.lotError}">
+                            <h:outputText value="#{labControlLotController.lotError}" />
+                        </h:panelGroup>
+                        <div class="control-dialog-fields">
+                            <h:panelGroup layout="block" rendered="#{labControlLotController.draftLot ne null}">
+                                <h:outputText styleClass="d-block mb-2 text-secondary"
+                                              value="This lot has targets, so the material, lot number and level cannot change."
+                                              rendered="#{labControlLotController.draftLotFixed}" />
+                                <p:panelGrid columns="2" layout="tabular"
+                                             columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
+                                    <p:outputLabel for="cmbMaterial" value="Material" />
+                                    <p:selectOneMenu id="cmbMaterial" autoWidth="false" value="#{labControlLotController.draftLot.material}"
+                                                     disabled="#{labControlLotController.draftLotFixed}"
+                                                     filter="true" filterMatchMode="contains"
+                                                     styleClass="w-100" panelStyleClass="control-dialog-list">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{labControlLotController.materials}" var="mt" itemValue="#{mt}" itemLabel="#{mt.name} (#{mt.materialType.label})" />
+                                    </p:selectOneMenu>
+
+                                    <p:outputLabel for="txtLotNumber" value="Lot Number" />
+                                    <p:inputText id="txtLotNumber" value="#{labControlLotController.draftLot.lotNumber}"
+                                                 disabled="#{labControlLotController.draftLotFixed}"
+                                                 autocomplete="off" styleClass="w-100" />
+
+                                    <p:outputLabel for="txtLevel" value="Level" />
+                                    <p:inputText id="txtLevel" value="#{labControlLotController.draftLot.controlLevel}"
+                                                 disabled="#{labControlLotController.draftLotFixed}"
+                                                 placeholder="For example 1, 2, Normal or High"
+                                                 title="Add one record for each level of the lot"
+                                                 autocomplete="off" styleClass="w-100" />
+
+                                    <p:outputLabel for="txtSampleNumber" value="Registered Sample Number" />
+                                    <h:panelGroup layout="block">
+                                        <p:inputText id="txtSampleNumber" value="#{labControlLotController.draftLot.registeredSampleNumber}"
+                                                     autocomplete="off" styleClass="w-100" />
+                                        <h:outputText styleClass="d-block mt-1 small text-secondary"
+                                                      value="Enter the number exactly as it arrives from the analyzer. Some middleware programs cut it at the first &quot;-&quot;, &quot;_&quot; or space. Use a number with letters, because a later patient sample can get a number that has digits only." />
+                                    </h:panelGroup>
+
+                                    <p:outputLabel for="dpExpiry" value="Expiry Date" />
+                                    <p:datePicker id="dpExpiry" value="#{labControlLotController.draftLot.expiryDate}"
+                                                  pattern="#{sessionController.applicationPreference.longDateFormat}"
+                                                  readonlyInput="true" monthNavigator="true" yearNavigator="true" yearRange="c-5:c+10"
+                                                  styleClass="w-100" />
+
+                                    <p:outputLabel for="dpOpen" value="Open Date" />
+                                    <p:datePicker id="dpOpen" value="#{labControlLotController.draftLot.openDate}"
+                                                  pattern="#{sessionController.applicationPreference.longDateFormat}"
+                                                  readonlyInput="true" showButtonBar="true"
+                                                  styleClass="w-100" />
+
+                                    <p:outputLabel for="chkActive" value="Active" />
+                                    <p:selectBooleanCheckbox id="chkActive" value="#{labControlLotController.draftLot.active}" />
+                                </p:panelGrid>
+                            </h:panelGroup>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <p:commandButton id="btnLotCancel"
+                                             value="Cancel"
+                                             icon="fa fa-times"
+                                             title="Close without saving"
+                                             styleClass="ui-button-secondary"
+                                             type="button"
+                                             onclick="PF('dlgLot').hide();" />
+                            <p:commandButton id="btnLotSave"
+                                             value="Save"
+                                             icon="fa fa-save"
+                                             title="Save this lot"
+                                             styleClass="ui-button-success"
+                                             style="min-width:120px"
+                                             action="#{labControlLotController.saveLot()}"
+                                             process="gpLot"
+                                             update="gpLot :frmLots:gpAlerts :frmLots:tblLots :frmTargets:gpTargets :growl" />
+                            <p:defaultCommand target="btnLotSave" scope="gpLot" />
+                        </div>
+                    </h:panelGroup>
+                </p:dialog>
+            </h:form>
+
+            <h:outputScript>
+                // The typed test code stays, unless the user selects a row with a click, or with the arrow keys and Enter.
+                function keepTypedTestCode(event, input) {
+                    var list = $(PrimeFaces.escapeClientId(input.id.replace(/_input$/, '_panel')));
+                    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        input.rowByArrow = true;
+                    } else if (event.key === 'Enter') {
+                        if (!input.rowByArrow) {
+                            // The mouse pointer can highlight a row without a click.
+                            list.find('.ui-state-highlight').removeClass('ui-state-highlight');
+                        }
+                        input.rowByArrow = false;
+                    } else if (event.key === 'Escape') {
+                        if (list.is(':visible')) {
+                            // Close the list only, not the window.
+                            event.stopPropagation();
+                        }
+                    } else {
+                        input.rowByArrow = false;
+                    }
+                }
+            </h:outputScript>
+
+            <h:form id="frmTargetDialog">
+                <p:dialog id="dlgTarget" widgetVar="dlgTarget" header="Control Target"
+                          modal="true" resizable="false" responsive="true" closeOnEscape="true" width="620">
+                    <h:panelGroup id="gpTarget" layout="block" styleClass="control-dialog">
+                        <h:inputHidden id="hidTargetKey" value="#{labControlLotController.targetKey}" />
+                        <h:panelGroup layout="block" styleClass="alert alert-danger py-2" rendered="#{not empty labControlLotController.targetError}">
+                            <h:outputText value="#{labControlLotController.targetError}" />
+                        </h:panelGroup>
+                        <div class="control-dialog-fields">
+                            <h:panelGroup layout="block" rendered="#{labControlLotController.draftTarget ne null}">
+                                <h:outputText styleClass="d-block mb-2 fw-bold"
+                                              value="#{labControlLotController.draftTarget.controlLot.material.name}, lot #{labControlLotController.draftTarget.controlLot.lotNumber}, level #{labControlLotController.draftTarget.controlLot.controlLevel}" />
+                                <h:outputText styleClass="d-block mb-2 text-secondary"
+                                              value="A change makes a new target. The old target stays for the earlier results."
+                                              rendered="#{labControlLotController.draftTargetChange and not labControlLotController.draftTargetChangePlanned}" />
+                                <h:outputText styleClass="d-block mb-2 text-secondary"
+                                              value="This target is planned. The change retires it and makes a new target in its place. Nothing changes before the planned start."
+                                              rendered="#{labControlLotController.draftTargetChangePlanned}" />
+                                <p:panelGrid columns="2" layout="tabular"
+                                             columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
+                                    <p:outputLabel for="cmbAnalyzer" value="Department Analyzer" />
+                                    <p:selectOneMenu id="cmbAnalyzer" autoWidth="false" value="#{labControlLotController.draftTarget.departmentAnalyzer}"
+                                                     rendered="#{not labControlLotController.draftTargetChange}"
+                                                     filter="true" filterMatchMode="contains"
+                                                     styleClass="w-100" panelStyleClass="control-dialog-list">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{labControlLotController.departmentAnalyzers}" var="da" itemValue="#{da}" itemLabel="#{labControlLotController.describeAnalyzer(da)}" />
+                                        <!-- The key first: the analyzer of an old tab must not go to the target of a newer tab. -->
+                                        <p:ajax event="change" process="hidTargetKey @this" />
+                                    </p:selectOneMenu>
+                                    <h:outputText value="#{labControlLotController.describeAnalyzer(labControlLotController.draftTarget.departmentAnalyzer)}"
+                                                  rendered="#{labControlLotController.draftTargetChange}" />
+
+                                    <p:outputLabel for="acTestCode" value="Test Code" />
+                                    <p:autoComplete id="acTestCode" value="#{labControlLotController.draftTarget.testCode}"
+                                                    completeMethod="#{labControlLotController.completeTestCodes}"
+                                                    rendered="#{not labControlLotController.draftTargetChange}"
+                                                    dropdown="true" minQueryLength="1" autoHighlight="false" autoSelection="false"
+                                                    onkeydown="keepTypedTestCode(event, this)"
+                                                    placeholder="The code that the analyzer sends"
+                                                    title="The list shows the Analyzer Tests of the selected analyzer. You can type a different code."
+                                                    styleClass="w-100 d-flex" inputStyleClass="w-100" />
+                                    <h:outputText value="#{labControlLotController.draftTarget.testCode}"
+                                                  rendered="#{labControlLotController.draftTargetChange}" />
+
+                                    <p:outputLabel for="txtMean" value="Target Mean" />
+                                    <p:inputNumber id="txtMean" value="#{labControlLotController.draftTarget.targetMean}"
+                                                   decimalPlaces="6" padControl="false" autocomplete="off"
+                                                   styleClass="w-100" inputStyleClass="w-100 text-end" />
+
+                                    <p:outputLabel for="txtSd" value="Target SD" />
+                                    <p:inputNumber id="txtSd" value="#{labControlLotController.draftTarget.targetSd}"
+                                                   decimalPlaces="6" padControl="false" autocomplete="off"
+                                                   styleClass="w-100" inputStyleClass="w-100 text-end" />
+
+                                    <p:outputLabel for="txtUnit" value="Unit" />
+                                    <p:inputText id="txtUnit" value="#{labControlLotController.draftTarget.unit}"
+                                                 autocomplete="off" styleClass="w-100" />
+
+                                    <p:outputLabel for="cmbSource" value="Source" />
+                                    <p:selectOneMenu id="cmbSource" autoWidth="false" value="#{labControlLotController.draftTarget.source}" styleClass="w-100">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{labControlLotController.targetSources}" var="s" itemValue="#{s}" itemLabel="#{s.label}" />
+                                    </p:selectOneMenu>
+
+                                    <p:outputLabel for="dpFrom" value="Start" />
+                                    <h:panelGroup layout="block">
+                                        <p:datePicker id="dpFrom" value="#{labControlLotController.draftTarget.fromDate}"
+                                                      showTime="true" panelStyleClass="control-dialog-calendar"
+                                                      pattern="#{sessionController.applicationPreference.longDateTimeFormat}"
+                                                      readonlyInput="true" showButtonBar="true"
+                                                      styleClass="w-100" />
+                                        <h:outputText styleClass="d-block mt-1 small text-secondary"
+                                                      value="Leave this empty to start now. A test that has a target already cannot start in the past."
+                                                      rendered="#{not labControlLotController.draftTargetChangePlanned}" />
+                                        <h:outputText styleClass="d-block mt-1 small text-secondary"
+                                                      value="This is the planned start. You can select a later time. Leave this empty to keep the planned start."
+                                                      rendered="#{labControlLotController.draftTargetChangePlanned}" />
+                                    </h:panelGroup>
+                                </p:panelGrid>
+                            </h:panelGroup>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <p:commandButton id="btnTargetCancel"
+                                             value="Cancel"
+                                             icon="fa fa-times"
+                                             title="Close without saving"
+                                             styleClass="ui-button-secondary"
+                                             type="button"
+                                             onclick="PF('dlgTarget').hide();" />
+                            <p:commandButton id="btnTargetSave"
+                                             value="Save"
+                                             icon="fa fa-save"
+                                             title="Save this target"
+                                             styleClass="ui-button-success"
+                                             style="min-width:120px"
+                                             action="#{labControlLotController.saveTarget()}"
+                                             process="gpTarget"
+                                             update="gpTarget :frmTargets:gpTargets :growl" />
+                            <p:defaultCommand target="btnTargetSave" scope="gpTarget" />
+                        </div>
+                    </h:panelGroup>
+                </p:dialog>
+            </h:form>
+
+            <h:form id="frmRetireDialog">
+                <p:dialog id="dlgRetire" widgetVar="dlgRetire" header="Retire"
+                          modal="true" resizable="false" responsive="true" closeOnEscape="true" width="520">
+                    <h:panelGroup id="gpRetire" layout="block" styleClass="control-dialog">
+                        <h:inputHidden id="hidRetireKey" value="#{labControlLotController.retireKey}" />
+                        <h:panelGroup layout="block" styleClass="alert alert-danger py-2" rendered="#{not empty labControlLotController.retireError}">
+                            <h:outputText value="#{labControlLotController.retireError}" />
+                        </h:panelGroup>
+                        <div class="control-dialog-fields">
+                            <h:panelGroup layout="block" rendered="#{labControlLotController.retireLot ne null}">
+                                <p:panelGrid columns="2" layout="tabular"
+                                             columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
+                                    <h:outputText value="Lot" />
+                                    <h:outputText styleClass="fw-bold" value="#{labControlLotController.retireLot.material.name}, lot #{labControlLotController.retireLot.lotNumber}" />
+                                    <h:outputText value="Level" />
+                                    <h:outputText styleClass="fw-bold" value="#{labControlLotController.retireLot.controlLevel}" />
+                                </p:panelGrid>
+                                <p:panelGrid columns="2" layout="tabular"
+                                             columnClasses="w-25, w-75" styleClass="w-100 ui-noborder"
+                                             rendered="#{labControlLotController.retiringTarget ne null}">
+                                    <h:outputText value="Test Code" />
+                                    <h:outputText styleClass="fw-bold" value="#{labControlLotController.retiringTarget.testCode}" />
+                                    <h:outputText value="Department Analyzer" />
+                                    <h:outputText value="#{labControlLotController.describeAnalyzer(labControlLotController.retiringTarget.departmentAnalyzer)}" />
+                                    <h:outputText value="Mean" />
+                                    <h:outputText styleClass="fw-bold" value="#{labControlLotController.retiringTarget.targetMean}">
+                                        <f:convertNumber minFractionDigits="0" maxFractionDigits="6" />
+                                    </h:outputText>
+                                    <h:outputText value="SD" />
+                                    <h:outputText styleClass="fw-bold" value="#{labControlLotController.retiringTarget.targetSd}">
+                                        <f:convertNumber minFractionDigits="0" maxFractionDigits="6" />
+                                    </h:outputText>
+                                    <h:outputText value="Start" />
+                                    <h:outputText styleClass="fw-bold" value="#{labControlLotController.retiringTarget.fromDate}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                </p:panelGrid>
+                                <h:outputText styleClass="d-block my-2" value="#{labControlLotController.retireText}" />
+                                <p:outputLabel for="txtReason" value="Reason" styleClass="d-block mb-1" />
+                                <p:inputTextarea id="txtReason" value="#{labControlLotController.retireReason}"
+                                                 rows="2" autoResize="false" styleClass="w-100" />
+                            </h:panelGroup>
+                        </div>
+                        <div class="d-flex justify-content-end gap-2 mt-3">
+                            <p:commandButton id="btnRetireCancel"
+                                             value="Cancel"
+                                             icon="fa fa-times"
+                                             title="Close without a change"
+                                             styleClass="ui-button-secondary"
+                                             type="button"
+                                             onclick="PF('dlgRetire').hide();" />
+                            <p:commandButton id="btnRetireSave"
+                                             value="Retire"
+                                             icon="fa fa-trash"
+                                             title="Retire this record"
+                                             styleClass="ui-button-danger"
+                                             style="min-width:120px"
+                                             action="#{labControlLotController.retire()}"
+                                             process="gpRetire"
+                                             update="gpRetire :frmLots:gpAlerts :frmLots:tblLots :frmTargets:gpTargets :growl" />
+                        </div>
+                    </h:panelGroup>
+                </p:dialog>
+            </h:form>
+        </h:panelGroup>
+
+    </ui:define>
+
+</ui:composition>
