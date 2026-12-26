@@ -2952,6 +2952,71 @@ public class ChannelService {
         return countPaidFees(billIds) > 0;
     }
 
+    /**
+     * Same check, for a cancel on the channel pages: the booking bill, its paid bill and
+     * every bill of the reschedule chain. Reads only ids from the database; the page only
+     * says which booking it is, and no bill is loaded or refreshed in the shared cache.
+     */
+    public boolean isDoctorPaidForCancel(BillSession selected) {
+        if (selected == null || selected.getBill() == null || selected.getBill().getId() == null) {
+            return false;
+        }
+        Set<Long> billIds = new LinkedHashSet<>();
+        addSavedBillIds(billIds, selected.getBill().getId());
+
+        Object[] session = savedSessionLinks(selected.getId());
+        // forward to the session that holds the booking now, then back over the whole chain
+        for (int guard = 0; session != null && session[2] != null && guard < 10; guard++) {
+            session = savedSessionLinks((Long) session[2]);
+        }
+        for (int guard = 0; session != null && guard < 20; guard++) {
+            addSavedBillIds(billIds, (Long) session[0]);
+            if (session[1] != null) {
+                billIds.add((Long) session[1]);
+            }
+            session = savedSessionLinks((Long) session[3]);
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
+    /** Adds the bill, its paid bill and its reference bill, as saved now. */
+    private void addSavedBillIds(Set<Long> ids, Long billId) {
+        if (billId == null) {
+            return;
+        }
+        ids.add(billId);
+        for (Object[] row : savedIds("select pb.id, rb.id from Bill b left join b.paidBill pb"
+                + " left join b.referenceBill rb where b.id = :id", billId)) {
+            for (Object id : row) {
+                if (id != null) {
+                    ids.add((Long) id);
+                }
+            }
+        }
+    }
+
+    /** Bill id, bill id of the paid session, session moved to, session moved from; null when not found. */
+    private Object[] savedSessionLinks(Long sessionId) {
+        if (sessionId == null) {
+            return null;
+        }
+        List<Object[]> rows = savedIds("select b.id, pb.id, nextBs.id, prevBs.id from BillSession s"
+                + " left join s.bill b left join s.paidBillSession ps left join ps.bill pb"
+                + " left join s.rescheduledToBillSession nextBs left join s.rescheduledFromBillSession prevBs"
+                + " where s.id = :id", sessionId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<Object[]> savedIds(String jpql, Long id) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", id);
+        List<Object[]> rows = new ArrayList<>();
+        for (Object row : getBillFacade().findLightsByJpqlStrict(jpql, params)) {
+            rows.add((Object[]) row);
+        }
+        return rows;
+    }
+
     static Set<Long> collectBookingBillIds(Bill bookingBill) {
         Set<Long> ids = new LinkedHashSet<>();
         if (bookingBill == null) {
@@ -3536,8 +3601,8 @@ public class ChannelService {
         return new ArrayList<>(uniqueSessions.values());
     }
 
-    public WebUser checkUserCredentialForApi(String temUserName, String temPassword) {
-        return apiUserAuthenticationService.authenticate(temUserName, temPassword);
+    public WebUser checkUserCredentialForApi(String temUserName, String temPassword, String clientIp) {
+        return apiUserAuthenticationService.authenticate(temUserName, temPassword, clientIp);
     }
 
     @EJB

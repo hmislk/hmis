@@ -57,7 +57,7 @@
                                         <p:printer target="variancePanel" />
                                     </p:commandButton>
                                     <p:commandButton value="Download" icon="fa fa-download" styleClass="no-print ui-button-success" ajax="false" style="min-width:120px">
-                                        <p:dataExporter type="xlsx" target="tblVariance" fileName="#{pharmacyStockTakeController.varianceExcelFilename}" />
+                                        <p:dataExporter type="xlsx" target="tblVariance" postProcessor="#{pharmacyStockTakeController.formatRateColumnsInExport}" fileName="#{pharmacyStockTakeController.varianceExcelFilename}" />
                                     </p:commandButton>
                                 </div>
 
@@ -135,17 +135,17 @@
                                             </p:column>
                                             <p:column headerText="Purchase Rate" width="8em" class="text-end">
                                                 <h:outputText value="#{r.purchaseRate}">
-                                                    <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                                    <f:convertNumber pattern="#,##0.0000" ></f:convertNumber>
                                                 </h:outputText>
                                             </p:column>
                                             <p:column headerText="Retail Rate" width="8em" class="text-end">
                                                 <h:outputText value="#{r.retailRate}">
-                                                    <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                                    <f:convertNumber pattern="#,##0.0000" ></f:convertNumber>
                                                 </h:outputText>
                                             </p:column>
                                             <p:column headerText="Cost Rate" width="8em" class="text-end">
                                                 <h:outputText value="#{r.costRate}">
-                                                    <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                                                    <f:convertNumber pattern="#,##0.0000" ></f:convertNumber>
                                                 </h:outputText>
                                             </p:column>
                                             <p:column headerText="Initial Stock" width="8em" class="text-end">

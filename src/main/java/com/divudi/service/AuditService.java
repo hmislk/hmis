@@ -35,8 +35,7 @@ public class AuditService {
             FacesContext context = FacesContext.getCurrentInstance();
             if (context != null && context.getExternalContext() != null) {
                 HttpServletRequest request = (HttpServletRequest) context.getExternalContext().getRequest();
-                String ipAddr = request.getHeader("X-Forwarded-For");
-                return (ipAddr == null) ? request.getRemoteAddr() : ipAddr;
+                return ApiUserAuthenticationService.clientIpOf(request);
             }
         } catch (Exception e) {
             // Fallback if we can't get the IP address
