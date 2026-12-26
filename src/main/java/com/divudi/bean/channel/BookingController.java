@@ -57,6 +57,8 @@ import com.divudi.core.entity.membership.MembershipScheme;
 import com.divudi.core.entity.membership.PaymentSchemeDiscount;
 import com.divudi.core.facade.AgentHistoryFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.service.channel.ChannelPatientChangeException;
+import com.divudi.service.channel.ChannelPatientChangeService;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
@@ -69,6 +71,7 @@ import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.StaffFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.SmsSendSummary;
 import com.divudi.service.MultiplePaymentSplitService;
 import com.divudi.core.data.BillFinanceType;
 import com.divudi.core.data.BillTypeAtomic;
@@ -82,6 +85,7 @@ import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.SessionInstanceFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.SessionBookingLock;
+import com.divudi.service.channel.ChannelMoveRefusedException;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -123,6 +127,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     @EJB
     private StaffFacade staffFacade;
     @EJB
+    private com.divudi.service.ChannelService channelService;
+    @EJB
+    private com.divudi.service.channel.ChannelMoveService channelMoveService;
+    @EJB
     private ServiceSessionFacade serviceSessionFacade;
     @EJB
     private BillSessionFacade billSessionFacade;
@@ -130,6 +138,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     private InstitutionFacade institutionFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private ChannelPatientChangeService channelPatientChangeService;
     @EJB
     private BillItemFacade billItemFacade;
     @EJB
@@ -744,7 +754,9 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         }
 
         if (selectedBillSession.getReferenceBillSession() == null) {
-            createBillSessionForReschedule(selectedBillSession, getSelectedSessionInstanceForRechedule());
+            if (!moveUnderLock(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
+                return;
+            }
             JsfUtil.addSuccessMessage("Reschedule Successfully");
             sendSmsOnChannelBookingReschedule();
         } else {
@@ -816,20 +828,47 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         sessionInstanceFacade.edit(selectedSessionInstance);
     }
 
-    private void createBillSessionForReschedule(BillSession bs, SessionInstance si) {
+    /**
+     * Moves the booking in one transaction under a row lock on the old booking. It is read again
+     * under the lock and refused when it is already moved. The page copy is never saved; it only
+     * shows the result. The counts are recounted after the commit.
+     */
+    private boolean moveUnderLock(BillSession selected, SessionInstance si) {
+        boolean done;
+        // Lock order: session-booking lock, then the move transaction (booking Bill row, then BillSession row).
+        // The session-booking lock is released only after the move has committed (#27187).
+        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(si)) {
+            done = channelMoveService.moveOnce(selected.getId(), (lockedBill, fresh) -> createBillSessionForReschedule(lockedBill, fresh, si));
+        } catch (ChannelMoveRefusedException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (!done) {
+            return false;
+        }
+        selected.setRecheduledSession(true);
+        selected.setReferenceBillSession(recheduledBillSession);
+        selected.setRescheduledToBillSession(recheduledBillSession);
+        recountSessionsAfterMove(selected.getSessionInstance(), si);
+        return true;
+    }
+
+    private boolean createBillSessionForReschedule(Bill lockedBill, BillSession bs, SessionInstance si) {
         BillSession newBillSession = new BillSession();
         if (bs == null) {
-            return;
+            return false;
         }
         if (si == null) {
-            return;
+            return false;
         }
 
         newBillSession.copy(bs);
-        newBillSession.setBill(bs.getBill());
+        newBillSession.setBill(lockedBill);
         newBillSession.setBillItem(bs.getBillItem());
         newBillSession.setReferenceBillSession(bs);
         newBillSession.setRescheduledFromBillSession(bs);
+        // the paid link moves with the booking, as on By Dates and By Month (#27090)
+        newBillSession.setPaidBillSession(bs.getPaidBillSession());
         newBillSession.setCreatedAt(new Date());
         newBillSession.setCreater(getSessionController().getLoggedUser());
         newBillSession.setSessionInstance(getSelectedSessionInstanceForRechedule());
@@ -839,14 +878,14 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
-        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(getSelectedSessionInstanceForRechedule())) {
+        { // the session-booking lock is held by moveUnderLock until the move has committed (#27187)
             Integer count = null;
             boolean reservedSession;
 
-            if (selectedBillSession.isReservedBooking()) {
+            if (bs.isReservedBooking()) {
                 if (lastSessionReservedNumbers.isEmpty()) {
                     JsfUtil.addErrorMessage("No Reserved Numbers FInd !");
-                    return;
+                    return false;
                 }
                 for (Integer rn : lastSessionReservedNumbers) {
                     if (bs.getSerialNo() == rn) {
@@ -873,7 +912,34 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
         recheduledBillSession = newBillSession;
+        return true;
+    }
 
+    // After a move the list must show the right P and B at once (#27090). A failed recount is logged and never undoes the move.
+    private void recountSessionsAfterMove(SessionInstance oldSession, SessionInstance newSession) {
+        for (SessionInstance copy : ChannelBookingCountRules.sessionsToRecount(oldSession, newSession)) {
+            try {
+                SessionInstance fresh = channelService.recountSessionAfterMove(copy);
+                List<List<SessionInstance>> pageLists = Arrays.asList(sessionInstances, sessionInstancesFiltered,
+                        sortedSessionInstances, sessionInstanceByDoctor, sessionInstancesToday);
+                List<SessionInstance> pageCopies = new ArrayList<>();
+                pageCopies.add(copy);
+                pageCopies.add(selectedSessionInstance);
+                for (List<SessionInstance> l : pageLists) {
+                    if (l != null) {
+                        pageCopies.addAll(l);
+                    }
+                }
+                for (SessionInstance other : pageCopies) {
+                    if (other != null && copy.getId() != null && copy.getId().equals(other.getId())) {
+                        ChannelBookingCountRules.copyCounts(fresh, other);
+                    }
+                }
+            } catch (RuntimeException e) {
+                java.util.logging.Logger.getLogger(getClass().getName()).log(java.util.logging.Level.SEVERE,
+                        "Recount of a session after a reschedule failed; the reschedule is complete (#27090)", e);
+            }
+        }
     }
 
     public void sendSmsOnChannelBookingReschedule() {
@@ -1749,26 +1815,29 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
             String mobile = "";
             if (bs.getBill().getBillTypeAtomic() != BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT) {
-                if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
-                    continue;
-                }
                 mobile = bs.getBill().getPatient().getPerson().getSmsNumber();
             } else if (bs.getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT
                     && bs.getBill().getReferenceBill() != null && bs.getBill().getReferenceBill().getOnlineBooking() != null) {
                 mobile = bs.getBill().getReferenceBill().getOnlineBooking().getPhoneNo();
             }
 
+            String smsTo = mobile;
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
+                continue;
+            }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(mobile);
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellBookingDoctorArrivalSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -1776,11 +1845,12 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             e.setSmsType(MessageType.ChannelDoctorArrival);
             getSmsFacade().create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
             e.setSentSuccessfully(sent);
             getSmsFacade().edit(e);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all Patients.");
+        smsSummary.report("SMS to all Patients");
     }
 
     public void sendSmsOnChannelBookedCompleted() {
@@ -1815,21 +1885,24 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         if (billSessions == null || billSessions.isEmpty()) {
             return;
         }
+        SmsSendSummary smsSummary = new SmsSendSummary();
         for (BillSession bs : billSessions) {
             if (bs.getBill() == null) {
                 continue;
             }
-            if (bs.getBill().getPatient().getPerson().getSmsNumber() == null) {
+            if (bs.isCompleted()) {
                 continue;
             }
-            if (bs.isCompleted()) {
+            String smsTo = bs.getBill().getPatient().getPerson().getSmsNumber();
+            if (SmsSendSummary.isBlank(smsTo)) {
+                smsSummary.addNoPhone();
                 continue;
             }
             Sms e = new Sms();
             e.setCreatedAt(new Date());
             e.setCreater(sessionController.getLoggedUser());
             e.setBill(bs.getBill());
-            e.setReceipientNumber(bs.getBill().getPatient().getPerson().getSmsNumber());
+            e.setReceipientNumber(smsTo);
             e.setSendingMessage(createChanellBookingNoShowSms(bs.getBill()));
             e.setDepartment(getSessionController().getLoggedUser().getDepartment());
             e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -1837,11 +1910,12 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             e.setSmsType(MessageType.ChannelNoShow);
             getSmsFacade().create(e);
             Boolean sent = smsManager.sendSms(e);
+            smsSummary.add(sent);
             e.setSentSuccessfully(sent);
             getSmsFacade().edit(e);
 
         }
-        JsfUtil.addSuccessMessage("SMS Sent to all No Show Patients.");
+        smsSummary.report("SMS to all No Show Patients");
     }
 
     private String createChanellBookingDoctorArrivalSms(Bill b) {
@@ -2828,10 +2902,19 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             return;
         }
         selectedBillSession.setCompleted(true);
-        selectedBillSession.getPaidBillSession().setCompleted(true);
+        // After a move, the paid link points to the row of the old session. Do not complete that row: the patient came to the new session (#27090).
+        BillSession paidSession = selectedBillSession.getPaidBillSession();
+        boolean paidInOtherSession = paidSession != null && paidSession.getSessionInstance() != null
+                && selectedBillSession.getSessionInstance() != null
+                && !paidSession.getSessionInstance().equals(selectedBillSession.getSessionInstance());
+        if (paidSession != null && !paidInOtherSession) {
+            paidSession.setCompleted(true);
+        }
         selectedBillSession.setCurrentlyConsulted(false);
         billSessionFacade.edit(selectedBillSession);
-        billSessionFacade.edit(selectedBillSession.getPaidBillSession());
+        if (paidSession != null && !paidInOtherSession) {
+            billSessionFacade.edit(paidSession);
+        }
         selectedSessionInstance.setLastCompletedBillSession(selectedBillSession);
         sessionInstanceFacade.edit(selectedSessionInstance);
         sendSmsOnChannelBookedCompleted();
@@ -3204,7 +3287,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
 
                 // Additional check for paid status
                 try {
-                    if (bs.getPaidBillSession() != null) {
+                    if (ChannelBookingCountRules.isPaid(bs)) {
                         paidPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -3234,7 +3317,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
 
                 // Additional check for Oncall status
                 try {
-                    if (bs.getPaidBillSession() == null && !bs.getBill().isCancelled()) {
+                    if (ChannelBookingCountRules.isOnCall(bs)) {
                         onCallPatientCount++;
                     }
                 } catch (NullPointerException npe) {
@@ -4856,8 +4939,29 @@ public class BookingController implements Serializable, ControllerWithPatient, C
             return null;
         }
 
-        selectedBillSession.getBill().setPatient(patient);
-        billFacade.edit(selectedBillSession.getBill());
+        String newPatientError = BookingControllerViewScope.newPatientErrorForChange(patient);
+        if (newPatientError != null) {
+            JsfUtil.addErrorMessage(newPatientError);
+            return null;
+        }
+        Long bookingBillId = selectedBillSession.getBill() == null ? null : selectedBillSession.getBill().getId();
+        if (bookingBillId == null) {
+            JsfUtil.addErrorMessage("No Session Selected");
+            return null;
+        }
+        // Same lock as Settle. The booking is read again and only its patient changes (#27120).
+        Patient changed;
+        synchronized (BookingControllerViewScope.settleLock(bookingBillId)) {
+            try {
+                changed = channelPatientChangeService.changePatient(bookingBillId, patient,
+                        sessionController.getLoggedUser(), sessionController.getInstitution());
+            } catch (ChannelPatientChangeException e) {
+                JsfUtil.addErrorMessage(e.getMessage());
+                return null;
+            }
+        }
+        patient = changed;
+        selectedBillSession.getBill().setPatient(changed);
         JsfUtil.addSuccessMessage("Patient Changed");
         return navigateToManageBooking();
     }

@@ -13,6 +13,8 @@ public class LoyaltyRedeemCodeResult implements Serializable {
     public enum Status {
         /** A code was sent to the patient */
         SENT,
+        /** The gateway gave no answer; the code stays valid and the SMS can arrive late */
+        SENT_NOT_CONFIRMED,
         /** The SMS gateway did not accept the code */
         SEND_FAILED,
         /** Asked again inside the resend wait, or the hourly SMS limit is reached */
@@ -48,7 +50,7 @@ public class LoyaltyRedeemCodeResult implements Serializable {
     }
 
     public boolean isSent() {
-        return status == Status.SENT;
+        return status == Status.SENT || status == Status.SENT_NOT_CONFIRMED;
     }
 
     public boolean isVerified() {

@@ -195,13 +195,27 @@ public class AreaController implements Serializable {
             }
             AreaController controller = (AreaController) facesContext.getApplication().getELResolver().
                     getValue(facesContext.getELContext(), null, "areaController");
-            return controller.getEjbFacade().find(getKey(value));
+            return findArea(controller.getEjbFacade(), value);
+        }
+
+        Object findArea(AreaFacade facade, String value) {
+            Long key = getKey(value);
+            if (key == null) {
+                return null;
+            }
+            return facade.find(key);
         }
 
         java.lang.Long getKey(String value) {
-            java.lang.Long key;
-            key = Long.valueOf(value);
-            return key;
+            if (value == null) {
+                return null;
+            }
+            try {
+                return Long.valueOf(value.trim());
+            } catch (NumberFormatException e) {
+                // Typed text that was not picked from the list is not an id.
+                return null;
+            }
         }
 
         String getStringKey(java.lang.Long value) {
