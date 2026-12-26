@@ -138,6 +138,7 @@ public class InstitutionController implements Serializable {
 
         currentRetiredInstitution.setRetired(false);
         getFacade().edit(currentRetiredInstitution);
+        institutionsForUsers = null;
 
         JsfUtil.addSuccessMessage("Successfully Reactiveed");
     }
@@ -197,6 +198,7 @@ public class InstitutionController implements Serializable {
         } else {
             getFacade().edit(current);
         }
+        institutionsForUsers = null;
         if (current.isDefaultInstitution()) {
             getFacade().clearDefaultInstitutionExceptFor(current.getId());
         }
@@ -731,6 +733,7 @@ public class InstitutionController implements Serializable {
             getFacade().create(getCurrent());
             JsfUtil.addSuccessMessage("Saved Successfully");
         }
+        institutionsForUsers = null;
         fillItems();
     }
 
@@ -955,6 +958,7 @@ public class InstitutionController implements Serializable {
             getAgency().setRetiredAt(new Date());
             getAgency().setRetirer(getSessionController().getLoggedUser());
             getFacade().edit(getAgency());
+            institutionsForUsers = null;
             JsfUtil.addSuccessMessage("Deleted Successfully");
         } else {
             JsfUtil.addErrorMessage("Nothing to Delete");
@@ -1053,11 +1057,16 @@ public class InstitutionController implements Serializable {
     }
 
     public void removeSelectedItems() {
-        for (Institution s : itemsToRemove) {
-            s.setRetired(true);
-            s.setRetireComments("Bulk Remove");
-            s.setRetirer(getSessionController().getLoggedUser());
-            getFacade().edit(s);
+        try {
+            for (Institution s : itemsToRemove) {
+                s.setRetired(true);
+                s.setRetireComments("Bulk Remove");
+                s.setRetirer(getSessionController().getLoggedUser());
+                getFacade().edit(s);
+            }
+        } finally {
+            // Some may be retired already when a later edit fails
+            institutionsForUsers = null;
         }
         itemsToRemove = null;
         items = null;
@@ -1162,12 +1171,16 @@ public class InstitutionController implements Serializable {
             return;
         }
         g.getInstitutions().sort((a, b) -> a.getId().compareTo(b.getId()));
-        for (int i = 1; i < g.getInstitutions().size(); i++) {
-            Institution ins = g.getInstitutions().get(i);
-            ins.setRetired(true);
-            ins.setRetiredAt(new Date());
-            ins.setRetirer(sessionController.getLoggedUser());
-            save(ins);
+        try {
+            for (int i = 1; i < g.getInstitutions().size(); i++) {
+                Institution ins = g.getInstitutions().get(i);
+                ins.setRetired(true);
+                ins.setRetiredAt(new Date());
+                ins.setRetirer(sessionController.getLoggedUser());
+                save(ins);
+            }
+        } finally {
+            institutionsForUsers = null;
         }
         detectDuplicateInstitutions();
         JsfUtil.addSuccessMessage("Duplicates retired for " + g.getName());
@@ -1277,6 +1290,7 @@ public class InstitutionController implements Serializable {
         }
 
         getFacade().edit(current);
+        institutionsForUsers = null;
 
         Map<String, Object> afterData = createAuditMap(current);
         String action = wasInactive ? "Activate Institution" : "Deactivate Institution";
@@ -1554,6 +1568,7 @@ public class InstitutionController implements Serializable {
                 getFacade().edit(current);
                 JsfUtil.addSuccessMessage("Institution '" + current.getName() + "' updated successfully");
             }
+            institutionsForUsers = null;
 
             Map<String, Object> afterData = createAuditMap(current);
             String action = isNew ? "Create Institution" : "Update Institution";
