@@ -53,21 +53,26 @@ import java.util.logging.Logger;
 public class TransferReceiveNativeSqlService {
 
     public static final String ISSUE_CANCELLED_MESSAGE = "This issue is cancelled. It cannot be received.";
+    public static final String REQUEST_USED_MESSAGE = "This receive request was already used. Please go back to the list.";
+    public static final String REQUEST_NOT_FINALIZED_MESSAGE = "This receive request is not finalized. Please go back to the list.";
+    public static final String OVER_RECEIVE_MESSAGE = "More units than the issue has left. Please open the receive again.";
 
     private static final Logger LOGGER = Logger.getLogger(TransferReceiveNativeSqlService.class.getName());
 
     @PersistenceContext(unitName = "hmisPU")
     private EntityManager em;
 
-    // Cached resolved table names (cross-deployment case safety via INFORMATION_SCHEMA)
-    private volatile String tStockHistory = null;
-    private volatile String tStock = null;
-    private volatile String tItemBatch = null;
-    private volatile String tDepartment = null;
-    private volatile String tBill = null;
-    private volatile String tBillItem = null;
-    private volatile String tPharmBillItem = null;
-    private volatile String tItem = null;
+    // Cached resolved table names (cross-deployment case safety via INFORMATION_SCHEMA).
+    // Static: the pre-checks, which run outside a transaction, then fill them for
+    // every pooled instance, so no lookup read comes before the locks in settle().
+    private static volatile String tStockHistory = null;
+    private static volatile String tStock = null;
+    private static volatile String tItemBatch = null;
+    private static volatile String tDepartment = null;
+    private static volatile String tBill = null;
+    private static volatile String tBillItem = null;
+    private static volatile String tPharmBillItem = null;
+    private static volatile String tItem = null;
 
     // -----------------------------------------------------------------------
     // Public API
@@ -273,20 +278,6 @@ public class TransferReceiveNativeSqlService {
     }
 
     /**
-     * Retires a pre-saved PHARMACY_RECEIVE_PRE bill after it has been superseded
-     * by a full PHARMACY_RECEIVE settlement in settleApprove().
-     * Sets retired=1 so the bill is hidden from list queries.
-     */
-    @TransactionAttribute(TransactionAttributeType.REQUIRED)
-    public void retirePreBill(long preBillId, long retirerId) {
-        em.createNativeQuery("UPDATE " + billTable()
-                + " SET retired=1, retiredAt=NOW(), retirer_ID=? WHERE ID=? AND retired=0")
-                .setParameter(1, retirerId)
-                .setParameter(2, preBillId)
-                .executeUpdate();
-    }
-
-    /**
      * Checks that each item's source stock (staffStockId) holds at least the
      * units being requested before settlement begins, and flags any line
      * whose staffStockId is missing entirely.
@@ -375,7 +366,9 @@ public class TransferReceiveNativeSqlService {
      * @param receivingDeptId   ID of the receiving department (for stock creation)
      * @param receivingInstId   ID of the receiving institution (for stock history aggregates)
      * @return partial print DTO populated with financial totals and line items
-     * @throws TransferIssueConflictException if the issue is cancelled; nothing is written
+     * @throws TransferIssueConflictException if the issue is cancelled, or a line
+     *                          asks for more than the issue line has left; nothing
+     *                          is written
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRED)
     public TransferReceivePrintDto settle(
@@ -383,6 +376,32 @@ public class TransferReceiveNativeSqlService {
             List<TransferReceiveItemRowDto> items,
             long receivingDeptId,
             long receivingInstId) {
+        return settle(bill, items, receivingDeptId, receivingInstId, null);
+    }
+
+    /**
+     * Same as {@link #settle(Bill, List, long, long)}, for the approval of a
+     * saved receive request. The request (PHARMACY_RECEIVE_PRE bill) is checked
+     * and retired in this transaction, so that the receive and the retirement
+     * both happen or neither does.
+     *
+     * Lock order: issue row, request row, count of earlier receives, then the
+     * first write. The two locking reads do not open a read snapshot, so the
+     * count that follows sees every receive committed before the issue lock was
+     * given. The count itself takes no lock on the receive rows, because a
+     * receive cancel holds those while it updates the issue row.
+     *
+     * @param preBillId ID of the saved request, or null when there is none
+     * @throws TransferIssueConflictException also if the request is missing,
+     *                  already used, of another issue or not finalized
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRED)
+    public TransferReceivePrintDto settle(
+            Bill bill,
+            List<TransferReceiveItemRowDto> items,
+            long receivingDeptId,
+            long receivingInstId,
+            Long preBillId) {
 
         long t0 = System.currentTimeMillis();
 
@@ -408,6 +427,13 @@ public class TransferReceiveNativeSqlService {
         Bill issue = bill.getBackwardReferenceBill();
         if (issue == null || issue.getId() == null || isIssueRowCancelled(issue.getId(), " FOR UPDATE")) {
             throw new TransferIssueConflictException(ISSUE_CANCELLED_MESSAGE);
+        }
+        if (preBillId != null) {
+            lockReceiveRequest(preBillId, issue.getId());
+        }
+        refuseOverReceiving(issue.getId(), itemsToProcess);
+        if (preBillId != null) {
+            retireReceiveRequest(preBillId, bill.getCreater().getId());
         }
 
         // Step 1: Persist bill header via JPA
@@ -847,6 +873,97 @@ public class TransferReceiveNativeSqlService {
     // -----------------------------------------------------------------------
     // Stock deduction and addition
     // -----------------------------------------------------------------------
+
+    // -----------------------------------------------------------------------
+    // Checks under the issue lock
+    // -----------------------------------------------------------------------
+
+    /**
+     * Locks the saved receive request and refuses it unless it is a live,
+     * finalized request of this issue. "Finalized" means checkedBy is set, as on
+     * the issued list.
+     */
+    private void lockReceiveRequest(long preBillId, long issuedBillId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery(
+                "SELECT billTypeAtomic, retired, cancelled, backwardReferenceBill_ID, checkedBy_ID"
+                + " FROM " + billTable() + " WHERE ID = ? FOR UPDATE")
+                .setParameter(1, preBillId)
+                .getResultList();
+        Object[] r = rows.isEmpty() ? null : rows.get(0);
+        if (r == null
+                || r[0] == null || !"PHARMACY_RECEIVE_PRE".equals(r[0].toString())
+                || TransferIssueNativeSqlService.isSqlFlagTrue(r[1])
+                || TransferIssueNativeSqlService.isSqlFlagTrue(r[2])
+                || r[3] == null || ((Number) r[3]).longValue() != issuedBillId) {
+            throw new TransferIssueConflictException(REQUEST_USED_MESSAGE);
+        }
+        if (r[4] == null) {
+            throw new TransferIssueConflictException(REQUEST_NOT_FINALIZED_MESSAGE);
+        }
+    }
+
+    private void retireReceiveRequest(long preBillId, long retirerId) {
+        int updated = em.createNativeQuery("UPDATE " + billTable()
+                + " SET retired=1, retiredAt=NOW(), retirer_ID=? WHERE ID=? AND retired=0")
+                .setParameter(1, retirerId)
+                .setParameter(2, preBillId)
+                .executeUpdate();
+        if (updated != 1) {
+            throw new TransferIssueConflictException(REQUEST_USED_MESSAGE);
+        }
+    }
+
+    /**
+     * Refuses the whole receive when any issue line would get more units than it
+     * was issued with. Counted per issue line, so two lines of the same item and
+     * separate batches stay independent. Call only while the issue row is locked.
+     */
+    private void refuseOverReceiving(long issuedBillId, List<TransferReceiveItemRowDto> items) {
+        String issuedSql = "SELECT bi.ID, ABS(pbi.qty)"
+                + " FROM " + billItemTable() + " bi"
+                + " JOIN " + pharmBillItemTable() + " pbi ON pbi.billItem_ID = bi.ID"
+                + " WHERE bi.bill_ID = ? AND (bi.retired IS NULL OR bi.retired = 0)";
+        String receivedSql = "SELECT rbi.referanceBillItem_ID, SUM(ABS(rpbi.qty))"
+                + " FROM " + billTable() + " rb"
+                + " JOIN " + billItemTable() + " rbi ON rbi.bill_ID = rb.ID"
+                + " JOIN " + pharmBillItemTable() + " rpbi ON rpbi.billItem_ID = rbi.ID"
+                + " WHERE rb.backwardReferenceBill_ID = ?"
+                + " AND rb.billTypeAtomic = 'PHARMACY_RECEIVE'"
+                + " AND (rb.cancelled IS NULL OR rb.cancelled = 0)"
+                + " AND (rb.retired IS NULL OR rb.retired = 0)"
+                + " AND (rbi.retired IS NULL OR rbi.retired = 0)"
+                + " GROUP BY rbi.referanceBillItem_ID";
+
+        Map<Long, Double> issued = unitsByIssueLine(issuedSql, issuedBillId);
+        Map<Long, Double> received = unitsByIssueLine(receivedSql, issuedBillId);
+
+        Map<Long, Double> requested = new HashMap<>();
+        for (TransferReceiveItemRowDto item : items) {
+            requested.merge(item.getIssuedBillItemId(),
+                    item.getReceivingQty().doubleValue() * item.getUnitsPerPack(), Double::sum);
+        }
+        for (Map.Entry<Long, Double> line : requested.entrySet()) {
+            double total = received.getOrDefault(line.getKey(), 0.0) + line.getValue();
+            if (total > issued.getOrDefault(line.getKey(), 0.0) + 0.001) {
+                throw new TransferIssueConflictException(OVER_RECEIVE_MESSAGE);
+            }
+        }
+    }
+
+    private Map<Long, Double> unitsByIssueLine(String sql, long issuedBillId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> rows = em.createNativeQuery(sql)
+                .setParameter(1, issuedBillId)
+                .getResultList();
+        Map<Long, Double> units = new HashMap<>();
+        for (Object[] r : rows) {
+            if (r[0] != null) {
+                units.merge(((Number) r[0]).longValue(), toDouble(r[1]), Double::sum);
+            }
+        }
+        return units;
+    }
 
     /**
      * Atomically deducts qty from the given stock row.

@@ -574,7 +574,7 @@ public class TransferReceiveNativeSqlController implements Serializable {
 
         List<String> skippedRows = collectSkippedRowLabels();
 
-        long preBillId = receivedBillId; // capture before overwrite
+        long preBillId = receivedBillId; // capture before overwrite; settle() checks and retires it
         Bill bill = buildReceiveBillHeader(BillTypeAtomic.PHARMACY_RECEIVE);
         bill.setApproveAt(new Date());
         bill.setApproveUser(sessionController.getLoggedUser());
@@ -585,23 +585,14 @@ public class TransferReceiveNativeSqlController implements Serializable {
                     bill,
                     itemRowList,
                     sessionController.getDepartment().getId(),
-                    sessionController.getInstitution().getId());
+                    sessionController.getInstitution().getId(),
+                    preBillId);
         } catch (TransferIssueConflictException ex) {
             JsfUtil.addErrorMessage(ex.getMessage());
             return;
         } catch (RuntimeException ex) {
             JsfUtil.addErrorMessage("Settlement failed: " + ex.getMessage());
             return;
-        }
-
-        // Retire the pre-saved PHARMACY_RECEIVE_PRE bill — it has been superseded
-        // by the new PHARMACY_RECEIVE bill created above. Without this, the PRE bill
-        // remains as an orphan and would appear in list queries.
-        try {
-            transferReceiveNativeSqlService.retirePreBill(preBillId, sessionController.getLoggedUser().getId());
-        } catch (Exception ex) {
-            LOGGER.log(Level.WARNING, "Could not retire pre-bill id={0}: {1}",
-                    new Object[]{preBillId, ex.getMessage()});
         }
 
         receivedBillId = bill.getId();
