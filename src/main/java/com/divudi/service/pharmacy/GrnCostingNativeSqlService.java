@@ -90,6 +90,16 @@ public class GrnCostingNativeSqlService {
     }
 
     /**
+     * A new copy of a bill that the caller can change without a database write.
+     */
+    public Bill findDetachedBill(long billId) {
+        Bill bill = em.find(Bill.class, billId);
+        em.refresh(bill);
+        em.detach(bill);
+        return bill;
+    }
+
+    /**
      * Persists the GRN draft bill's header fields.
      * NOTE: Bill has no distinct "bankRefNo" column -- only chequeRefNo
      * exists (confirmed against Bill.java and GrnCostingController's usage,
@@ -488,6 +498,11 @@ public class GrnCostingNativeSqlService {
                     .setParameter(1, bfd.getId())
                     .setParameter(2, billId)
                     .executeUpdate();
+            // Approve now runs in one transaction with this: the later
+            // updateTotalBillValue() must find the row on the same bill (#23810).
+            if (billRef != null) {
+                billRef.setBillFinanceDetails(bfd);
+            }
         } else {
             em.merge(bfd);
         }
@@ -588,15 +603,20 @@ public class GrnCostingNativeSqlService {
      * Approve (GrnApprovingNativeSqlService.finalizeApprove(), promoting to
      * PHARMACY_GRN).
      */
-    public void finalizeBill(long billId, long editorId) {
-        em.createNativeQuery(
+    public boolean finalizeBill(long billId, long editorId) {
+        int updated = em.createNativeQuery(
             "UPDATE " + billTable()
-            + " SET completed=1, completedBy_ID=?, completedAt=NOW(), editor_ID=?, editedAt=NOW() WHERE ID=?")
+            + " SET completed=1, completedBy_ID=?, completedAt=NOW(), editor_ID=?, editedAt=NOW() WHERE ID=?"
+            // #23810: never finalize a rejected, approved or already finalized GRN.
+            + " AND BILLTYPEATOMIC=? AND COALESCE(retired,0)=0 AND COALESCE(cancelled,0)=0"
+            + " AND COALESCE(completed,0)=0")
             .setParameter(1, editorId)
             .setParameter(2, editorId)
             .setParameter(3, billId)
+            .setParameter(4, BillTypeAtomic.PHARMACY_GRN_PRE.toString())
             .executeUpdate();
         evictCache();
+        return updated == 1;
     }
 
     /**
