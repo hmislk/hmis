@@ -31,7 +31,7 @@
 
                                     <!-- CENTER: cancel comment -->
                                     <div class="flex-grow-1">
-                                        <p:inputText placeholder="Enter Comments to Cancel Bill" value="#{pharmacyBillSearch.bill.comments}" class="w-100" />
+                                        <p:inputText placeholder="Enter Comments to Cancel Bill" value="#{pharmacyBillSearch.bill.discountCommentText}" class="w-100" />
                                     </div>
 
                                     <!-- RIGHT: action -->
@@ -87,7 +87,7 @@
                                     <p:panel header="Item Details">
                                         <p:dataTable 
                                             rowIndexVar="rowIndex"
-                                            styleClass="condensed-table"
+                                            styleClass="condensed-table p-datatable-sm"
                                             value="#{pharmacyBillSearch.bill.billItems}"
                                             var="bip">
                                             <p:column width="1em">
@@ -141,6 +141,12 @@
                                 </p:selectOneMenu>
                                 <p:commandButton ajax="false" icon="fa fa-sync-alt" class="ui-button m-1"></p:commandButton>
                             </div>
+
+                            <!-- Outside the printed area -->
+                            <h:panelGroup layout="block" styleClass="m-2" rendered="#{not empty pharmacyBillSearch.bill.discountCommentText}">
+                                <h:outputText value="Comments: " styleClass="fw-bold"/>
+                                <h:outputText value="#{pharmacyBillSearch.bill.discountCommentText}"/>
+                            </h:panelGroup>
 
                             <h:panelGroup id="gpBillPreview">
 
