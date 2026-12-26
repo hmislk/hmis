@@ -270,7 +270,7 @@ public class FavouriteController implements Serializable {
         System.out.println("API DEBUG SAVE: After fillFavouriteItems, items.size()=" + (items != null ? items.size() : "null"));
 
         current = null;
-        JsfUtil.addSuccessMessage("Saved");
+        JsfUtil.addSuccessMessage("Favourite Medicine added successfully");
     }
 
     /**

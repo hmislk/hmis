@@ -344,7 +344,7 @@
                                 <p:commandButton styleClass="ui-button-success"
                                                  icon="fas fa-save" value="Save Favourite Medicine"
                                                  action="#{favouriteController.saveFavMedicine}"
-                                                 update="favouriteTable"
+                                                 update="favouriteTable :growl"
                                                  oncomplete="PF('dlg2').hide();" />
                                 <p:commandButton styleClass="ui-button-danger ui-button-outlined ml-2"
                                                  icon="fas fa-times" value="Cancel"
