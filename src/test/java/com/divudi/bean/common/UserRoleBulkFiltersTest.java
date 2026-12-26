@@ -108,7 +108,9 @@ class UserRoleBulkFiltersTest {
         assertTrue(autoWidthCount >= 4, "Expected autoWidth=false on all 4 selectOneMenu filters, found " + autoWidthCount);
         assertTrue(page.contains("<p:defaultCommand target=\"btnFilterUsers\" />"));
         assertTrue(page.contains("id=\"chkBulkDepartments\""));
-        assertTrue(page.contains("#{userRoleManagementController.allDepartments}"));
+        // Check each control on its own: both use the same list, so one match on the page is not enough.
+        assertControlUsesDepartmentList(page, "p:selectOneMenu", "cmbFilterDepartment");
+        assertControlUsesDepartmentList(page, "p:selectManyCheckbox", "chkBulkDepartments");
         assertTrue(page.contains("#{userRoleManagementController.institutions}"));
 
         String deptJpql = UserRoleManagementController.ALL_DEPARTMENTS_JPQL;
@@ -120,5 +122,17 @@ class UserRoleBulkFiltersTest {
         assertTrue(instJpql.contains("i.name is not null"), instJpql);
         assertTrue(instJpql.contains("u.institution is not null"), instJpql);
         assertTrue(instJpql.contains("d.institution is not null"), instJpql);
+    }
+
+    private static void assertControlUsesDepartmentList(String page, String tag, String id) {
+        int idAt = page.indexOf("id=\"" + id + "\"");
+        assertTrue(idAt >= 0, id + " is missing");
+        int end = page.indexOf("</" + tag + ">", idAt);
+        assertTrue(end > idAt, id + " must be a " + tag);
+        String control = page.substring(idAt, end);
+        int itemsAt = control.indexOf("<f:selectItems");
+        assertTrue(itemsAt >= 0, id + " has no f:selectItems");
+        assertTrue(control.substring(itemsAt).contains("value=\"#{userRoleManagementController.allDepartments}\""),
+                id + " must list userRoleManagementController.allDepartments");
     }
 }
