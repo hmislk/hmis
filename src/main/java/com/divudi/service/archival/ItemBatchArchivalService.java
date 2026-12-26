@@ -5,6 +5,8 @@
 package com.divudi.service.archival;
 
 import com.divudi.core.data.dto.ArchiveResult;
+import com.divudi.service.archival.ItemBatchArchivalBatchTx.ArchivalSchema;
+import com.divudi.service.archival.ItemBatchArchivalBatchTx.BatchArchiveOutcome;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -102,17 +104,28 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
     }
 
     /**
-     * Fetch the next batch of eligible ItemBatch IDs.
+     * Fetch the next batch of eligible ItemBatch IDs starting from id 0.
      * Same predicate as {@link #cutoffWhereJpql()} with ORDER BY id for stable paging.
      */
     @Override
-    @SuppressWarnings("unchecked")
     protected List<Long> fetchNextBatchIds(Date cutoff, int batchSize) {
+        return fetchNextBatchIdsAfter(cutoff, batchSize, 0L);
+    }
+
+    /**
+     * Keyset-paginated scan of eligible ItemBatch IDs after {@code afterId} so
+     * batches skipped due to live FK references do not trap the loop on the
+     * same slice.
+     */
+    @SuppressWarnings("unchecked")
+    protected List<Long> fetchNextBatchIdsAfter(Date cutoff, int batchSize, long afterId) {
         String jpql = "SELECT e.id FROM ItemBatch e WHERE "
                 + cutoffWhereJpql()
+                + " AND e.id > :afterId"
                 + " ORDER BY e.id";
         Query q = em.createQuery(jpql);
         q.setParameter("cutoff", cutoff);
+        q.setParameter("afterId", afterId);
         q.setMaxResults(batchSize);
         return q.getResultList();
     }
@@ -152,13 +165,33 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
      * MySQL deployments.
      */
     @SuppressWarnings("unchecked")
-    private String resolveTableName(String upperName) {
+    private String resolveOptionalTableName(String upperName) {
         List<?> result = em.createNativeQuery(
                 "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = ?")
                 .setParameter(1, upperName)
                 .getResultList();
-        return result.isEmpty() ? upperName : result.get(0).toString();
+        return result.isEmpty() ? null : result.get(0).toString();
+    }
+
+    @SuppressWarnings("unchecked")
+    private String resolveOptionalTableWithColumn(String upperTable, String upperColumn) {
+        List<?> result = em.createNativeQuery(
+                "SELECT t.TABLE_NAME FROM INFORMATION_SCHEMA.TABLES t "
+                + "INNER JOIN INFORMATION_SCHEMA.COLUMNS c "
+                + "  ON c.TABLE_SCHEMA = t.TABLE_SCHEMA AND c.TABLE_NAME = t.TABLE_NAME "
+                + "WHERE t.TABLE_SCHEMA = DATABASE() "
+                + "  AND UPPER(t.TABLE_NAME) = ? "
+                + "  AND UPPER(c.COLUMN_NAME) = ?")
+                .setParameter(1, upperTable)
+                .setParameter(2, upperColumn)
+                .getResultList();
+        return result.isEmpty() ? null : result.get(0).toString();
+    }
+
+    private String resolveTableName(String upperName) {
+        String resolved = resolveOptionalTableName(upperName);
+        return resolved != null ? resolved : upperName;
     }
 
     @Override
@@ -179,17 +212,23 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
 
         if (dryRun || candidates == 0) {
             String msg = dryRun
-                    ? "Dry run: " + candidates + " ItemBatch row(s) would be archived"
+                    ? "Dry run: " + candidates + " ItemBatch row(s) would be evaluated; a live run can skip batches with positive stock or remaining references"
                     : "No eligible ItemBatch rows found";
             return new ArchiveResult(dryRun, candidates, 0L, 0, false,
                     startedAt, new Date(), msg);
         }
 
-        String ibTable      = resolveTableName("ITEMBATCH");
-        String ibArchive    = resolveTableName("ITEMBATCHARCHIVE");
-        String stTable      = resolveTableName("STOCK");
-        String stArchive    = resolveTableName("STOCKARCHIVE");
-        String pbiTable     = resolveTableName("PHARMACEUTICALBILLITEM");
+        String ibTable           = resolveTableName("ITEMBATCH");
+        String ibArchive         = resolveTableName("ITEMBATCHARCHIVE");
+        String stTable           = resolveTableName("STOCK");
+        String stArchive         = resolveTableName("STOCKARCHIVE");
+        String pbiTable          = resolveTableName("PHARMACEUTICALBILLITEM");
+        boolean hasStaffStockCol = resolveOptionalTableWithColumn("PHARMACEUTICALBILLITEM", "STAFFSTOCK_ID") != null;
+        boolean hasParentStock   = resolveOptionalTableWithColumn("STOCK", "PARENTSTOCK_ID") != null;
+        String userStockTable    = resolveOptionalTableWithColumn("USERSTOCK", "STOCK_ID");
+        String stockHistoryTable = resolveOptionalTableWithColumn("STOCKHISTORY", "ITEMBATCH_ID");
+        String priceTable        = resolveOptionalTableWithColumn("PRICE", "ITEMBATCH_ID");
+        String medAdminTable     = resolveOptionalTableWithColumn("MEDICATIONADMINISTRATIONRECORD", "ITEMBATCH_ID");
 
         String ibCols = String.join(", ", resolveCommonColumns());
         String stCols = String.join(", ", resolveStockCommonColumns());
@@ -205,19 +244,34 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
                     "Aborted: could not resolve column list from " + stArchive);
         }
 
+        ArchivalSchema schema = new ArchivalSchema(
+                ibTable, ibArchive, stTable, stArchive, pbiTable,
+                hasStaffStockCol, hasParentStock,
+                userStockTable, stockHistoryTable, priceTable, medAdminTable,
+                ibCols, stCols);
+
         long totalArchived = 0;
+        long skippedPositiveStock = 0;
+        long skippedStockRef = 0;
+        long skippedBatchRef = 0;
+        long skippedAlreadyArchived = 0;
         int batchesRun = 0;
         boolean reachedLimit = false;
+        long afterId = 0L;
 
         for (int b = 0; b < maxBatches; b++) {
-            List<Long> ids = fetchNextBatchIds(cutoff, batchSize);
+            List<Long> ids = fetchNextBatchIdsAfter(cutoff, batchSize, afterId);
             if (ids.isEmpty()) {
                 break;
             }
-            int moved = archiveBatchWithRetry(
-                    ibTable, ibArchive, stTable, stArchive, pbiTable,
-                    ibCols, stCols, ids);
+            afterId = ids.get(ids.size() - 1);
+            BatchArchiveOutcome outcome = archiveBatchWithRetry(schema, ids);
+            int moved = outcome.getArchivedCount();
             totalArchived += moved;
+            skippedPositiveStock += outcome.getSkippedPositiveStock();
+            skippedStockRef += outcome.getSkippedReferencedByStock();
+            skippedBatchRef += outcome.getSkippedReferencedByBatch();
+            skippedAlreadyArchived += outcome.getSkippedAlreadyArchived();
             batchesRun++;
             if (onBatchMoved != null) {
                 onBatchMoved.accept(moved);
@@ -227,30 +281,65 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
             }
         }
         if (batchesRun == maxBatches) {
-            reachedLimit = !fetchNextBatchIds(cutoff, 1).isEmpty();
+            reachedLimit = !fetchNextBatchIdsAfter(cutoff, 1, afterId).isEmpty();
         }
 
-        String msg = "Archived " + totalArchived + " ItemBatch row(s) across " + batchesRun + " batch(es)"
-                + (reachedLimit ? " (batch limit reached; more rows remain)" : "");
+        String msg = buildArchiveMessage(
+                totalArchived, batchesRun,
+                skippedPositiveStock, skippedStockRef, skippedBatchRef, skippedAlreadyArchived,
+                reachedLimit);
         return new ArchiveResult(false, candidates, totalArchived, batchesRun,
                 reachedLimit, startedAt, new Date(), msg);
     }
 
+    private static String buildArchiveMessage(
+            long totalArchived, int batchesRun,
+            long skippedPositiveStock, long skippedStockRef,
+            long skippedBatchRef, long skippedAlreadyArchived,
+            boolean reachedLimit) {
+        long totalSkipped = skippedPositiveStock + skippedStockRef + skippedBatchRef + skippedAlreadyArchived;
+        StringBuilder msg = new StringBuilder("Archived ")
+                .append(totalArchived)
+                .append(" ItemBatch row(s) across ")
+                .append(batchesRun)
+                .append(" batch(es)");
+        if (totalSkipped > 0) {
+            List<String> reasons = new ArrayList<>();
+            if (skippedStockRef > 0) {
+                reasons.add(skippedStockRef + " with Stock still referenced by bill items, user holds, or child stock");
+            }
+            if (skippedBatchRef > 0) {
+                reasons.add(skippedBatchRef + " still referenced by stock history, prices, or medication records");
+            }
+            if (skippedPositiveStock > 0) {
+                reasons.add(skippedPositiveStock + " that regained positive stock");
+            }
+            if (skippedAlreadyArchived > 0) {
+                reasons.add(skippedAlreadyArchived + " already present in ITEMBATCHARCHIVE");
+            }
+            msg.append("; skipped ")
+                    .append(totalSkipped)
+                    .append(" batch(es) (")
+                    .append(String.join("; ", reasons))
+                    .append(")");
+        }
+        if (reachedLimit) {
+            msg.append(" (batch limit reached; more rows remain)");
+        }
+        return msg.toString();
+    }
+
     /**
-     * Calls {@link ItemBatchArchivalBatchTx#archiveBatch} and retries up to
+     * Calls {@link ItemBatchArchivalBatchTx#archiveBatchDetailed} and retries up to
      * {@value #MAX_RETRIES} times on MySQL lock wait timeout (error 1205).
      * Since {@code ItemBatchArchivalService} runs NOT_SUPPORTED, each retry
      * goes through the EJB proxy so {@code REQUIRES_NEW} is honoured afresh.
      */
-    private int archiveBatchWithRetry(String ibTable, String ibArchive,
-            String stTable, String stArchive, String pbiTable,
-            String ibCols, String stCols, List<Long> ids) {
+    private BatchArchiveOutcome archiveBatchWithRetry(ArchivalSchema schema, List<Long> ids) {
         PersistenceException lastEx = null;
         for (int attempt = 1; attempt <= MAX_RETRIES; attempt++) {
             try {
-                return itemBatchBatchTx.archiveBatch(
-                        ibTable, ibArchive, stTable, stArchive, pbiTable,
-                        ibCols, stCols, ids);
+                return itemBatchBatchTx.archiveBatchDetailed(schema, ids);
             } catch (PersistenceException ex) {
                 if (!isLockTimeout(ex)) {
                     throw ex;
