@@ -266,4 +266,44 @@ class ItemBatchArchivalForeignKeySkipTest {
         assertTrue(result.getMessage().contains("skipped 2 batch(es) (2 with Stock still referenced by bill items, user holds, or child stock)"),
                 "Actual message: " + result.getMessage());
     }
+
+    @Test
+    @DisplayName("Step 1 SQL uses separate NOT EXISTS guards for STOCK_ID and STAFFSTOCK_ID with no OR and counts partial inserts as skipped (#26888)")
+    void archiveBatchDetailed_usesSeparatePbiGuardsWithoutOr_andCountsPartialInsertSkips() throws Exception {
+        List<RecordedQuery> writeQueries = new ArrayList<>();
+        List<RecordedQuery> readQueries = new ArrayList<>();
+
+        EntityManager em = proxyEntityManager(
+                writeQueries,
+                readQueries,
+                (sql, rq) -> Collections.emptyList(),
+                sql -> sql.startsWith("INSERT INTO ITEMBATCHARCHIVE") ? 1 : 1);
+
+        ItemBatchArchivalBatchTx batchTx = new ItemBatchArchivalBatchTx();
+        injectField(batchTx, "em", em);
+
+        BatchArchiveOutcome outcome = batchTx.archiveBatchDetailed(
+                testSchema(true),
+                Arrays.asList(10L, 20L, 30L));
+
+        assertEquals(1, outcome.getArchivedCount());
+        assertEquals(2, outcome.getSkippedReferencedByStock(),
+                "Rows not inserted in Step 1 must be counted as skipped");
+
+        long pbiSelectCount = readQueries.stream()
+                .filter(q -> q.sqlOrJpql.contains("INNER JOIN PHARMACEUTICALBILLITEM"))
+                .count();
+        assertEquals(2L, pbiSelectCount, "Screening must run separate queries for STOCK_ID and STAFFSTOCK_ID");
+        for (RecordedQuery rq : readQueries) {
+            if (rq.sqlOrJpql.contains("INNER JOIN PHARMACEUTICALBILLITEM")) {
+                assertFalse(rq.sqlOrJpql.contains(" OR "), "PBI screening query must not use OR: " + rq.sqlOrJpql);
+            }
+        }
+
+        String step1Sql = writeQueries.get(0).sqlOrJpql;
+        assertTrue(step1Sql.contains("ON pbi.STOCK_ID = st.ID"), "Step 1 must guard pbi.STOCK_ID");
+        assertTrue(step1Sql.contains("ON pbi.STAFFSTOCK_ID = st.ID"), "Step 1 must guard pbi.STAFFSTOCK_ID");
+        assertFalse(step1Sql.contains("pbi.STOCK_ID = st.ID OR pbi.STAFFSTOCK_ID = st.ID"),
+                "Step 1 must not combine STOCK_ID and STAFFSTOCK_ID with OR");
+    }
 }

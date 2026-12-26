@@ -212,7 +212,7 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
 
         if (dryRun || candidates == 0) {
             String msg = dryRun
-                    ? "Dry run: " + candidates + " ItemBatch row(s) would be archived"
+                    ? "Dry run: " + candidates + " ItemBatch row(s) would be evaluated; a live run can skip batches with positive stock or remaining references"
                     : "No eligible ItemBatch rows found";
             return new ArchiveResult(dryRun, candidates, 0L, 0, false,
                     startedAt, new Date(), msg);

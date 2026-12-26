@@ -219,9 +219,10 @@ public class ItemBatchArchivalBatchTx {
                 + step1Guards);
         bindIds(q1, eligibleIds);
         int inserted = q1.executeUpdate();
+        int skippedAtInsert = Math.max(0, eligibleIds.size() - inserted);
         if (inserted == 0) {
             return new BatchArchiveOutcome(0, skippedPositiveStock,
-                    skippedReferencedByStock + eligibleIds.size(),
+                    skippedReferencedByStock + skippedAtInsert,
                     skippedReferencedByBatch, skippedAlreadyArchived);
         }
 
@@ -272,13 +273,8 @@ public class ItemBatchArchivalBatchTx {
                 eligibleIds);
 
         return new BatchArchiveOutcome(deleted, skippedPositiveStock,
-                skippedReferencedByStock, skippedReferencedByBatch, skippedAlreadyArchived);
-    }
-
-    private static String pbiJoinCondition(ArchivalSchema schema) {
-        return schema.hasStaffStockColumn
-                ? "pbi.STOCK_ID = st.ID OR pbi.STAFFSTOCK_ID = st.ID"
-                : "pbi.STOCK_ID = st.ID";
+                skippedReferencedByStock + skippedAtInsert,
+                skippedReferencedByBatch, skippedAlreadyArchived);
     }
 
     private Set<Long> collectStockReferencedBatchIds(
@@ -288,9 +284,18 @@ public class ItemBatchArchivalBatchTx {
         blocked.addAll(queryIds(
                 "SELECT DISTINCT st.ITEMBATCH_ID FROM " + schema.stockTable + " st"
                 + " INNER JOIN " + schema.pbiTable + " pbi"
-                + "   ON " + pbiJoinCondition(schema)
+                + "   ON pbi.STOCK_ID = st.ID"
                 + " WHERE st.ITEMBATCH_ID IN (" + placeholders + ")",
                 ids));
+
+        if (schema.hasStaffStockColumn) {
+            blocked.addAll(queryIds(
+                    "SELECT DISTINCT st.ITEMBATCH_ID FROM " + schema.stockTable + " st"
+                    + " INNER JOIN " + schema.pbiTable + " pbi"
+                    + "   ON pbi.STAFFSTOCK_ID = st.ID"
+                    + " WHERE st.ITEMBATCH_ID IN (" + placeholders + ")",
+                    ids));
+        }
 
         if (schema.userStockTable != null) {
             blocked.addAll(queryIds(
@@ -340,8 +345,14 @@ public class ItemBatchArchivalBatchTx {
                 .append(" WHERE ITEMBATCH_ID = ").append(schema.itemBatchTable).append(".ID AND STOCK > 0)");
         sb.append(" AND NOT EXISTS (SELECT 1 FROM ").append(schema.stockTable).append(" st")
                 .append(" INNER JOIN ").append(schema.pbiTable).append(" pbi")
-                .append(" ON ").append(pbiJoinCondition(schema))
+                .append(" ON pbi.STOCK_ID = st.ID")
                 .append(" WHERE st.ITEMBATCH_ID = ").append(schema.itemBatchTable).append(".ID)");
+        if (schema.hasStaffStockColumn) {
+            sb.append(" AND NOT EXISTS (SELECT 1 FROM ").append(schema.stockTable).append(" st")
+                    .append(" INNER JOIN ").append(schema.pbiTable).append(" pbi")
+                    .append(" ON pbi.STAFFSTOCK_ID = st.ID")
+                    .append(" WHERE st.ITEMBATCH_ID = ").append(schema.itemBatchTable).append(".ID)");
+        }
         if (schema.userStockTable != null) {
             sb.append(" AND NOT EXISTS (SELECT 1 FROM ").append(schema.stockTable).append(" st")
                     .append(" INNER JOIN ").append(schema.userStockTable).append(" us ON us.STOCK_ID = st.ID")
