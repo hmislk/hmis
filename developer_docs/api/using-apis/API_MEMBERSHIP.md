@@ -16,7 +16,7 @@ The API exposes five endpoints:
 
 - **Base URL**: `http://localhost:8080` (adjust for your environment)
 - **API Base Path**: `/api/apiMembership`
-- **Authentication**: None required (these endpoints are publicly accessible)
+- **Authentication**: API key in the `Finance` request header, on every endpoint
 - **Content Type**: `application/json`
 - **Date Format**: `yyyy-MM-dd` for date path parameters
 
@@ -73,7 +73,7 @@ Returns the list of bank institutions available for credit-card payment.
 
 **Example Request**:
 ```bash
-curl -X GET "http://localhost:8080/api/apiMembership/banks"
+curl -H "Finance: $API_KEY" -X GET "http://localhost:8080/api/apiMembership/banks"
 ```
 
 **Success Response** (`error: "0"`):
@@ -124,7 +124,7 @@ Registers a new patient under the default membership scheme. The patient is crea
 
 **Example Request**:
 ```bash
-curl -X GET "http://localhost:8080/api/apiMembership/savePatient/Mr/Dushan+Maduranga/Male/1990-10-17/Karapitiya,Galle/0788044212/13456789v"
+curl -H "Finance: $API_KEY" -X GET "http://localhost:8080/api/apiMembership/savePatient/Mr/Dushan+Maduranga/Male/1990-10-17/Karapitiya,Galle/0788044212/13456789v"
 ```
 
 **Success Response** (`error: "0"`):
@@ -180,7 +180,7 @@ Retrieves a patient record by their internal database ID.
 
 **Example Request**:
 ```bash
-curl -X GET "http://localhost:8080/api/apiMembership/patient/123456"
+curl -H "Finance: $API_KEY" -X GET "http://localhost:8080/api/apiMembership/patient/123456"
 ```
 
 **Success Response – Active patient** (`error: "0"`):
@@ -249,7 +249,7 @@ Returns the membership service item details including the fee, VAT, and total am
 
 **Example Request**:
 ```bash
-curl -X GET "http://localhost:8080/api/apiMembership/serviceValue"
+curl -H "Finance: $API_KEY" -X GET "http://localhost:8080/api/apiMembership/serviceValue"
 ```
 
 **Success Response** (`error: "0"`):
@@ -303,7 +303,7 @@ Processes a credit-card payment for a membership and activates the patient accou
 
 **Example Request**:
 ```bash
-curl -X GET "http://localhost:8080/api/apiMembership/payForMembership/123456/16664599/REF-2024-001/MembershipPayment"
+curl -H "Finance: $API_KEY" -X GET "http://localhost:8080/api/apiMembership/payForMembership/123456/16664599/REF-2024-001/MembershipPayment"
 ```
 
 **Success Response** (`error: "0"`):
