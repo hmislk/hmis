@@ -74,12 +74,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -2444,29 +2444,41 @@ public class ChannelApi {
             return Response.status(Response.Status.UNAUTHORIZED).entity(response.toString()).build();
         }
 
-        List<ApiKey> apiKeyList = channelService.listApiKeysForUser(user);
+        Map<String, String> response = tokenKeyReply(user, userName);
 
-        if (apiKeyList != null && !apiKeyList.isEmpty()) {
-            Random rand = new Random();
-            int size = apiKeyList.size();
-            ApiKey apiKey = apiKeyList.get(rand.nextInt(size));
-            Map<String, String> response = new HashMap();
-            response.put("key", apiKey.getKeyType().toString());
-            response.put("value", apiKey.getKeyValue());
-            response.put("userName", userName);
-            response.put("expiryDate", apiKey.getDateOfExpiary().toString());
-
-            return Response.status(Response.Status.ACCEPTED).entity(response).build();
+        if (response == null) {
+            JSONObject error = commonFunctionToErrorResponse("Ask the hospital to create an API key");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(error.toString()).build();
         }
-
-        ApiKey apiKey = channelService.createNewApiKeyForApiResponse(user);
-        Map<String, String> response = new HashMap<>();
-        response.put("key", apiKey.getKeyType().toString());
-        response.put("value", apiKey.getKeyValue());
-        response.put("userName", userName);
 
         return Response.status(Response.Status.ACCEPTED).entity(response).build();
 
+    }
+
+    // Hardening. The reply for a user whose password was accepted, or null when no key may be given.
+    Map<String, String> tokenKeyReply(WebUser user, String userName) {
+        // An account that is not activated has no usable key.
+        List<ApiKey> tokenKeys = user.isActivated()
+                ? channelService.listTokenApiKeysForUser(user)
+                : Collections.emptyList();
+
+        Map<String, String> response = new HashMap<>();
+        ApiKey apiKey = ChannelService.findUsableTokenKey(tokenKeys, new Date());
+
+        if (apiKey != null) {
+            response.put("expiryDate", apiKey.getDateOfExpiary().toString());
+        } else {
+            ApiKey previous = ChannelService.findPreviousTokenKey(tokenKeys);
+            if (previous == null) {
+                return null;
+            }
+            apiKey = channelService.createNewApiKeyForApiResponse(user, previous.getInstitution());
+        }
+
+        response.put("key", apiKey.getKeyType().toString());
+        response.put("value", apiKey.getKeyValue());
+        response.put("userName", userName);
+        return response;
     }
 
 //    /sessions/DR0001
