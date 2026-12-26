@@ -651,4 +651,43 @@ class MultiplePaymentSplitServiceTest {
     void netBelowHalfACentIsRefused() {
         assertNotNull(MultiplePaymentSplitService.netTooSmallError(0.004));
     }
+
+    @Test
+    void negativeNetIsStillRefused() {
+        assertNotNull(MultiplePaymentSplitService.netTooSmallError(-5.00));
+    }
+
+    @Test
+    void differenceOfExactlyOneMadeBySubtractionIsAccepted() {
+        assertTrue(MultiplePaymentSplitService.splitMatchesNet(1000.10, 999.10));
+        assertTrue(MultiplePaymentSplitService.splitMatchesNet(999.10, 1000.10));
+    }
+
+    @Test
+    void differenceOfOnePointZeroOneIsRefused() {
+        assertFalse(MultiplePaymentSplitService.splitMatchesNet(1000.11, 999.10));
+        assertFalse(MultiplePaymentSplitService.splitMatchesNet(999.10, 1000.11));
+    }
+
+    @Test
+    void refundLinesOffByExactlyOneAreAccepted() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Card, 349.10));
+        assertNull(MultiplePaymentSplitService.refundComponentsError(lines, 1050.10));
+    }
+
+    @Test
+    void refundLinesOffByOnePointZeroOneAreRefused() {
+        List<ComponentDetail> lines = Arrays.asList(line(PaymentMethod.Cash, 700), line(PaymentMethod.Card, 349.10));
+        assertNotNull(MultiplePaymentSplitService.refundComponentsError(lines, 1050.11));
+    }
+
+    @Test
+    void partOfFourThousandthsIsRefused() {
+        assertNotNull(MultiplePaymentSplitService.partAmountError(Arrays.asList(part(PaymentMethod.Cash, 0.004))));
+    }
+
+    @Test
+    void partOfFiveThousandthsIsAccepted() {
+        assertNull(MultiplePaymentSplitService.partAmountError(Arrays.asList(part(PaymentMethod.Cash, 0.005))));
+    }
 }

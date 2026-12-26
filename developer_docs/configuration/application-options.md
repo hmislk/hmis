@@ -308,6 +308,12 @@ Columns of the added-items table on `pharmacy/pharmacy_grn_costing_native.xhtml`
 | --- | --- | --- | --- |
 | `Block cancellation and refund of OPD, package and collecting centre bills once the laboratory has accepted a sample` | Boolean (application scope) | `true` | When true, `LabSampleLockService` blocks cancel, refund and return of OPD (individual, batch, package) and Collecting Centre bills once the laboratory has accepted a sample of any investigation on the bill (received at the lab or processed further; a sample that is only collected or sent does not lock; rejected samples do not count). No privilege overrides it; the lab must first revert the sample collection. The older keys `Enable the Special Privilege of Canceling OPD Bills` and `Enable the Special Privilege of Canceling CC Bills` are no longer read by these paths. |
 
+## Laboratory Quality Control
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Lab Quality Control - Days Before Expiry To Warn About A Control Lot` | Long (application scope) | `30` | The Control Lots and Targets page shows a warning for an active control lot when its expiry date is this number of days away or less. With 0, the warning starts on the expiry date. A lot past its expiry date always shows a warning. |
+
 ## Inward Admission: Guardian and NIC Checks
 
 All rules live in `AdmissionGuardianRules` (`com.divudi.service.inward`) and return the list of missing-field messages. Callers decide whether to apply them and show the messages: `AdmissionController.errorCheck()` (admit; Provisional Emergency exempt), `AdmissionController.markRapidTempAdmissionComplete()` ("Mark as Verified"), and `BhtEditController.saveCurrent()` (Edit Admission Details; Provisional Emergency exempt). Per-field keys (`Guardian ... is Required in Patient Admission`) are only read when `Guardian Details Required in Patient Admission` is on. `PatientEncounter.getGuardian()` never returns null (it creates a `Person`). See issue #25032.
