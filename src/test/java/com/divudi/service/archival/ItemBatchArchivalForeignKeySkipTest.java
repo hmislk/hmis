@@ -205,8 +205,8 @@ class ItemBatchArchivalForeignKeySkipTest {
                 writeQueries,
                 readQueries,
                 (sql, rq) -> {
-                    if (sql.startsWith("SELECT COUNT(e)")) {
-                        return Collections.singletonList(3L);
+                    if (sql.startsWith("SELECT (SELECT COUNT(")) {
+                        return Collections.singletonList(new Object[]{3L, 3L});
                     }
                     if (sql.contains("INFORMATION_SCHEMA.TABLES")
                             && !sql.contains("COLUMNS")) {
@@ -223,8 +223,8 @@ class ItemBatchArchivalForeignKeySkipTest {
                         }
                         return Collections.emptyList();
                     }
-                    if (sql.startsWith("SELECT e.id FROM ItemBatch e")) {
-                        long afterId = ((Number) rq.namedParams.get("afterId")).longValue();
+                    if (sql.startsWith("SELECT ID FROM T WHERE DATEOFEXPIRE")) {
+                        long afterId = ((Number) rq.positionalParams.get(1)).longValue();
                         observedAfterIds.add(afterId);
                         if (afterId == 0L) {
                             return Arrays.asList(1L, 2L);
