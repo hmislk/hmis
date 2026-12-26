@@ -2260,7 +2260,7 @@ public class ChannelApi {
                 for (ServiceSession s : sessions) {
                     object = new JSONObject();
                     object.put("session_id", s.getId());
-                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "YYYY-MM-dd"));
+                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "yyyy-MM-dd"));
                     object.put("session_starting_time", CommonFunctions.getTimeFormat24(s.getStartingTime()));
                     object.put("session_ending_time", CommonFunctions.getTimeFormat24(s.getEndingTime()));
                     object.put("session_max_no", s.getMaxNo());
@@ -2678,7 +2678,7 @@ public class ChannelApi {
                 for (ServiceSession s : sessions) {
                     object = new JSONObject();
                     object.put("session_id", s.getId());
-                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "YYYY-MM-dd"));
+                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "yyyy-MM-dd"));
                     object.put("session_starting_time", CommonFunctions.getTimeFormat24(s.getStartingTime()));
                     object.put("session_ending_time", CommonFunctions.getTimeFormat24(s.getEndingTime()));
                     object.put("session_max_no", s.getMaxNo());
@@ -3062,7 +3062,7 @@ public class ChannelApi {
                 map.put("bill_patient_name", billObjects.get(0).getBill().getPatient().getPerson().getName());
                 map.put("bill_phone", billObjects.get(0).getBill().getPatient().getPerson().getPhone());
                 map.put("bill_doc_name", billObjects.get(0).getBill().getStaff().getPerson().getName());
-                map.put("bill_session_date", CommonFunctions.formatDate(billObjects.get(0).getBill().getSingleBillSession().getSessionDate(), "YYYY-MM-dd"));
+                map.put("bill_session_date", CommonFunctions.formatDate(billObjects.get(0).getBill().getSingleBillSession().getSessionDate(), "yyyy-MM-dd"));
                 map.put("bill_session_start_time", CommonFunctions.getTimeFormat24(billObjects.get(0).getBill().getSingleBillSession().getServiceSession().getStartingTime()));
                 map.put("bill_created_at", CommonFunctions.getDateTimeFormat24(billObjects.get(0).getBill().getCreatedAt()));
                 map.put("bill_total", CommonFunctions.getDouble(billObjects.get(0).getBill().getNetTotal()));
@@ -3113,7 +3113,7 @@ public class ChannelApi {
                 map.put("bill_patient_name", o.getBill().getPatient().getPerson().getName());
                 map.put("bill_phone", o.getBill().getPatient().getPerson().getPhone());
                 map.put("bill_doc_name", o.getBill().getStaff().getPerson().getName());
-                map.put("bill_session_date", CommonFunctions.formatDate(o.getBill().getSingleBillSession().getSessionDate(), "YYYY-MM-dd"));
+                map.put("bill_session_date", CommonFunctions.formatDate(o.getBill().getSingleBillSession().getSessionDate(), "yyyy-MM-dd"));
                 map.put("bill_session_start_time", CommonFunctions.getTimeFormat24(o.getBill().getSingleBillSession().getServiceSession().getStartingTime()));
                 map.put("bill_created_at", CommonFunctions.getDateTimeFormat24(o.getBill().getCreatedAt()));
                 map.put("bill_total", CommonFunctions.getDouble(o.getBill().getNetTotal() + o.getBill().getVat()));
