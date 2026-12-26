@@ -38,8 +38,12 @@ public class ComponentDetail {
     }
 
     /**
-     * The amount typed in the field of this row's payment method. Returns 0
-     * when the row has no method.
+     * The amount typed in the field of this row's payment method.
+     * <p>
+     * Returns 0 when the row has no method or no payment data. Returns 0 for
+     * methods that have no amount field in {@link PaymentMethodData}, and for
+     * methods that are not parts of a payment (MultiplePaymentMethods, OnCall,
+     * None, OnlineBookingAgent). IOU and YouOweMe read the IOU field.
      */
     public double amountForPaymentMethod() {
         if (paymentMethod == null || paymentMethodData == null) {

@@ -267,49 +267,57 @@
                 <h:form>
                     <p:panel id="gpBillPreview" rendered="#{channelStaffPaymentBillController.printPreview}">
                         <f:facet name="header">
-                            <div class="d-flex justify-content-between">
-                                <h:outputLabel value="Doctor Payment Bill" ></h:outputLabel>
-                                <div class="d-flex gap-2">
-
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fas fa-file-invoice-dollar"/>
+                                    <h:outputText value="Doctor Payment Bill"/>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
                                     <p:commandButton
                                         ajax="false"
-                                        class="ui-button-secondary"
+                                        styleClass="ui-button-info ui-button-outlined"
                                         icon="fa-solid fa-arrow-left"
                                         action="#{bookingControllerViewScope.navigateToManageSessionInstanceFromProfPay(channelStaffPaymentBillController.sessionInstance)}"
                                         value="Back to Session Details" >
                                     </p:commandButton>
-
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton
+                                        value="Print"
+                                        styleClass="ui-button-success"
+                                        style="min-width:120px"
+                                        icon="fas fa-print"
+                                        ajax="false"
+                                        action="#" >
+                                        <p:printer target="billPreview" ></p:printer>
+                                    </p:commandButton>
                                 </div>
                             </div>
-
-
                         </f:facet>
 
-                        <div  class="justify-content-end d-flex gap-2 mb-3">
-                            <h:outputLabel value="Paper Type : " class="mt-2"></h:outputLabel>
+                        <h:panelGroup layout="block" class="justify-content-end d-flex align-items-center gap-2 mb-3" rendered="#{!channelDoctorVoucherController.enabled}">
+                            <h:outputLabel value="Paper Type : "></h:outputLabel>
                             <p:selectOneMenu value="#{sessionController.departmentPreference.channelBillPaperType}" style="width: 13em;">
                                 <f:selectItem itemLabel="Please Select Paper Type" />
                                 <f:selectItems value="#{enumController.paperTypes}" />
                             </p:selectOneMenu>
-                            <p:commandButton ajax="false" icon="fa fa-sync-alt" class="ui-button" title="Redraw Bill"></p:commandButton>
-                            <p:commandButton
-                                value="Print"
-                                class="ui-button-info"
-                                icon="fas fa-print"
-                                ajax="false"
-                                action="#" >
-                                <p:printer target="billPreview" ></p:printer>
-                            </p:commandButton>
-                        </div>
+                            <p:commandButton ajax="false" icon="fa fa-sync-alt" styleClass="ui-button-secondary" title="Redraw Bill"></p:commandButton>
+                        </h:panelGroup>
 
                         <h:panelGroup id="billPreview" >
-                            <h:panelGroup rendered="#{sessionController.loggedPreference.channelBillPaperType eq 'FiveFivePrintedPaper'}">
+                            <h:panelGroup rendered="#{!channelDoctorVoucherController.enabled and sessionController.loggedPreference.channelBillPaperType eq 'FiveFivePrintedPaper'}">
                                 <bi:staff_session_payment_five_five_paper_without_headings controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" duplicate="false"/>
                             </h:panelGroup>
-                            <h:panelGroup rendered="#{sessionController.loggedPreference.channelBillPaperType eq 'PosPaper'}">
+                            <h:panelGroup rendered="#{!channelDoctorVoucherController.enabled and sessionController.loggedPreference.channelBillPaperType eq 'PosPaper'}">
                                 <bi:staffBill_1 controller="#{channelStaffPaymentBillController}" bill="#{channelStaffPaymentBillController.current}" dup="false"/>
                             </h:panelGroup>
+                            <h:panelGroup layout="block" class="d-flex justify-content-center" rendered="#{channelDoctorVoucherController.enabled}">
+                                <bi:channel_doctor_payment_summary_voucher bill="#{channelStaffPaymentBillController.current}" dup="false"/>
+                            </h:panelGroup>
                         </h:panelGroup>
+
+                        <bi:channel_doctor_payment_detailed_section bill="#{channelStaffPaymentBillController.current}" dup="false"
+                                                                    rendered="#{channelDoctorVoucherController.enabled}"/>
 
 
                     </p:panel>

@@ -174,12 +174,15 @@ public class OtpService {
         sms.setPending(false);
         sms.setSendingMessage(buildMessage(messageTemplate, code, validitySeconds));
         boolean sent;
+        boolean notKnown = false;
         try {
             sent = smsManagerEjb.sendSms(sms);
+            notKnown = !sent && sms.isDeliveryNotKnown();
         } catch (RuntimeException e) {
             LOG.log(Level.SEVERE, "OTP SMS gateway call failed for {0}", OtpCodeUtil.maskMobile(e164));
             sent = false;
         }
+        OtpSendDecision.Outcome outcome = OtpSendDecision.decide(sent, notKnown);
         // The stored copy never contains the code, so SMS logs and reports cannot reveal it
         sms.setSendingMessage(buildMessage(messageTemplate, maskedCode(), validitySeconds));
         sms.setSentSuccessfully(sent);
@@ -210,14 +213,18 @@ public class OtpService {
         otp.setUserAgent(truncate(userAgent, 500));
         otp.setSentSuccessfully(sent);
         otp.setSms(sms);
-        if (!sent && !devLog) {
-            // An undelivered code cannot be used; it still counts toward the limits
+        if (!OtpSendDecision.codeStaysValid(outcome) && !devLog) {
+            // A refused code cannot be used; it still counts toward the limits.
+            // A code with no gateway answer stays valid until its normal end time (#27097).
             otp.setInvalidatedAt(now);
         }
         otpCodeFacade.create(otp);
 
-        if (!sent && !devLog) {
+        if (outcome == OtpSendDecision.Outcome.REFUSED && !devLog) {
             return OtpIssueResult.sendFailed();
+        }
+        if (outcome == OtpSendDecision.Outcome.NOT_CONFIRMED) {
+            return OtpIssueResult.sentNotConfirmed(expiresAt, cooldownSeconds);
         }
         return OtpIssueResult.sent(expiresAt, cooldownSeconds);
     }
