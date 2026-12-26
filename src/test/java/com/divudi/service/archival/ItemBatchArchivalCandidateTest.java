@@ -89,6 +89,10 @@ class ItemBatchArchivalCandidateTest {
             if (statement.startsWith("SELECT COUNT(e)")) {
                 return Collections.singletonList((long) batches.size());
             }
+            if (statement.startsWith("SELECT (SELECT COUNT(*) FROM ITEMBATCH ")) {
+                return Collections.singletonList(
+                        new Object[]{(long) allowed(statement).size(), (long) batches.size()});
+            }
             if (statement.startsWith("SELECT COUNT(*) FROM ITEMBATCH ")) {
                 return Collections.singletonList((long) allowed(statement).size());
             }
@@ -242,9 +246,12 @@ class ItemBatchArchivalCandidateTest {
     void candidateAndCountQueriesHaveTheReferenceChecks() throws Exception {
         FakeDb db = new FakeDb(1L);
 
-        service(db).archive(new Date(), 10, 5, false);
+        ItemBatchArchivalService service = service(db);
+        service.archive(new Date(), 10, 5, false);
+        service.countOlderThan(new Date());
 
-        for (String start : Arrays.asList("SELECT ID FROM ITEMBATCH ", "SELECT COUNT(*) FROM ITEMBATCH ")) {
+        for (String start : Arrays.asList("SELECT ID FROM ITEMBATCH ",
+                "SELECT (SELECT COUNT(*) FROM ITEMBATCH ", "SELECT COUNT(*) FROM ITEMBATCH ")) {
             String query = db.sql.stream().filter(s -> s.startsWith(start)).findFirst()
                     .orElseThrow(() -> new AssertionError("No query starting with " + start));
             for (String part : Arrays.asList("FROM ITEMBATCHARCHIVE ", "AND STOCK > 0",
@@ -285,6 +292,40 @@ class ItemBatchArchivalCandidateTest {
         assertContains(result.getMessage(), "Dry run: 2 ItemBatch row(s) would be archived; skipped 1 batch(es)");
         assertContains(result.getMessage(), "archived stock history");
         assertTrue(db.allInserted().isEmpty());
+    }
+
+    private static String dryRunMessage(int batchSize, int maxBatches) throws Exception {
+        return service(new FakeDb(1L, 2L, 3L, 4L)).archive(new Date(), batchSize, maxBatches, true)
+                .getMessage();
+    }
+
+    @Test
+    @DisplayName("Over the run limit the dry run gives the eligible number and the most one run moves")
+    void dryRunOverTheRunLimitSaysWhatOneRunMoves() throws Exception {
+        ArchiveResult result = service(new FakeDb(1L, 2L, 3L, 4L)).archive(new Date(), 1, 3, true);
+
+        assertEquals("Dry run: 4 ItemBatch row(s) are eligible; one live run moves up to 3",
+                result.getMessage());
+        assertEquals(4L, result.getCandidateCount());
+    }
+
+    @Test
+    @DisplayName("At and under the run limit the dry run says all rows would be archived")
+    void dryRunWithinTheRunLimit() throws Exception {
+        String all = "Dry run: 4 ItemBatch row(s) would be archived";
+
+        assertEquals(all, dryRunMessage(2, 2));
+        assertEquals(all, dryRunMessage(10, 5));
+    }
+
+    @Test
+    @DisplayName("The eligible and the skipped numbers come from one statement")
+    void dryRunCountsWithOneStatement() throws Exception {
+        FakeDb db = new FakeDb(1L, 2L).reference("PRICE", 2L);
+
+        service(db).archive(new Date(), 10, 5, true);
+
+        assertEquals(1L, db.sql.stream().filter(s -> s.contains("COUNT(")).count());
     }
 
     /** Fails {@code failures} times the way the container reports a REQUIRES_NEW failure. */

@@ -147,6 +147,21 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
         return result == null ? 0L : ((Number) result).longValue();
     }
 
+    /**
+     * {eligible, all expired zero-stock} from one statement, so both numbers see
+     * the same data while another run moves rows.
+     */
+    private long[] countEligibleAndExpired(ArchivalSchema schema, Date cutoff) {
+        Query q = em.createNativeQuery("SELECT (SELECT COUNT(*)" + eligibleFromWhere(schema) + "), "
+                + "(SELECT COUNT(*) FROM " + schema.itemBatchTable + " WHERE DATEOFEXPIRE < ?"
+                + " AND NOT EXISTS (SELECT 1 FROM " + schema.stockTable
+                + " WHERE ITEMBATCH_ID = " + schema.itemBatchTable + ".ID AND STOCK > 0))");
+        q.setParameter(1, cutoff, TemporalType.TIMESTAMP);
+        q.setParameter(2, cutoff, TemporalType.TIMESTAMP);
+        Object[] row = (Object[]) q.getSingleResult();
+        return new long[]{((Number) row[0]).longValue(), ((Number) row[1]).longValue()};
+    }
+
     private static String eligibleFromWhere(ArchivalSchema schema) {
         return " FROM " + schema.itemBatchTable + " WHERE DATEOFEXPIRE < ?"
                 + ItemBatchArchivalBatchTx.buildStep1Guards(schema);
@@ -256,13 +271,14 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
                                   java.util.function.IntConsumer onBatchMoved) {
         Date startedAt = new Date();
         ArchivalSchema schema = resolveSchema();
-        long candidates = countEligible(schema, cutoff);
+        long[] counts = countEligibleAndExpired(schema, cutoff);
+        long candidates = counts[0];
         // Expired zero-stock rows that the reference checks keep out of the candidates.
-        long excluded = Math.max(0L, super.countOlderThan(cutoff) - candidates);
+        long excluded = Math.max(0L, counts[1] - candidates);
 
         if (dryRun || candidates == 0) {
             String msg = dryRun
-                    ? "Dry run: " + candidates + " ItemBatch row(s) would be archived"
+                    ? dryRunMessage(candidates, (long) batchSize * maxBatches)
                     : "No eligible ItemBatch rows found";
             if (excluded > 0) {
                 msg += "; skipped " + excluded + " batch(es) (" + excludedReason(excluded) + ")";
@@ -363,6 +379,14 @@ public class ItemBatchArchivalService extends ArchivalServiceBase {
             msg.append(" (batch limit reached; more rows remain)");
         }
         return msg.toString();
+    }
+
+    private static String dryRunMessage(long candidates, long runLimit) {
+        if (candidates > runLimit) {
+            return "Dry run: " + candidates + " ItemBatch row(s) are eligible; one live run moves up to "
+                    + runLimit;
+        }
+        return "Dry run: " + candidates + " ItemBatch row(s) would be archived";
     }
 
     private static String excludedReason(long excluded) {

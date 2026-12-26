@@ -205,8 +205,8 @@ class ItemBatchArchivalForeignKeySkipTest {
                 writeQueries,
                 readQueries,
                 (sql, rq) -> {
-                    if (sql.startsWith("SELECT COUNT(")) {
-                        return Collections.singletonList(3L);
+                    if (sql.startsWith("SELECT (SELECT COUNT(")) {
+                        return Collections.singletonList(new Object[]{3L, 3L});
                     }
                     if (sql.contains("INFORMATION_SCHEMA.TABLES")
                             && !sql.contains("COLUMNS")) {
