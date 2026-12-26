@@ -17,7 +17,7 @@ class BC5150Middleware:
     def run(self, link):
         """Reads lines from the analyzer until it closes the connection. The program sends nothing.
 
-        A line ends with LF, CR or CR LF, as in BufferedReader.readLine.
+        A line ends with LF, CR or CR LF.
         """
         line, after_cr = "", False
         try:

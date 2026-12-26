@@ -10,11 +10,11 @@ from ansim.link import LinkClosed, LinkTimeout
 from restated_indiko import java_split
 
 VT, FS = 0x0B, 0x1C
-JAVA_TRIM = "".join(chr(code) for code in range(33))  # String.trim removes every character up to the space
+JAVA_TRIM = "".join(chr(code) for code in range(33))  # the program trims every character up to the space
 
 
 def lines(text):
-    """BufferedReader.readLine: the line ends are LF, CR and CR LF."""
+    """The line ends are LF, CR and CR LF."""
     parts = re.split(r"\r\n|\r|\n", text)
     return parts[:-1] if parts and not parts[-1] else parts
 

@@ -9,7 +9,7 @@
   "source": [
    "Sysmex_XS_Series (public repository)"
   ],
-  "why": "The parser reads one record in each frame, and it is the only program for this analyzer that reads the sample number and the results. The older program sysmextcpip only copies the lines to a server. It does not read records."
+  "why": "The profile follows Sysmex_XS_Series, the program that reads the sample number and the results. It reads one record in each frame. The other program is sysmextcpip."
  },
  "connection": {
   "role": "client",

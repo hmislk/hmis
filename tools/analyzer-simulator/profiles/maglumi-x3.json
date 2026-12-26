@@ -11,7 +11,7 @@
    "ccmw-maglumi (public repository)",
    "MaglumiX3 (public repository, not followed)"
   ],
-  "why": "ccmw-maglumi is the program that follows. It is the newer one, and it has one clear path for results, for requests for orders and for orders, with one record in each frame. MaglumiX3 holds much unused HL7 code beside its ASTM code, and it reads results with a text search over a whole frame, so it is a poor specification. The analyzer type has HL7 in its name, but both programs use ASTM."
+  "why": "ccmw-maglumi is the program that the profile follows. It is the newer one, and it has one clear path for results, for requests for orders and for orders, with one record in each frame. The other program is MaglumiX3. The analyzer type has HL7 in its name, but both programs use ASTM."
  },
  "connection": {
   "role": "client",

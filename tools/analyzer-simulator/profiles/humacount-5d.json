@@ -219,7 +219,7 @@
   "This profile is made from the program HumaCount5D.",
   "The program sends no answer. The simulator does not wait for one, and each case ends with the outcome sent.",
   "The sample number is field OBR-3. The test code is component 2 of field OBX-3.",
-  "The program does not read the time of a result."
+  "The time of a result is not part of the reading rules of this profile."
  ],
  "notVerified": [
   "The real names of the tests in the analyzer. WBC and HGB are only examples.",

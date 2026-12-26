@@ -220,12 +220,12 @@
   "The analyzer is the TCP server here. The middleware connects to it. Use the command serve, and then start the middleware.",
   "The program sends no answer. The simulator does not wait for one, and each case ends with the outcome sent.",
   "The sample number is field OBR-3. The test code is component 2 of field OBX-3.",
-  "The program does not read the time of a result."
+  "The time of a result is not part of the reading rules of this profile."
  ],
  "notVerified": [
   "The real names of the tests in the analyzer. WBC and HGB are only examples.",
   "The message of the real analyzer. The layout follows the parser and the form of other HL7 haematology analyzers.",
   "How the analyzer marks a control. The program reads no field for this.",
-  "The address and the port of the analyzer. They are settings of the middleware. The port. It is a setting of the middleware. 5007 is only our example."
+  "The address and the port of the analyzer. They are settings of the middleware. Port 5007 is only our example."
  ]
 }
