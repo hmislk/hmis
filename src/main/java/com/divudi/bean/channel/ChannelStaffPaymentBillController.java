@@ -962,19 +962,12 @@ public class ChannelStaffPaymentBillController implements Serializable {
         tmp.setInstitution(getSessionController().getInstitution());
         tmp.setNetTotal(0 - totalPaying);
         tmp.setPaymentMethod(paymentMethod);
-        if (sessionInstance == null || sessionInstance.getStaff() == null) {
-            if (currentStaff != null) {
-                tmp.setStaff(currentStaff);
-                tmp.setToStaff(currentStaff);
-            } else {
-                // Handle the case when both sessionInstance and currentStaff are null
-                // Depending on your requirements, you might throw an exception or handle it differently
-                throw new IllegalStateException("Both sessionInstance and currentStaff are null.");
-            }
-        } else {
-            tmp.setStaff(sessionInstance.getStaff());
-            tmp.setToStaff(sessionInstance.getStaff());
+        Staff sessionPaymentStaff = getSessionPaymentStaff();
+        if (sessionPaymentStaff == null) {
+            throw new IllegalStateException("Both sessionInstance and currentStaff are null.");
         }
+        tmp.setStaff(sessionPaymentStaff);
+        tmp.setToStaff(sessionPaymentStaff);
         tmp.setTotal(0 - totalPaying);
 
         return tmp;
@@ -1729,6 +1722,18 @@ public class ChannelStaffPaymentBillController implements Serializable {
         // Keep any message from loading the dues across the redirect
         FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
         return "/channel/channel_payment_staff_bill?faces-redirect=true";
+    }
+
+    /**
+     * The doctor a session payment is made to: the session's own doctor, else
+     * the selected doctor. The payment bill and the session payment pages both
+     * use this, so the cashier always sees the doctor who is paid (#26988).
+     */
+    public Staff getSessionPaymentStaff() {
+        if (sessionInstance != null && sessionInstance.getStaff() != null) {
+            return sessionInstance.getStaff();
+        }
+        return currentStaff;
     }
 
     /**
