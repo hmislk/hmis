@@ -130,6 +130,8 @@ public class InwardProfessionalBillController implements Serializable {
     private Institution institution;
     BillEntry removeBillEntry;
     private BillFee currentBillFee;
+    /** The last Fee Category the system applied as a default (not chosen by the user). */
+    private InwardChargeType lastAutoFeeCategory;
     private double billTotal;
     double cashPaid;
     double cashBalance;
@@ -491,8 +493,17 @@ public class InwardProfessionalBillController implements Serializable {
                 && (billFee.getSpeciality() == null || billFee.getSpeciality().getDefaultProfessionalFeeCategory() == null)) {
             return;
         }
-        billFee.setProfessionalFeeCategory(
-                professionalFeeClassificationService.defaultCategoryFor(billFee.getStaff(), billFee.getSpeciality()));
+        InwardChargeType newDefault
+                = professionalFeeClassificationService.defaultCategoryFor(billFee.getStaff(), billFee.getSpeciality());
+        // Keep a category the user chose; only replace an empty value or the last default applied here.
+        billFee.setProfessionalFeeCategory(InwardProfessionalFeeClassificationService.keepUserChoiceOrApplyDefault(
+                billFee.getProfessionalFeeCategory(), lastAutoFeeCategory, newDefault));
+        lastAutoFeeCategory = newDefault;
+    }
+
+    /** Posts the Fee Category the user picked, so a later Doctor or Speciality pick does not replace it. */
+    public void onFeeCategoryChange(AjaxBehaviorEvent event) {
+        // The select value is already on the fee; nothing else to do.
     }
 
     public void saveProfessionalFeeBill() {
@@ -902,6 +913,7 @@ public class InwardProfessionalBillController implements Serializable {
         //    clearBillItemValues();
 
         currentBillFee = null;
+        lastAutoFeeCategory = null;
 
         if (!saveChecked()) {
             // Refused: take back only the fee this attempt added and give the input back for a retry.
@@ -1218,6 +1230,7 @@ public class InwardProfessionalBillController implements Serializable {
 
     public void makeNullList() {
         currentBillFee = null;
+        lastAutoFeeCategory = null;
         // Per-fee switch: cleared with the fee form (a failed add keeps both).
         feeCollectedByDoctorProfessionalPayment = false;
         billItem = null;

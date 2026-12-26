@@ -88,14 +88,14 @@
                                             <!-- Status/Info Column -->
                                             <div class="col-lg-2 col-md-6">
                                                 <div class="text-center">
-                                                    <div class="badge bg-light text-dark p-2" rendered="#{itemFeeManager.feeListType ne null}">
+                                                    <h:panelGroup layout="block" styleClass="badge bg-light text-dark p-2" rendered="#{itemFeeManager.feeListType ne null}">
                                                         <i class="fa fa-info-circle me-1"></i>
                                                         List: <strong>#{itemFeeManager.feeListType.name}</strong>
-                                                    </div>
-                                                    <div class="badge bg-secondary p-2" rendered="#{itemFeeManager.feeListType eq null}">
+                                                    </h:panelGroup>
+                                                    <h:panelGroup layout="block" styleClass="badge bg-secondary p-2" rendered="#{itemFeeManager.feeListType eq null}">
                                                         <i class="fa fa-exclamation-circle me-1"></i>
                                                         No List Selected
-                                                    </div>
+                                                    </h:panelGroup>
                                                 </div>
                                             </div>
                                         </div>
@@ -183,7 +183,7 @@
                                                      paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                                      currentPageReportTemplate="Showing {startRecord} to {endRecord} of {totalRecords} entries"
                                                      rowsPerPageTemplate="10,25,50,100,500,1000"
-                                                     styleClass="table table-striped table-hover"
+                                                     styleClass="p-datatable-sm table table-striped table-hover"
                                                      paginatorPosition="both"
                                                      emptyMessage="No list fees found."
                                                      widgetVar="listFeesTable"
@@ -194,13 +194,11 @@
                                             <f:facet name="header">
                                                 <div class="d-flex justify-content-between align-items-center p-2">
                                                     <div>
-                                                        <strong>Total Records: #{itemFeeManager.itemFees.size()}</strong>
-                                                        <span class="badge bg-success ms-2" rendered="#{itemFeeManager.feeListType ne null}">
-                                                            List: #{itemFeeManager.feeListType.name}
-                                                        </span>
+                                                        <h:outputText value="Total Records: #{itemFeeManager.itemFees.size()}" styleClass="fw-bold"/>
+                                                        <p:badge value="List: #{itemFeeManager.feeListType.name}" severity="success" styleClass="ms-2" rendered="#{itemFeeManager.feeListType ne null}"/>
                                                     </div>
                                                     <div>
-                                                        <span class="text-muted">Use column filters below to search specific fields</span>
+                                                        <h:outputText value="Use column filters below to search specific fields" styleClass="text-muted"/>
                                                     </div>
                                                 </div>
                                             </f:facet>
@@ -275,7 +273,7 @@
                                         Fee Type
                                     </div>
                                 </f:facet>
-                                <span class="badge bg-info">#{f.feeType.label}</span>
+                                <p:badge value="#{f.feeType.label}" severity="info"/>
                             </p:column>
 
                             <!-- Fee Values Columns -->
@@ -326,10 +324,7 @@
                                         Discount
                                     </div>
                                 </f:facet>
-                                <span class="badge #{f.discountAllowed ? 'bg-success' : 'bg-secondary'}">
-                                    <i class="fa #{f.discountAllowed ? 'fa-check' : 'fa-times'} me-1"></i>
-                                    #{f.discountAllowed ? 'Yes' : 'No'}
-                                </span>
+                                <p:badge value="#{f.discountAllowed ? 'Yes' : 'No'}" severity="#{f.discountAllowed ? 'success' : 'secondary'}"/>
                             </p:column>
 
                             <p:column headerText="Status" 
@@ -344,10 +339,7 @@
                                         Status
                                     </div>
                                 </f:facet>
-                                <span class="badge #{f.retired ? 'bg-danger' : 'bg-success'}">
-                                    <i class="fa #{f.retired ? 'fa-times-circle' : 'fa-check-circle'} me-1"></i>
-                                    #{f.retired ? 'Retired' : 'Active'}
-                                </span>
+                                <p:badge value="#{f.retired ? 'Retired' : 'Active'}" severity="#{f.retired ? 'danger' : 'success'}"/>
                             </p:column>
 
                             <!-- Organizational Columns -->
@@ -363,7 +355,7 @@
                                     </div>
                                 </f:facet>
                                 <h:outputText value="#{f.institution.name}" rendered="#{f.institution ne null}"/>
-                                <span class="text-muted" rendered="#{f.institution eq null}">N/A</span>
+                                <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.institution eq null}"/>
                             </p:column>
 
                             <p:column headerText="Department" 
@@ -378,7 +370,7 @@
                                     </div>
                                 </f:facet>
                                 <h:outputText value="#{f.department.name}" rendered="#{f.department ne null}"/>
-                                <span class="text-muted" rendered="#{f.department eq null}">N/A</span>
+                                <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.department eq null}"/>
                             </p:column>
 
                             <p:column headerText="Staff" 
@@ -393,7 +385,7 @@
                                     </div>
                                 </f:facet>
                                 <h:outputText value="#{f.staff.person.nameWithTitle}" rendered="#{f.staff ne null}"/>
-                                <span class="text-muted" rendered="#{f.staff eq null}">N/A</span>
+                                <h:outputText value="N/A" styleClass="text-muted" rendered="#{f.staff eq null}"/>
                             </p:column>
 
                                         </p:dataTable>
