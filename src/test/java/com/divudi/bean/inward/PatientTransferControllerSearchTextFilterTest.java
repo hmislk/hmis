@@ -42,4 +42,17 @@ class PatientTransferControllerSearchTextFilterTest {
         assertFalse(clause.contains("nameWithTitle"));
         assertFalse(clause.toLowerCase().contains("silva"));
     }
+
+    @Test
+    void typedLikeWildcardsAreEscaped() {
+        PatientTransferController controller = new PatientTransferController();
+        HashMap<String, Object> params = new HashMap<>();
+        controller.setSearchText("A_1%!");
+
+        String clause = controller.searchTextFilter(params);
+
+        assertEquals("%a!_1!%!!%", params.get("q"));
+        assertTrue(clause.contains("LOWER(r.admission.bhtNo) LIKE :q ESCAPE '!'"));
+        assertTrue(clause.contains("LOWER(r.admission.patient.person.name) LIKE :q ESCAPE '!'"));
+    }
 }

@@ -171,9 +171,12 @@ public class PatientTransferController implements Serializable {
         if (searchText == null || searchText.trim().isEmpty()) {
             return "";
         }
-        params.put("q", "%" + searchText.trim().toLowerCase() + "%");
-        return "AND (LOWER(r.admission.bhtNo) LIKE :q "
-                + "OR LOWER(r.admission.patient.person.name) LIKE :q) ";
+        // Escape the LIKE wildcards, so that a typed % or _ finds only that character.
+        String escaped = searchText.trim().toLowerCase()
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        params.put("q", "%" + escaped + "%");
+        return "AND (LOWER(r.admission.bhtNo) LIKE :q ESCAPE '!' "
+                + "OR LOWER(r.admission.patient.person.name) LIKE :q ESCAPE '!') ";
     }
 
     /**
