@@ -1,0 +1,37 @@
+{
+ "case": "results-celltac-mek",
+ "origin": "derived",
+ "steps": [
+  {
+   "send": "results-celltac-mek",
+   "address": "POST /api/middleware/test_results",
+   "response": {"status": 200, "contentType": "application/json", "body": "{\"status\":\"Celltac MEK processed successfully.\"}"},
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM celltac-mek", "component": "MWSIM celltac-mek main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM celltac-mek",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

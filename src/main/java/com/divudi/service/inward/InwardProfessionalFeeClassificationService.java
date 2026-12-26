@@ -91,14 +91,14 @@ public class InwardProfessionalFeeClassificationService implements Serializable 
      * @param selectedSpeciality the speciality picked on the form; may be null
      */
     public InwardChargeType defaultCategoryFor(Staff staff, Speciality selectedSpeciality) {
-        return defaultCategoryFor(staff, selectedSpeciality, false);
+        return resolveDefaultCategory(staff, selectedSpeciality);
     }
 
     public InwardChargeType defaultServiceFeeCategoryFor(Staff staff, Speciality feeSpeciality) {
-        return defaultCategoryFor(staff, feeSpeciality, true);
+        return resolveDefaultCategory(staff, feeSpeciality);
     }
 
-    private InwardChargeType defaultCategoryFor(Staff staff, Speciality selectedSpeciality, boolean serviceFee) {
+    private InwardChargeType resolveDefaultCategory(Staff staff, Speciality selectedSpeciality) {
         Speciality staffSpeciality = staff == null ? null : staff.getSpeciality();
         InwardChargeType fromSpeciality = configuredCategory(selectedSpeciality);
         if (fromSpeciality == null) {
@@ -107,7 +107,7 @@ public class InwardProfessionalFeeClassificationService implements Serializable 
         if (fromSpeciality != null) {
             return fromSpeciality;
         }
-        if (serviceFee && (isTechnicianSpeciality(selectedSpeciality) || isTechnicianSpeciality(staffSpeciality))) {
+        if (isTechnicianSpeciality(selectedSpeciality) || isTechnicianSpeciality(staffSpeciality)) {
             return InwardChargeType.TechnicianAndParamedicalCharge;
         }
         if (staff == null || staff instanceof Consultant) {
@@ -117,6 +117,23 @@ public class InwardProfessionalFeeClassificationService implements Serializable 
             return InwardChargeType.DoctorAndNurses;
         }
         return InwardChargeType.TechnicianAndParamedicalCharge;
+    }
+
+    /**
+     * Decides the Fee Category after a Speciality or Doctor pick. The default
+     * replaces the current value only when the field is empty or still holds
+     * the last default the system applied; a category the user chose is kept.
+     *
+     * @param current     the category now on the form; may be null
+     * @param lastApplied the last default the system applied; may be null
+     * @param newDefault  the default for the current Speciality and Doctor
+     */
+    public static InwardChargeType keepUserChoiceOrApplyDefault(InwardChargeType current,
+            InwardChargeType lastApplied, InwardChargeType newDefault) {
+        if (current == null || current == lastApplied) {
+            return newDefault;
+        }
+        return current;
     }
 
     private boolean isTechnicianSpeciality(Speciality speciality) {

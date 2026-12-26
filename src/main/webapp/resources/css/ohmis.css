@@ -969,3 +969,9 @@ body .ui-datatable.p-datatable-sm .ui-datatable-scrollable-theadclone > tr > th 
     padding-top: 0;
     padding-bottom: 0;
 }
+
+body .ui-autocomplete-panel.hmis-ac-fit .ui-autocomplete-items {
+    width: 0;
+    min-width: 100%;
+    overflow-wrap: anywhere;
+}
