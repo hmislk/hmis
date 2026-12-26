@@ -58,11 +58,11 @@
 
                                         </div>
                                         <div class="d-flex align-items-center w-100">
-                                            <p:commandButton value="Today" action="#{bookingControllerViewScopeMonth.addToDayToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+1" action="#{bookingControllerViewScopeMonth.addSingleDateToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+2" action="#{bookingControllerViewScopeMonth.addTwoDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+7" action="#{bookingControllerViewScopeMonth.addSevenDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+1 Month" action="#{bookingControllerViewScopeMonth.addMonthNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-day" value="Today" action="#{bookingControllerViewScopeMonth.addToDayToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-plus" value="+1" action="#{bookingControllerViewScopeMonth.addSingleDateToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-plus" value="+2" action="#{bookingControllerViewScopeMonth.addTwoDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-week" value="+7" action="#{bookingControllerViewScopeMonth.addSevenDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar" value="+1 Month" action="#{bookingControllerViewScopeMonth.addMonthNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
                                         </div>
                                     </div>
 
@@ -123,7 +123,7 @@
                             <div class="row" >
                                 <div class="col-7" >
                                     <h:panelGroup id="groupFilteredSessions" >
-                                        <p:dataTable 
+                                        <p:dataTable styleClass="p-datatable-sm" 
                                             value="#{bookingControllerViewScopeMonth.sessionInstancesFiltered}"
                                             var="s"
                                             selectionMode="single"
@@ -232,15 +232,15 @@
                                                         <span class="mx-4">
                                                             <div class="d-flex align-items-center">
                                                                 <span class="text-center mx-1">
-                                                                    <h:outputText value="P" style="font-weight: bolder"/><br/>
+                                                                    <h:outputText value="P" style="font-weight: bolder" title="Paid bookings"/><br/>
                                                                     <p:badge value="#{s.paidPatientCount != null ? s.paidPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1"> 
-                                                                    <h:outputText style="font-weight: bolder" value="B"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="B" title="All bookings (booked)"/><br/>
                                                                     <p:badge value="#{s.bookedPatientCount != null ? s.bookedPatientCount : ' '}" severity="warning" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1" > 
-                                                                    <h:outputText style="font-weight: bolder" value="C"/><br/>
+                                                                    <h:outputText style="font-weight: bolder" value="C" title="Completed bookings (consultation done)"/><br/>
                                                                     <p:badge value="#{s.completedPatientCount != null ? s.completedPatientCount : ' '}" severity="success" size="large" styleClass="mr-2"></p:badge>
                                                                 </span>
                                                                 <span class="text-center mx-1" > 
@@ -349,7 +349,7 @@
 
                                             <h:panelGroup id="selectPatient" >
                                                 <h:panelGroup rendered="#{bookingControllerViewScopeMonth.quickSearchPatientList ne null and not empty bookingControllerViewScopeMonth.quickSearchPatientList}">
-                                                    <p:dataTable id="tblPatients" value="#{bookingControllerViewScopeMonth.quickSearchPatientList}" var="ps">
+                                                    <p:dataTable styleClass="p-datatable-sm" id="tblPatients" value="#{bookingControllerViewScopeMonth.quickSearchPatientList}" var="ps">
                                                         <p:column headerText="Name">
                                                             #{ps.person.name}
                                                         </p:column>
@@ -360,7 +360,7 @@
                                                             #{ps.person.mobile}
                                                         </p:column>
                                                         <p:column>
-                                                            <p:commandButton 
+                                                            <p:commandButton class="ui-button-secondary" icon="fa fa-check" 
                                                                 action="#{bookingControllerViewScopeMonth.selectQuickOneFromQuickSearchPatient}" 
                                                                 id="btnSelectPt"
                                                                 process="btnSelectPt tblPatients"
@@ -675,8 +675,8 @@
                                                     <ui:repeat  value="#{bookingControllerViewScopeMonth.itemsAddedToBooking}" var="item" rendered="#{not empty bookingControllerViewScopeMonth.itemsAddedToBooking}">
                                                         <div class="row">
                                                             <div class="d-flex justify-content-between align-items-center my-2">
-                                                                <h6>#{item.name}</h6>
-                                                                <h6>#{item.itemFee.fee}</h6>
+                                                                <h:outputText value="#{item.name}" styleClass="fw-bold mx-2" />
+                                                                <h:outputText value="#{item.itemFee.fee}" styleClass="fw-bold mx-2" />
                                                                 <p:commandButton 
                                                                     id="btnRemoveAdditem" 
                                                                     icon="fas fa-trash" 
@@ -774,7 +774,7 @@
 
                                                 <h:outputLabel value="Foriegner"/>
                                                 <h:panelGroup id="gpLocalForeign"  class="col-md-6" rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Mark Foreigner and Mark Local Buttons in Billing', true)}">
-                                                    <p:commandButton 
+                                                    <p:commandButton class="ui-button-secondary" icon="fa fa-globe" 
                                                         value="Mark Foreigner" 
                                                         action="#{bookingControllerViewScopeMonth.markAsForeigner}" 
                                                         rendered="#{!bookingControllerViewScopeMonth.foriegn}" 
@@ -782,7 +782,7 @@
                                                         update="gpLocalForeign totalsPanel panelBookingDetails gdManageBookings" 
                                                         >
                                                     </p:commandButton>
-                                                    <p:commandButton 
+                                                    <p:commandButton class="ui-button-secondary" icon="fa fa-home" 
                                                         value="Mark Local" 
                                                         action="#{bookingControllerViewScopeMonth.markAsLocal}" 
                                                         rendered="#{bookingControllerViewScopeMonth.foriegn}" 
@@ -896,7 +896,7 @@
                                                     </p:row>
                                                     <p:row>
                                                         <p:column colspan="2">
-                                                            <p:dataTable class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
+                                                            <p:dataTable styleClass="p-datatable-sm" class="w-100" id="tblAgentBooks" emptyMessage="No Reference Books"
                                                                          value="#{bookingControllerViewScopeMonth.institution.agentReferenceBooks}" var="a">
                                                                 <f:facet name="header">
                                                                     <p:outputLabel value="Agent Reference Number Details" />
@@ -1048,7 +1048,7 @@
                                                 <p:panelGrid columns="1" rendered="#{bookingControllerViewScopeMonth.paymentMethod eq 'MultiplePaymentMethods'}">
                                                     <p:row>
                                                         <p:column>
-                                                            <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" class="w-100" />
+                                                            <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" paymentMethods="#{bookingControllerViewScopeMonth.settleSplitPaymentMethods}" class="w-100" />
                                                         </p:column>
                                                     </p:row>
                                                 </p:panelGrid>
@@ -1062,9 +1062,9 @@
                                                                     <div class="row">
                                                                         <div class="col-12 d-flex">
                                                                             <p:autoComplete id="creditCompany" class="w-100 -mx-2" inputStyleClass="form-control" forceSelection="true"
-                                                                                            value="#{bookingControllerViewScopeMonthMonth.creditCompany}" completeMethod="#{creditCompanyController.completeCredit}" var="ix"
+                                                                                            value="#{bookingControllerViewScopeMonth.creditCompany}" completeMethod="#{creditCompanyController.completeCredit}" var="ix"
                                                                                             minQueryLength="4" placeholder="Company (Type at least 4 letters to search)" itemLabel="#{ix.name}" itemValue="#{ix}" size="10">
-                                                                                <f:ajax event="itemSelect" listener="#{bookingControllerViewScopeMonth.calTotals()}" execute="@this" render=":#{p:resolveFirstComponentWithId('paymentDetails',view).clientId}" />
+                                                                                <f:ajax event="itemSelect" execute="@this" />
                                                                             </p:autoComplete>
                                                                             <p:commandLink id="btnAddNewCreditCom" value="(+)" class="mx-3 mt-1" title="Add New Credit Company"
                                                                                            ajax="false" action="#{navigationController.navigateToCreditCompany()}" actionListener="#{creditCompanyController.prepareAdd()}" />
@@ -1199,7 +1199,7 @@
 
                                                     <p:outputLabel value="Time" />
 
-                                                    <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedSessionInstance.originatingSession.startingTime}">
+                                                    <p:outputLabel value="#{bookingControllerViewScopeMonth.selectedSessionInstance.startingTime ne null ? bookingControllerViewScopeMonth.selectedSessionInstance.startingTime : bookingControllerViewScopeMonth.selectedSessionInstance.originatingSession.startingTime}">
                                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                                     </p:outputLabel>
 
@@ -1225,7 +1225,7 @@
                                                         </p:outputLabel>
                                                     </h:panelGroup>
                                             </p:panelGrid>
-                                                <p:dataTable value="#{bookingControllerViewScopeMonth.selectedItemFeesWithouZeros}" var="i" >
+                                                <p:dataTable styleClass="p-datatable-sm" value="#{bookingControllerViewScopeMonth.selectedItemFeesWithouZeros}" var="i" >
                                                     <p:column headerText="Name">
                                                         <h:outputLabel value="#{i.item.name}"/> 
                                                         <h:outputLabel class="mr-4" value="("/> 
@@ -1289,12 +1289,12 @@
                                             <p:outputLabel id="lblQuaD" value="Qualification" ></p:outputLabel>
                                             <p:inputText autocomplete="off" id="txtQuaD" value="#{doctorController.current.qualification}"  ></p:inputText>   
 
-                                            <p:commandButton 
+                                            <p:commandButton icon="fa fa-save" 
                                                 id="btnDocSave" 
                                                 value="Add New" 
                                                 ajax="false"
                                                 process="btnDocSave panDoc" 
-                                                update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="buttons" oncomplete="dlg.hide();">
+                                                update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="ui-button-success" oncomplete="dlg.hide();">
                                             </p:commandButton>
                                         </h:panelGrid>  
                                     </p:dialog> 
@@ -1312,26 +1312,19 @@
                         <div class="row">
                             <div>
                                 <div class="row w-100">
-                                    <div class="d-flex align-items-center justify-content-end">
+                                    <div class="d-flex align-items-center justify-content-between flex-wrap w-100 gap-2 mb-2">
                                         <div>
                                             <p:commandButton 
-                                                value="Print" 
-                                                ajax="false" 
-                                                class="ui-button-info"
-                                                icon="fa fa-print"
-                                                action="#"
-                                                disabled="#{bookingControllerViewScopeMonth.printingBill.balance ne 0.0 or !bookingControllerViewScopeMonth.settleSucessFully or bookingControllerViewScopeMonth.printingBill.paymentMethod eq 'OnCall'}">
-                                                <p:printer 
-                                                    target="gpBillPreview" >
-                                                </p:printer>
-                                            </p:commandButton>
+                                                value="Back" 
+                                                icon="fa fa-arrow-left" 
+                                                class="ui-button-info ui-button-outlined" 
+                                                action="#{bookingControllerViewScopeMonth.navigateBackToBookingsFromBillSession()}" 
+                                                ajax="false" />
                                         </div>
-                                        <div class="d-flex justify-content-end">
-
-                                            <p:outputLabel value="Paper Type" class="m-2"></p:outputLabel>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <p:outputLabel value="Paper Type"></p:outputLabel>
                                             <p:selectOneMenu 
                                                 value="#{bookingControllerViewScopeMonth.departmentPreference.channelBillPaperType}" 
-                                                class="m-1" 
                                                 style="width: 13em;">
                                                 <f:selectItem itemLabel="Please Select Paper Type" />
                                                 <f:selectItems value="#{enumController.paperTypes}" />
@@ -1339,18 +1332,22 @@
                                             <p:commandButton 
                                                 ajax="false" 
                                                 icon="fa fa-sync-alt" 
-                                                class="ui-button m-1" 
+                                                class="ui-button-secondary" 
                                                 title="Redraw Bill">
                                             </p:commandButton>
                                         </div>
-
                                         <div>
                                             <p:commandButton 
-                                                value="Back" 
-                                                icon="fa fa-redo" 
-                                                class="ui-button-success" 
-                                                action="#{bookingControllerViewScopeMonth.navigateBackToBookingsFromBillSession()}" 
-                                                ajax="false" />
+                                                value="Print" 
+                                                ajax="false" 
+                                                class="ui-button-success"
+                                                icon="fa fa-print"
+                                                action="#"
+                                                disabled="#{bookingControllerViewScopeMonth.printingBill.balance ne 0.0 or !bookingControllerViewScopeMonth.settleSucessFully or bookingControllerViewScopeMonth.printingBill.paymentMethod eq 'OnCall'}">
+                                                <p:printer 
+                                                    target="gpBillPreview" >
+                                                </p:printer>
+                                            </p:commandButton>
                                         </div>
                                     </div>
                                 </div>

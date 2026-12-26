@@ -16,23 +16,35 @@
                     <h:panelGroup rendered="#{!pharmacyBillSearch.printPreview}"  >
                         <p:panel>
                             <f:facet name="header">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <p:outputLabel value="Cancellation" />
-                                    <p:spacer width="200" />
-                                    <p:inputText placeholder="Enter Comments to Cancel Bill" value="#{pharmacyBillSearch.bill.comments}" class="p-2 w-50" />
-                                    <h:panelGrid columns="2" class="my-2">
+                                <div class="d-flex justify-content-between align-items-center w-100 gap-2">
+
+                                    <!-- LEFT: title -->
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fas fa-ban" />
+                                        <p:outputLabel value="Cancellation" />
+                                    </div>
+
+                                    <!-- CENTER: cancel comment -->
+                                    <div class="flex-grow-1">
+                                        <p:inputText placeholder="Enter Comments to Cancel Bill" value="#{pharmacyBillSearch.bill.comments}" class="w-100" />
+                                    </div>
+
+                                    <!-- RIGHT: actions, CANCEL rightmost -->
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <p:commandButton class="ui-button-secondary" icon="fas fa-arrow-left" value="Back" type="button" onclick="history.back(); return false;" >
+                                        </p:commandButton>
                                         <p:commandButton
                                             class="ui-button-danger" 
                                             icon="fas fa-cancel" 
                                             value="CANCEL" 
                                             ajax="false" 
+                                            style="min-width:120px"
                                             onclick="return confirm('Are you sure you want to cancel this bill?');"
                                             disabled="#{pharmacyBillSearch.billACancellationBill}"
                                             action="#{pharmacyBillSearch.pharmacyRetailCancelBillWithStock()}" >
+                                            <f:param name="shownBillId" value="#{pharmacyBillSearch.bill.id}"/>
                                         </p:commandButton>
-                                        <p:commandButton class="ui-button-secondary mx-2" icon="fas fa-arrow-left" value="Back" onclick="history.back(); return false;" >
-                                        </p:commandButton>
-                                    </h:panelGrid>
+                                    </div>
                                 </div>
                             </f:facet>
 

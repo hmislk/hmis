@@ -1413,6 +1413,7 @@ public class TransferIssueForRequestsController implements Serializable {
 
         // Update BillItemFinanceDetails quantity to be negative (stock out)
         f.setQuantity(BigDecimal.ZERO.subtract(qtyInPacks));
+        f.setTotalQuantity(BigDecimal.ZERO.subtract(qtyInPacks)); // same sign as quantity (#27031)
     }
 
     private void updateBillItemRateAndValueAndSave(BillItem b) {

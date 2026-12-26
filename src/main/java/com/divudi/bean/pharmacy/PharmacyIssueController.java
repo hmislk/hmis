@@ -2139,8 +2139,12 @@ public class PharmacyIssueController implements Serializable {
 
         BigDecimal qtyNeg = qty.negate();
 
+        // Stock goes out: all quantity fields of the row are negative (#27031).
+        // The costing call above writes the totals from the positive quantity.
         fd.setQuantity(qtyNeg);
+        fd.setTotalQuantity(qtyNeg);
         fd.setQuantityByUnits(qtyByUnits.negate());
+        fd.setTotalQuantityByUnits(qtyByUnits.negate());
 
         // Values should be: base rate * quantity (not considering units per pack for display values)
         fd.setValueAtCostRate(costRate.multiply(qtyNeg));

@@ -379,7 +379,8 @@ step 9/11.
    against an already-open PR. Also dispatch `hmis-rules-reviewer`, plus
    `hmis-security-reviewer` when the diff touches auth, tokens, signed links,
    `ws/`, privileges or no-login pages, and `hmis-ux-reviewer` (non-blocking)
-   when it has `.xhtml`.
+   when it has `.xhtml`. When the diff changes money, stock or bill logic,
+   dispatch `hmis-rules-reviewer` with `model: opus` and `effort: medium`.
 3. **Triage each finding into one of three buckets:**
    - **In-scope, confirmed bug** → fix it, rebuild/redeploy, re-run the
      relevant Playwright/DB verification from step 7, and fold the fix into
@@ -510,6 +511,8 @@ Repeat, up to **3 cycles**:
    comment says "rate limited", "usage limit" or similar), the PR has no
    independent review. Dispatch the `hmis-rules-reviewer` agent
    on `gh pr diff <PR#>` (several PRs can go to one agent).
+   When a diff changes money, stock or bill logic, use `model: opus` and
+   `effort: medium`.
    Post its findings and what you did with each as a PR comment. Fix the
    valid ones on the branch, then re-run step 7 for anything you changed.
    Do this before reporting the PR mergeable; don't wait for the bot's limit
@@ -561,6 +564,10 @@ there. **Never merge.**
 **Retrospective.** List what cost extra steps or went wrong. Grep the docs for
 each; drop any already documented and say so in one line. For each remaining
 one, give what happened, why it will recur, the file, and the exact text to
-add, under a `Retrospective proposals` heading for the user to approve on
-return. Never open the doc PR unattended. If none: "No retrospective
-findings."
+add. Then find who decides, per step 3 of
+[Retrospective](../../../developer_docs/process/continuous-improvement-retrospective.md).
+If the team decides, a dev-hub team session opens the doc PR and lists its
+link; the merge gate applies. If the user decides, or it is not clear, or the
+session is outside the team, list the finding under a `Retrospective proposals`
+heading for the user to approve on return, and do not open the PR. If none:
+"No retrospective findings."

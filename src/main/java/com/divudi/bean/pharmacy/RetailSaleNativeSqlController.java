@@ -54,6 +54,7 @@ import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyService;
@@ -357,7 +358,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
                 JsfUtil.addErrorMessage("Please enter the paid amount.");
                 return null;
             }
-            if (cashPaid < getPreBill().getNetTotal()) {
+            if (!CashTenderCheck.isTenderEnough(cashPaid, getPreBill().getNetTotal())) {
                 billSettlingStarted = false;
                 JsfUtil.addErrorMessage("Tendered amount is less than net total.");
                 return null;
@@ -1415,7 +1416,7 @@ public class RetailSaleNativeSqlController implements Serializable, ControllerWi
         if (paymentMethod == PaymentMethod.Cash) {
             return !configOptionApplicationController.getBooleanValueByKey(
                     "Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)
-                    || cashPaid >= newNet;
+                    || CashTenderCheck.isTenderEnough(cashPaid, newNet);
         }
         return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
     }

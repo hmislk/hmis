@@ -2559,6 +2559,95 @@ public class ItemController implements Serializable {
         return (List<AmpDto>) itemFacade.findLightsByJpql(jpql.toString(), params, TemporalType.TIMESTAMP, 30);
     }
 
+    /**
+     * Report variant of completeAmpItem (issue #27080). Same search, but it
+     * also lists inactive AMPs (and AMPPs when listed), so that users can see
+     * the history of deactivated items. Use it only in report and history
+     * searches. Transactions (purchase, request) must keep using
+     * completeAmpItem.
+     */
+    public List<Item> completeAmpItemForReport(String query) {
+        return completeAmpOrAmppItemForReport(query, amppTypeForItemSelection());
+    }
+
+    private List<Item> completeAmpOrAmppItemForReport(String query, Class<? extends Item> amppType) {
+        List<Item> suggestions = new ArrayList<>();
+        if (query == null || query.trim().isEmpty()) {
+            return suggestions;
+        }
+
+        String[] words = query.split("\\s+");
+
+        StringBuilder jpql = new StringBuilder(
+                "SELECT c FROM Item c WHERE c.retired = false AND (type(c) = :amp OR type(c) = :ampp) AND (");
+
+        StringBuilder nameConditions = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) {
+                nameConditions.append(" AND ");
+            }
+            nameConditions.append("LOWER(c.name) LIKE :nameStr").append(i);
+        }
+
+        jpql.append("(").append(nameConditions).append(")")
+                .append(" OR LOWER(c.code) = :code")
+                .append(" OR c.barcode = :barcode)")
+                .append(" ORDER BY c.name");
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("amp", Amp.class);
+        params.put("ampp", amppType);
+        params.put("code", query.toLowerCase().trim());
+        params.put("barcode", query.trim());
+
+        for (int i = 0; i < words.length; i++) {
+            params.put("nameStr" + i, "%" + words[i].toLowerCase() + "%");
+        }
+
+        suggestions = getFacade().findByJpql(jpql.toString(), params, TemporalType.TIMESTAMP, 30);
+        return suggestions;
+    }
+
+    /**
+     * Report variant of completeAmpItemDto (issue #27080). It also lists
+     * inactive AMPs. The DTO carries the inactive flag, so the page can show
+     * an Inactive badge.
+     */
+    public List<AmpDto> completeAmpItemDtoForReport(String query) {
+        if (query == null || query.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        String[] words = query.split("\\s+");
+
+        StringBuilder jpql = new StringBuilder(
+                "SELECT NEW com.divudi.core.data.dto.AmpDto(c.id, c.name, c.code, c.barcode, c.inactive, c.departmentType) "
+                + "FROM Amp c WHERE c.retired = false AND (");
+
+        StringBuilder nameConditions = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) {
+                nameConditions.append(" AND ");
+            }
+            nameConditions.append("LOWER(c.name) LIKE :nameStr").append(i);
+        }
+
+        jpql.append("(").append(nameConditions).append(")")
+                .append(" OR LOWER(c.code) = :code")
+                .append(" OR c.barcode = :barcode)")
+                .append(" ORDER BY c.name");
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("code", query.toLowerCase().trim());
+        params.put("barcode", query.trim());
+
+        for (int i = 0; i < words.length; i++) {
+            params.put("nameStr" + i, "%" + words[i].toLowerCase() + "%");
+        }
+
+        return (List<AmpDto>) itemFacade.findLightsByJpql(jpql.toString(), params, TemporalType.TIMESTAMP, 30);
+    }
+
     public List<Item> completeAmpItemForLoggedDepartment(String query) {
         List<Item> suggestions = new ArrayList<>();
         if (query == null || query.trim().isEmpty()) {

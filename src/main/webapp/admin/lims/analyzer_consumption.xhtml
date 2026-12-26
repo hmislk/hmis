@@ -1,0 +1,285 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE composition PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                template="/admin/lims/index.xhtml"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:p="http://primefaces.org/ui">
+
+    <ui:define name="subcontent">
+
+        <h:form id="frmAnalyzerConsumption">
+            <p:growl id="growl" />
+
+            <p:panel>
+                <f:facet name="header">
+                    <div class="d-flex justify-content-between align-items-center w-100">
+                        <div class="d-flex align-items-center gap-2">
+                            <h:outputText styleClass="fa fa-flask" />
+                            <h:outputText value="Analyzer Consumption" />
+                        </div>
+                    </div>
+                </f:facet>
+
+                <div class="row">
+
+                    <div class="col-md-4">
+                        <p:panel id="gpDetail" styleClass="w-100">
+                            <f:facet name="header">
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <h:outputText value="Consumption Details" />
+                                    <p:commandButton 
+                                        id="btnAdd"
+                                        value="Add New"
+                                        icon="fa fa-plus"
+                                        title="Clear the form to add a new consumption record"
+                                        styleClass="ui-button-success"
+                                        action="#{analyzerConsumptionController.prepareAdd()}"
+                                        process="@this"
+                                        update=":frmAnalyzerConsumption:gpDetail :frmAnalyzerConsumption:growl" >
+                                    </p:commandButton>
+                                </div>
+                            </f:facet>
+                            <p:panelGrid columns="2" layout="tabular"
+                                         columnClasses="w-25, w-75" styleClass="w-100 ui-noborder">
+
+                                <p:outputLabel for="cmbAnalyzer" value="Analyzer" />
+                                <p:selectOneMenu 
+                                    id="cmbAnalyzer"
+                                    value="#{analyzerConsumptionController.current.analyzer}"
+                                    filter="true"
+                                    filterMatchMode="contains"
+                                    styleClass="w-100">
+                                    <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                    <f:selectItems value="#{machineController.items}" var="m" itemValue="#{m}" itemLabel="#{m.name}" />
+                                    <p:ajax event="change"
+                                            listener="#{analyzerConsumptionController.onAnalyzerChange()}"
+                                            process="@this"
+                                            update=":frmAnalyzerConsumption:tbl" />
+                                </p:selectOneMenu>
+
+                                <p:outputLabel for="acReagent" value="Reagent" />
+                                <p:autoComplete 
+                                    id="acReagent"
+                                    value="#{analyzerConsumptionController.current.reagent}"
+                                    completeMethod="#{analyzerConsumptionController.completeReagent}"
+                                    var="r"
+                                    itemLabel="#{r.name}"
+                                    itemValue="#{r}"
+                                    forceSelection="true"
+                                    minQueryLength="2"
+                                    maxResults="30"
+                                    placeholder="Type the reagent name or code"
+                                    styleClass="w-100" inputStyleClass="w-100" >
+                                </p:autoComplete>
+
+                                    <p:outputLabel for="cmbUsageType" value="Usage Type" />
+                                    <p:selectOneMenu id="cmbUsageType"
+                                                     value="#{analyzerConsumptionController.current.usageType}"
+                                                     styleClass="w-100">
+                                        <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                                        <f:selectItems value="#{analyzerConsumptionController.usageTypes}" var="ut" itemValue="#{ut}" itemLabel="#{ut.label}" />
+                                    </p:selectOneMenu>
+
+                                    <p:outputLabel for="txtQuantity" value="Quantity" />
+                                    <h:panelGroup layout="block" styleClass="d-flex gap-2 w-100">
+                                        <p:inputNumber 
+                                            id="txtQuantity"
+                                            value="#{analyzerConsumptionController.current.quantity}"
+                                            decimalPlaces="2"
+                                            minValue="0"
+                                            autocomplete="off"
+                                            style="flex: 1 1 0; min-width: 0;"
+                                            inputStyleClass="w-100 text-end" />
+                                        <p:selectOneMenu 
+                                            id="cmbUnit"
+                                            value="#{analyzerConsumptionController.current.unit}"
+                                            filter="true"
+                                            filterMatchMode="contains"
+                                            title="Unit"
+                                            style="flex: 1 1 0; min-width: 0;">
+                                            <f:selectItem itemLabel="Unit" noSelectionOption="true" />
+                                            <f:selectItems value="#{measurementUnitController.issueUnits}" var="u" itemValue="#{u}" itemLabel="#{u.name}" />
+                                        </p:selectOneMenu>
+                                    </h:panelGroup>
+                            </p:panelGrid>
+
+                            <div class="d-flex justify-content-end mt-2">
+                                <p:commandButton 
+                                    id="btnSave"
+                                    value="Save"
+                                    icon="fa fa-save"
+                                    title="Save the consumption record"
+                                    styleClass="ui-button-warning"
+                                    style="min-width:120px"
+                                    action="#{analyzerConsumptionController.save()}"
+                                    process="gpDetail"
+                                    update="gpDetail tbl growl" >
+                                </p:commandButton>
+                                <p:defaultCommand target="btnSave" scope="gpDetail" />
+                            </div>
+                        </p:panel>
+                    </div>
+
+                    <div class="col-md-8">
+                        <p:dataTable 
+                            id="tbl"
+                                     value="#{analyzerConsumptionController.items}"
+                                     var="c"
+                                     rowKey="#{c.id}"
+                                     rows="20"
+                                     paginator="true"
+                                     paginatorPosition="bottom"
+                                     rowsPerPageTemplate="20,50,100"
+                                     emptyMessage="Select an analyzer to see its consumption records"
+                                     styleClass="compact-table"
+                                     size="small">
+                            <p:column headerText="Analyzer" sortBy="#{c.analyzer.name}" filterBy="#{c.analyzer.name}" filterMatchMode="contains" width="10em;">
+                                <h:outputText value="#{c.analyzer.name}" />
+                            </p:column>
+                            <p:column headerText="Reagent" sortBy="#{c.reagent.name}" filterBy="#{c.reagent.name}" filterMatchMode="contains">
+                                <h:outputText value="#{c.reagent.name}" />
+                            </p:column>
+                            <p:column headerText="Usage Type" sortBy="#{c.usageType}" width="10em;">
+                                <h:outputText value="#{c.usageType.label}" />
+                            </p:column>
+                            <p:column headerText="Quantity" styleClass="text-end" width="6rem">
+                                <h:outputText value="#{c.quantity}">
+                                    <f:convertNumber minFractionDigits="0" maxFractionDigits="2" />
+                                </h:outputText>
+                            </p:column>
+                            <p:column headerText="Unit" width="6rem">
+                                <h:outputText value="#{c.unit.name}" />
+                            </p:column>
+                            <p:column headerText="Actions" width="6rem" styleClass="text-center">
+                                <p:commandButton id="btnEdit"
+                                                 icon="fa fa-pencil"
+                                                 title="Edit this record"
+                                                 styleClass="ui-button-warning ui-button-sm"
+                                                 action="#{analyzerConsumptionController.toEdit(c)}"
+                                                 process="@this"
+                                                 update=":frmEditConsumption:gpEdit :frmAnalyzerConsumption:growl">
+                                    <p:resetInput target=":frmEditConsumption:gpEdit" />
+                                </p:commandButton>
+                                <p:commandButton id="btnDelete"
+                                                 icon="fa fa-trash"
+                                                 title="Delete this record"
+                                                 styleClass="ui-button-danger ui-button-sm ms-1"
+                                                 action="#{analyzerConsumptionController.delete(c)}"
+                                                 process="@this"
+                                                 update=":frmAnalyzerConsumption:gpDetail :frmAnalyzerConsumption:tbl :frmAnalyzerConsumption:growl"
+                                                 onclick="if (!confirm('Delete this consumption record?'))
+                                                             return false;" />
+                            </p:column>
+                        </p:dataTable>
+                    </div>
+
+                </div>
+            </p:panel>
+        </h:form>
+
+        <h:form id="frmEditConsumption">
+            <p:dialog id="dlgEditConsumption"
+                      widgetVar="dlgEditConsumption"
+                      header="Edit Consumption"
+                      modal="true"
+                      resizable="false"
+                      closeOnEscape="true"
+                      width="560">
+                <p:ajax event="close"
+                        listener="#{analyzerConsumptionController.cancelEdit()}"
+                        process="@this hidEditId" />
+                <p:growl id="growlEdit" />
+                <h:panelGroup id="gpEdit" layout="block">
+                    <h:inputHidden id="hidEditId" value="#{analyzerConsumptionController.editId}" />
+                    <p:panelGrid columns="2" layout="tabular"
+                                 columnClasses="w-25, w-75" styleClass="w-100 ui-noborder"
+                                 rendered="#{analyzerConsumptionController.editing ne null}">
+
+                        <p:outputLabel for="cmbEditAnalyzer" value="Analyzer" />
+                        <p:selectOneMenu id="cmbEditAnalyzer"
+                                         value="#{analyzerConsumptionController.editing.analyzer}"
+                                         filter="true"
+                                         filterMatchMode="contains"
+                                         styleClass="w-100">
+                            <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                            <f:selectItems value="#{machineController.items}" var="m" itemValue="#{m}" itemLabel="#{m.name}" />
+                        </p:selectOneMenu>
+
+                        <p:outputLabel for="acEditReagent" value="Reagent" />
+                        <p:autoComplete id="acEditReagent"
+                                        value="#{analyzerConsumptionController.editing.reagent}"
+                                        completeMethod="#{analyzerConsumptionController.completeReagent}"
+                                        var="r"
+                                        itemLabel="#{r.name}"
+                                        itemValue="#{r}"
+                                        forceSelection="true"
+                                        minQueryLength="2"
+                                        maxResults="30"
+                                        placeholder="Type the reagent name or code"
+                                        styleClass="w-100" inputStyleClass="w-100" />
+
+                        <p:outputLabel for="cmbEditUsageType" value="Usage Type" />
+                        <p:selectOneMenu id="cmbEditUsageType"
+                                         value="#{analyzerConsumptionController.editing.usageType}"
+                                         styleClass="w-100">
+                            <f:selectItem itemLabel="Select" noSelectionOption="true" />
+                            <f:selectItems value="#{analyzerConsumptionController.usageTypes}" var="ut" itemValue="#{ut}" itemLabel="#{ut.label}" />
+                        </p:selectOneMenu>
+
+                        <p:outputLabel for="txtEditQuantity" value="Quantity" />
+                        <h:panelGroup layout="block" styleClass="d-flex gap-2 w-100">
+                            <p:inputNumber id="txtEditQuantity"
+                                           value="#{analyzerConsumptionController.editing.quantity}"
+                                           decimalPlaces="2"
+                                           minValue="0"
+                                           autocomplete="off"
+                                           style="flex: 1 1 0; min-width: 0;"
+                                           inputStyleClass="w-100 text-end" />
+                            <p:selectOneMenu id="cmbEditUnit"
+                                             value="#{analyzerConsumptionController.editing.unit}"
+                                             filter="true"
+                                             filterMatchMode="contains"
+                                             title="Unit"
+                                             style="flex: 1 1 0; min-width: 0;">
+                                <f:selectItem itemLabel="Unit" noSelectionOption="true" />
+                                <f:selectItems value="#{measurementUnitController.issueUnits}" var="u" itemValue="#{u}" itemLabel="#{u.name}" />
+                            </p:selectOneMenu>
+                        </h:panelGroup>
+
+                        <p:outputLabel value="Created By" />
+                        <h:outputText value="#{analyzerConsumptionController.editing.creater.webUserPerson.name}" />
+
+                        <p:outputLabel value="Created At" />
+                        <h:outputText value="#{analyzerConsumptionController.editing.createdAt}">
+                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                        </h:outputText>
+                    </p:panelGrid>
+
+                    <div class="d-flex justify-content-end gap-2 mt-3">
+                        <p:commandButton id="btnEditCancel"
+                                         value="Cancel"
+                                         icon="fa fa-times"
+                                         title="Close without saving"
+                                         styleClass="ui-button-secondary"
+                                         type="button"
+                                         onclick="PF('dlgEditConsumption').hide();" />
+                        <p:commandButton id="btnEditSave"
+                                         value="Update"
+                                         icon="fa fa-save"
+                                         title="Save the changes to this record"
+                                         styleClass="ui-button-warning"
+                                         style="min-width:120px"
+                                         action="#{analyzerConsumptionController.saveEdit()}"
+                                         process="gpEdit"
+                                         update="gpEdit growlEdit :frmAnalyzerConsumption:tbl" />
+                        <p:defaultCommand target="btnEditSave" scope="gpEdit" />
+                    </div>
+                </h:panelGroup>
+            </p:dialog>
+        </h:form>
+
+    </ui:define>
+
+</ui:composition>

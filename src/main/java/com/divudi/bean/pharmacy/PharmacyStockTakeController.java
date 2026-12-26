@@ -25,6 +25,7 @@ import com.divudi.core.light.common.PharmacySnapshotBillLight;
 import com.divudi.core.monitoring.StockVerificationMetrics;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.BillItemFinanceDetailsFacade;
 import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.CommonFunctions;
@@ -32,6 +33,7 @@ import com.divudi.core.util.JsfUtil;
 import javax.faces.context.FacesContext;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import com.divudi.service.pharmacy.StockTakeApprovalRefusedException;
 import com.divudi.service.pharmacy.StockTakeApprovalService;
 import com.divudi.service.pharmacy.ApprovalProgressTracker;
 import com.divudi.service.pharmacy.StockCountGenerationService;
@@ -90,6 +92,8 @@ public class PharmacyStockTakeController implements Serializable {
     ConfigOptionApplicationController configOptionApplicationController;
 
     @EJB
+    private com.divudi.service.BillService billService;
+    @EJB
     private StockFacade stockFacade;
     @EJB
     private com.divudi.core.facade.ItemFacade itemFacade;
@@ -99,6 +103,8 @@ public class PharmacyStockTakeController implements Serializable {
     private BillFacade billFacade;
     @EJB
     private BillItemFacade billItemFacade;
+    @EJB
+    private BillItemFinanceDetailsFacade billItemFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
     @EJB
@@ -135,6 +141,10 @@ public class PharmacyStockTakeController implements Serializable {
     private List<com.divudi.core.data.dto.SnapshotBillItemDTO> snapshotItems;
     private Long snapshotItemsLoadedForBillId;
     private Bill physicalCountBill;
+    // The count whose approval this page refused after the count was saved (late stock
+    // movement). Compared by instance: a new upload or a count opened from the pending
+    // list is a new instance and is not blocked (#26990).
+    private Bill lateRefusedCountBill;
     // Counted rows of the last upload that are not in the snapshot (#24337)
     private List<StockTakeUnmatchedRowDTO> unmatchedRows = new ArrayList<>();
     private int uploadSkippedNoQtyCount;
@@ -1530,7 +1540,7 @@ public class PharmacyStockTakeController implements Serializable {
                     Long snapBillItemId = getLongNullableOptimized(row, colBillItemId);
                     SnapBillItemData snap = snapBillItemId == null ? null : snapBillItemMap.get(snapBillItemId);
                     if (snap == null) {
-                        unmatchedRows.add(buildUnmatchedRow(row, i + 1, physicalQty, unmatchedColumns));
+                        unmatchedRows.add(buildUnmatchedRow(row, i + 1, physicalQty, unmatchedColumns, sessionController.getDepartment()));
                         continue;
                     }
 
@@ -1604,36 +1614,73 @@ public class PharmacyStockTakeController implements Serializable {
      */
     public String confirmUploadAndApprove() {
         if (physicalCountBill == null || physicalCountBill.getBillItems() == null) {
+            requestMap().remove(SUBMITTED_COUNT_TOKEN);
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
+            return null;
+        }
+        // The count the page showed; the rest of this request works on this bill, not on the shared field.
+        Bill countBill = renderedCountStillShown();
+        if (countBill == null) {
+            return null;
+        }
+        if (countBill.getBillItems() == null) {
+            JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
+            return null;
+        }
+        // Copies taken with the verified count: another request of this session can clear the shared lists.
+        final List<StockTakeUnmatchedRowDTO> rowsToConsider = unmatchedRows == null
+                ? new ArrayList<>() : new ArrayList<>(unmatchedRows);
+        final String commentsToSave = comments;
+        if (countBill == lateRefusedCountBill) {
+            // A second Confirm on the page that refused this count after it was saved (#26990).
+            JsfUtil.addErrorMessage("This count was saved but not approved, because stock moved after the count. Recount the moved lines and upload again.");
             return null;
         }
         if (!webUserController.hasPrivilege(Privileges.PharmacyStockTakeApprove.toString())) {
             JsfUtil.addErrorMessage("Not authorized to approve stock adjustments");
             return null;
         }
-        if (!addTickedUnmatchedRowsAsNewBatches()) {
+        if (countBill.getId() != null) {
+            // A saved, pending count opened from the pending list: approve the saved bill.
+            // No new bill number, no create(), and no rows from an upload of this session (#26990).
+            return approveSavedPendingCount(countBill, commentsToSave);
+        }
+        // Check moved stock first: a refusal must not use a bill number or create new batches.
+        // Ticked rows not in the snapshot are checked against their stock at upload (#26990).
+        String movedMessage = stockTakeApprovalService.describeMovedLines(countBill.getBillItems(),
+                false, describeMovedTickedUnmatchedRows(countBill, rowsToConsider));
+        if (movedMessage != null) {
+            JsfUtil.addErrorMessage(movedMessage);
             return null;
         }
-        if (physicalCountBill.getBillItems().isEmpty()) {
+
+        // Refuse before any write: new batches, stock rows, bill number or save.
+        if (!isStillShownCount(countBill)) {
+            return null;
+        }
+        if (!addTickedUnmatchedRowsAsNewBatches(countBill, rowsToConsider)) {
+            return null;
+        }
+        if (countBill.getBillItems().isEmpty()) {
             JsfUtil.addErrorMessage("No upload data to confirm. Please upload again.");
             return null;
         }
 
         // Assign bill number and persist
-        Department dept = physicalCountBill.getDepartment();
+        Department dept = countBill.getDepartment();
         String deptId = billNumberBean.departmentBillNumberGenerator(dept,
                 BillType.PharmacyPhysicalCountBill, BillClassType.BilledBill, BillNumberSuffix.NONE);
-        physicalCountBill.setInsId(deptId);
-        physicalCountBill.setDeptId(deptId);
+        countBill.setInsId(deptId);
+        countBill.setDeptId(deptId);
 
         // Re-attach all JPA proxy references to the current persistence context.
         // Proxies built in the upload request (via getReference()) are detached by the time
         // this new request runs. EclipseLink tries to cascade-INSERT them and hits a PK collision.
         // Calling getReference() again inside this transaction gives fresh, attached proxies.
-        if (physicalCountBill.getReferenceBill() != null && physicalCountBill.getReferenceBill().getId() != null) {
-            physicalCountBill.setReferenceBill(billFacade.getReference(physicalCountBill.getReferenceBill().getId()));
+        if (countBill.getReferenceBill() != null && countBill.getReferenceBill().getId() != null) {
+            countBill.setReferenceBill(billFacade.getReference(countBill.getReferenceBill().getId()));
         }
-        for (BillItem bi : physicalCountBill.getBillItems()) {
+        for (BillItem bi : countBill.getBillItems()) {
             if (bi.getItem() != null && bi.getItem().getId() != null) {
                 bi.setItem(itemFacade.getReference(bi.getItem().getId()));
             }
@@ -1651,10 +1698,49 @@ public class PharmacyStockTakeController implements Serializable {
             }
         }
 
-        billFacade.create(physicalCountBill);
+        billFacade.create(countBill);
 
-        doApprovalLogic();
+        ApprovalResult approvalResult = doApprovalLogic(countBill, commentsToSave);
+        if (approvalResult != ApprovalResult.APPROVED) {
+            if (approvalResult == ApprovalResult.STOCK_MOVED) {
+                // The count is saved but refused for moved stock; block a second Confirm on this page (#26990).
+                lateRefusedCountBill = countBill;
+            }
+            return null;
+        }
+        return afterUploadApproval(countBill);
+    }
 
+    /**
+     * Approves a saved count opened from the pending list (#26990). The moved-stock
+     * check in doApprovalLogic() runs before any stock reset or save. The page copy
+     * can be stale, so the approval uses a fresh copy of the bill; doApprovalLogic()
+     * then claims it with a row lock, so only one approver posts an adjustment.
+     */
+    private String approveSavedPendingCount(Bill countBill, String commentsToSave) {
+        Bill fresh = billFacade.findWithoutCache(countBill.getId());
+        if (fresh == null || fresh.getApproveAt() != null || fresh.isCancelled() || fresh.isRetired()) {
+            JsfUtil.addErrorMessage(COUNT_NOT_PENDING_MESSAGE);
+            return null;
+        }
+        if (!isStillShownCount(countBill)) {
+            return null;
+        }
+        physicalCountBill = fresh;
+        if (doApprovalLogic(fresh, commentsToSave) != ApprovalResult.APPROVED) {
+            return null;
+        }
+        return afterUploadApproval(fresh);
+    }
+
+    private String afterUploadApproval(Bill approvedBill) {
+        if (showSnapshotOfApprovedCount(approvedBill)) {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null) {
+                fc.getExternalContext().getFlash().setKeepMessages(true);
+            }
+            return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true";
+        }
         if (snapshotBillDisplay != null) {
             snapshotBillDisplay = new com.divudi.core.light.common.PharmacySnapshotBillLight(
                     snapshotBillDisplay.getId(), snapshotBillDisplay.getDeptId(),
@@ -1673,6 +1759,42 @@ public class PharmacyStockTakeController implements Serializable {
             fc.getExternalContext().getFlash().setKeepMessages(true);
         }
         return "/pharmacy/pharmacy_stock_take_print?faces-redirect=true";
+    }
+
+    /**
+     * Points the print page at the snapshot of the count that was approved (#26990).
+     * The session can still show an earlier snapshot (for example a count opened
+     * from the pending list), and Complete Stock Taking acts on the shown snapshot.
+     *
+     * @return false if the count has no reference snapshot (the caller keeps the old display)
+     */
+    private boolean showSnapshotOfApprovedCount(Bill approvedBill) {
+        Long snapshotId = approvedBill != null && approvedBill.getReferenceBill() != null
+                ? approvedBill.getReferenceBill().getId() : null;
+        if (snapshotId == null) {
+            return false;
+        }
+        String jpql = "select new com.divudi.core.light.common.PharmacySnapshotBillLight("
+                + "b.id, b.deptId, b.createdAt, ins.name, dept.name, "
+                + "(select count(bi) from BillItem bi where bi.bill = b), b.netTotal, b.completed, b.departmentType) "
+                + "from Bill b "
+                + "left join b.institution ins "
+                + "left join b.department dept "
+                + "where b.id = :billId";
+        HashMap<String, Object> params = new HashMap<>();
+        params.put("billId", snapshotId);
+        @SuppressWarnings("unchecked")
+        List<PharmacySnapshotBillLight> results
+                = (List<PharmacySnapshotBillLight>) billFacade.findLightsByJpql(jpql, params);
+        if (results == null || results.isEmpty()) {
+            return false;
+        }
+        snapshotBillDisplay = results.get(0);
+        selectedDepartmentType = snapshotBillDisplay.getDepartmentType();
+        viewBillId = snapshotId;
+        snapshotItems = null;
+        snapshotItemsLoadedForBillId = null;
+        return true;
     }
 
     /**
@@ -1700,7 +1822,7 @@ public class PharmacyStockTakeController implements Serializable {
         }
     }
 
-    private StockTakeUnmatchedRowDTO buildUnmatchedRow(Row row, int sheetRowNo, Double qty, UnmatchedColumns c) {
+    private StockTakeUnmatchedRowDTO buildUnmatchedRow(Row row, int sheetRowNo, Double qty, UnmatchedColumns c, Department uploadDepartment) {
         StockTakeUnmatchedRowDTO r = new StockTakeUnmatchedRowDTO();
         r.setRowNo(sheetRowNo);
         r.setQuantity(qty);
@@ -1758,6 +1880,14 @@ public class PharmacyStockTakeController implements Serializable {
         }
         r.setResolvable(true);
         r.setReason("Can be added as a new batch");
+        // Stock at upload of an existing batch, so the variance and the moved-stock check
+        // use it as they use the snapshot stock of a matched row (#26990). No stock yet = 0.
+        Object[] uploadStock = pharmacyBatchApiService.findDepartmentStockIdAndQuantity(
+                amp, r.getBatchNo(), r.getExpiryDate(), uploadDepartment);
+        if (uploadStock != null) {
+            r.setUploadStockId((Long) uploadStock[0]);
+            r.setStockAtUpload(uploadStock[1] == null ? 0.0 : roundQty((Double) uploadStock[1]));
+        }
         return r;
     }
 
@@ -1768,13 +1898,13 @@ public class PharmacyStockTakeController implements Serializable {
      *
      * @return false if nothing should be approved (an error was shown)
      */
-    private boolean addTickedUnmatchedRowsAsNewBatches() {
-        if (unmatchedRows == null || unmatchedRows.isEmpty()) {
+    private boolean addTickedUnmatchedRowsAsNewBatches(Bill countBill, List<StockTakeUnmatchedRowDTO> rows) {
+        if (rows == null || rows.isEmpty()) {
             return true;
         }
-        Department dept = physicalCountBill.getDepartment();
+        Department dept = countBill.getDepartment();
         java.util.Set<Long> stockIdsInBill = new java.util.HashSet<>();
-        for (BillItem bi : physicalCountBill.getBillItems()) {
+        for (BillItem bi : countBill.getBillItems()) {
             if (bi.getPharmaceuticalBillItem() != null && bi.getPharmaceuticalBillItem().getStock() != null) {
                 stockIdsInBill.add(bi.getPharmaceuticalBillItem().getStock().getId());
             }
@@ -1782,7 +1912,8 @@ public class PharmacyStockTakeController implements Serializable {
         int added = 0;
         List<String> duplicates = new ArrayList<>();
         List<String> invalidItems = new ArrayList<>();
-        java.util.Iterator<StockTakeUnmatchedRowDTO> it = unmatchedRows.iterator();
+        java.util.Iterator<StockTakeUnmatchedRowDTO> it = rows.iterator();
+        List<StockTakeUnmatchedRowDTO> addedRows = new ArrayList<>();
         while (it.hasNext()) {
             StockTakeUnmatchedRowDTO r = it.next();
             if (!r.isResolvable() || !r.isAddAsNewBatch()) {
@@ -1802,21 +1933,24 @@ public class PharmacyStockTakeController implements Serializable {
                 duplicates.add("row " + r.getRowNo());
                 continue;
             }
-            double current = stock.getStock() == null ? 0.0 : stock.getStock();
+            // Variance from the stock at upload, as for a matched row, not from the stock now:
+            // a sale after the upload must show as moved stock, not be undone (#26990).
+            double atUpload = stockAtUploadOf(r, stock);
 
             BillItem bi = new BillItem();
             bi.setQty(roundQty(r.getQuantity()));
-            bi.setAdjustedValue(roundQty(r.getQuantity() - current));
+            bi.setAdjustedValue(roundQty(r.getQuantity() - atUpload));
             bi.setItem(amp);
             bi.setDescreption("Added from stock-take upload (sheet row " + r.getRowNo() + ", not in snapshot)");
-            bi.setBill(physicalCountBill);
+            bi.setBill(countBill);
             PharmaceuticalBillItem pbi = new PharmaceuticalBillItem();
             pbi.setBillItem(bi);
             pbi.setItemBatch(batch);
             pbi.setStock(stock);
             pbi.setQty(roundQty(r.getQuantity()));
             bi.setPharmaceuticalBillItem(pbi);
-            physicalCountBill.getBillItems().add(bi);
+            countBill.getBillItems().add(bi);
+            addedRows.add(r);
             it.remove();
             added++;
         }
@@ -1827,10 +1961,95 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addErrorMessage("Not added - the batch is already a line of this stock take: "
                     + String.join(", ", duplicates));
         }
+        if (unmatchedRows != null) {
+            unmatchedRows.removeAll(addedRows); // display list only; the posting used the copy
+        }
         if (added > 0) {
             JsfUtil.addSuccessMessage(added + " row(s) not in the snapshot were added as batches.");
         }
         return true;
+    }
+
+    /**
+     * Stock ids of the count lines, as addTickedUnmatchedRowsAsNewBatches() collects
+     * them, but read only: creates no PharmaceuticalBillItem (#26990).
+     */
+    private java.util.Set<Long> stockIdsOfCountLines(Bill countBill) {
+        java.util.Set<Long> ids = new java.util.HashSet<>();
+        if (countBill == null || countBill.getBillItems() == null) {
+            return ids;
+        }
+        for (BillItem bi : countBill.getBillItems()) {
+            PharmaceuticalBillItem pbi = bi.getPharmaceuticalBillItemIfPresent();
+            if (pbi != null && pbi.getStock() != null) {
+                ids.add(pbi.getStock().getId());
+            }
+        }
+        return ids;
+    }
+
+    /**
+     * Stock of the row's batch at upload: the quantity read at upload when the
+     * stock used now is the same stock row, else 0 (the department had no stock
+     * of this batch at upload) (#26990).
+     */
+    private static double stockAtUploadOf(StockTakeUnmatchedRowDTO r, Stock stockNow) {
+        if (r.getUploadStockId() != null && stockNow != null && r.getUploadStockId().equals(stockNow.getId())) {
+            return r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload();
+        }
+        return 0.0;
+    }
+
+    /**
+     * Lists the ticked rows not in the snapshot whose department stock moved after
+     * the upload. Reads only; creates no batch or stock (#26990).
+     */
+    private List<String> describeMovedTickedUnmatchedRows(Bill countBill, List<StockTakeUnmatchedRowDTO> rows) {
+        List<String> moved = new ArrayList<>();
+        if (rows == null || rows.isEmpty() || countBill == null) {
+            return moved;
+        }
+        Department dept = countBill.getDepartment();
+        // Same rows as addTickedUnmatchedRowsAsNewBatches() posts: a row whose stock is
+        // already a line of the count (or of an earlier ticked row) is dropped there as a
+        // duplicate, so it must not refuse the count here (#26990).
+        java.util.Set<Long> stockIdsInBill = stockIdsOfCountLines(countBill);
+        java.util.Set<String> newBatchKeys = new java.util.HashSet<>();
+        for (StockTakeUnmatchedRowDTO r : rows) {
+            if (!r.isResolvable() || !r.isAddAsNewBatch()) {
+                continue;
+            }
+            Item found = itemFacade.find(r.getItemId());
+            if (!(found instanceof Amp) || found.isRetired()) {
+                continue; // not added; reported later as no longer active
+            }
+            Object[] now = pharmacyBatchApiService.findDepartmentStockIdAndQuantity(
+                    (Amp) found, r.getBatchNo(), r.getExpiryDate(), dept);
+            Long idNow = now == null ? null : (Long) now[0];
+            boolean duplicate = idNow != null
+                    ? !stockIdsInBill.add(idNow)
+                    : !newBatchKeys.add(r.getItemId() + "|" + r.getBatchNo() + "|"
+                            + (r.getExpiryDate() == null ? "" : r.getExpiryDate().getTime()));
+            if (duplicate) {
+                continue; // dropped as a duplicate line when posting
+            }
+            double qtyNow = now == null || now[1] == null ? 0.0 : roundQty((Double) now[1]);
+            double atUpload = r.getUploadStockId() != null && r.getUploadStockId().equals(idNow)
+                    ? (r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload())
+                    : 0.0;
+            if (roundQty(r.getQuantity() - atUpload) == 0) {
+                continue; // zero variance posts nothing, as for a matched line
+            }
+            boolean sameStockRow = java.util.Objects.equals(r.getUploadStockId(), idNow) || r.getUploadStockId() == null;
+            if (!sameStockRow || Math.abs(qtyNow - atUpload) > 0.0005) {
+                String batch = r.getBatchNo() != null ? " (batch " + r.getBatchNo() + ")" : "";
+                String name = r.getItemName() != null ? r.getItemName() : "sheet row " + r.getRowNo();
+                double shownAtUpload = r.getUploadStockId() == null ? 0.0
+                        : (r.getStockAtUpload() == null ? 0.0 : r.getStockAtUpload());
+                moved.add(name + batch + ": stock at upload " + shownAtUpload + ", stock now " + qtyNow);
+            }
+        }
+        return moved;
     }
 
     private Amp findAmpByCode(String code) {
@@ -2023,6 +2242,13 @@ public class PharmacyStockTakeController implements Serializable {
         this.snapshotBill = b.getReferenceBill();
         this.institution = b.getInstitution();
         this.department = b.getDepartment();
+        // Rows not in the snapshot belong to an upload of this session, not to the saved
+        // count; a saved count never uses them, so do not show them on its review page (#26990).
+        this.unmatchedRows = new ArrayList<>();
+        // An earlier approval in this session leaves its print view and adjustment bill; clear them (#26990).
+        this.printPreview = false;
+        this.adjustmentBill = null;
+        this.comments = null;
         return "/pharmacy/pharmacy_stock_take_review?faces-redirect=true";
     }
 
@@ -4027,16 +4253,101 @@ public class PharmacyStockTakeController implements Serializable {
         return count != null && count > 0;
     }
 
+    // Ids the page rendered, sent back by hidden fields. An action acts only when they
+    // still match the bean state, so a second tab of the same session cannot redirect
+    // an approve, Complete or Reverse to another count or snapshot (#26990).
+    // The submitted token lives in the request map, not in a bean field: this bean is
+    // session scoped, and two overlapping requests of one session must not overwrite
+    // each other's token.
+    private static final String SUBMITTED_COUNT_TOKEN = "stockTakeSubmittedCountToken";
+    private static final String SUBMITTED_SNAPSHOT_TOKEN = "stockTakeSubmittedSnapshotToken";
+
+    private static Map<String, Object> requestMap() {
+        return FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
+    }
+
+    public String getRenderedCountToken() {
+        if (physicalCountBill == null) {
+            return "";
+        }
+        return physicalCountBill.getId() != null
+                ? "c" + physicalCountBill.getId()
+                : "n" + System.identityHashCode(physicalCountBill);
+    }
+
+    public void setRenderedCountToken(String token) {
+        requestMap().put(SUBMITTED_COUNT_TOKEN, token == null ? "" : token);
+    }
+
+    public String getRenderedSnapshotToken() {
+        return snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
+                ? "s" + snapshotBillDisplay.getId() : "";
+    }
+
+    public void setRenderedSnapshotToken(String token) {
+        requestMap().put(SUBMITTED_SNAPSHOT_TOKEN, token == null ? "" : token);
+    }
+
+    /**
+     * Returns the count bill the page showed when it is still the count held now; the
+     * token is used once. The caller approves this bill, not the shared bean field.
+     * Returns null, with an error message, when it is not.
+     */
+    private Bill renderedCountStillShown() {
+        Object submitted = requestMap().remove(SUBMITTED_COUNT_TOKEN);
+        if (submitted == null || !submitted.equals(getRenderedCountToken())) {
+            JsfUtil.addErrorMessage(COUNT_CHANGED_MESSAGE);
+            return null;
+        }
+        return physicalCountBill;
+    }
+
+    private static final String COUNT_CHANGED_MESSAGE
+            = "The count on this page is not the count now open. Nothing was changed. Reload the page and open the count again.";
+
+    /** False, with an error message, when another request replaced the count after the check. */
+    private boolean isStillShownCount(Bill countBill) {
+        if (countBill == null || physicalCountBill != countBill) {
+            JsfUtil.addErrorMessage(COUNT_CHANGED_MESSAGE);
+            return false;
+        }
+        return true;
+    }
+
+    /**
+     * Returns the snapshot id the page showed when it is still the snapshot held
+     * now; the token is used once. The caller acts on this id, not on the shared
+     * bean field. Returns null, with an error message, when it is not.
+     */
+    private Long renderedSnapshotIdStillShown() {
+        Object submitted = requestMap().remove(SUBMITTED_SNAPSHOT_TOKEN);
+        if (submitted == null || !submitted.equals(getRenderedSnapshotToken())) {
+            JsfUtil.addErrorMessage("The stock taking snapshot changed since this page was loaded. Nothing was changed. Reload the page.");
+            return null;
+        }
+        String token = (String) submitted;
+        try {
+            if (token.length() < 2) {
+                throw new NumberFormatException("empty token");
+            }
+            return Long.valueOf(token.substring(1));
+        } catch (NumberFormatException e) {
+            JsfUtil.addErrorMessage("The stock taking snapshot changed since this page was loaded. Nothing was changed. Reload the page.");
+            return null;
+        }
+    }
+
     /**
      * Complete/close the current stock taking session. This marks the snapshot
      * bill as completed using a targeted JPQL UPDATE — no entity load, no flush
      * of the large billItems collection.
      */
     public void completeStockTaking() {
-        // The print page shows snapshotBillDisplay, so complete that one.
-        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
-                ? snapshotBillDisplay.getId()
-                : snapshotBill != null ? snapshotBill.getId() : null;
+        // Act on the snapshot id this page showed, checked against the snapshot held now.
+        Long billId = renderedSnapshotIdStillShown();
+        if (billId == null) {
+            return;
+        }
         LOGGER.log(Level.INFO, "[StockTake] completeStockTaking() called. billId={0}", billId);
 
         if (billId == null) {
@@ -4055,9 +4366,16 @@ public class PharmacyStockTakeController implements Serializable {
         params.put("completedAt", new Date());
         params.put("completedBy", sessionController.getLoggedUser());
         params.put("id", billId);
-        billFacade.updateByJpql(
-                "update Bill b set b.completed=true, b.completedAt=:completedAt, b.completedBy=:completedBy where b.id=:id",
+        params.put("bt", BillType.PharmacySnapshotBill);
+        // Only an open snapshot is completed; the update is the write-time check (#26990).
+        int completedRows = billFacade.updateByJpql(
+                "update Bill b set b.completed=true, b.completedAt=:completedAt, b.completedBy=:completedBy"
+                + " where b.id=:id and b.billType=:bt and b.retired=false and (b.completed is null or b.completed=false)",
                 params);
+        if (completedRows != 1) {
+            JsfUtil.addErrorMessage("The snapshot state changed. This stock taking session is already completed or is not open. Nothing was changed. Reload the page.");
+            return;
+        }
 
         // Keep in-memory state consistent without re-loading entity
         if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
@@ -4077,10 +4395,11 @@ public class PharmacyStockTakeController implements Serializable {
      * Uses a targeted JPQL UPDATE — no entity load, no flush of billItems.
      */
     public void reverseStockTakingCompletion() {
-        // The print page shows snapshotBillDisplay, so reverse that one.
-        Long billId = snapshotBillDisplay != null && snapshotBillDisplay.getId() != null
-                ? snapshotBillDisplay.getId()
-                : snapshotBill != null ? snapshotBill.getId() : null;
+        // Act on the snapshot id this page showed, checked against the snapshot held now.
+        Long billId = renderedSnapshotIdStillShown();
+        if (billId == null) {
+            return;
+        }
         LOGGER.log(Level.INFO, "[StockTake] reverseStockTakingCompletion() called. billId={0}", billId);
 
         if (!webUserController.hasPrivilege(Privileges.Developers.toString())) {
@@ -4097,9 +4416,16 @@ public class PharmacyStockTakeController implements Serializable {
 
         HashMap<String, Object> params = new HashMap<>();
         params.put("id", billId);
-        billFacade.updateByJpql(
-                "update Bill b set b.completed=false, b.completedAt=null, b.completedBy=null where b.id=:id",
+        params.put("bt", BillType.PharmacySnapshotBill);
+        // Only a completed snapshot is reopened; the update is the write-time check (#26990).
+        int reopenedRows = billFacade.updateByJpql(
+                "update Bill b set b.completed=false, b.completedAt=null, b.completedBy=null"
+                + " where b.id=:id and b.billType=:bt and b.retired=false and b.completed=true",
                 params);
+        if (reopenedRows != 1) {
+            JsfUtil.addErrorMessage("The snapshot state changed. This stock taking session is not completed. Nothing was changed. Reload the page.");
+            return;
+        }
 
         // Keep in-memory state consistent without re-loading entity
         if (snapshotBill != null && Objects.equals(snapshotBill.getId(), billId)) {
@@ -4190,19 +4516,31 @@ public class PharmacyStockTakeController implements Serializable {
             JsfUtil.addErrorMessage("Not authorized");
             return;
         }
-        doApprovalLogic();
+        doApprovalLogic(physicalCountBill, comments);
     }
+
+    /** Result of doApprovalLogic(); a refusal names its reason (#26990). */
+    private enum ApprovalResult {
+        APPROVED, NO_VARIANCE, STOCK_MOVED, NOT_PENDING
+    }
+
+    private static final String COUNT_NOT_PENDING_MESSAGE
+            = "This count is no longer pending. It was approved, rejected or removed.";
 
     /**
      * Core approval logic — no privilege check. Called from:
      * - approvePhysicalCount() (review page, after privilege check)
      * - parseAndPersistNavigateNativeSQL() (upload path, privilege already checked via Pharmacy)
      */
-    private void doApprovalLogic() {
+    private ApprovalResult doApprovalLogic(Bill countBill, String commentsToSave) {
+        return runApprovalLogic(countBill, commentsToSave);
+    }
+
+    private ApprovalResult runApprovalLogic(Bill countBill, String commentsToSave) {
         // Validate that there is at least one item with variance
         boolean hasVariance = false;
-        if (physicalCountBill.getBillItems() != null && !physicalCountBill.getBillItems().isEmpty()) {
-            for (BillItem bi : physicalCountBill.getBillItems()) {
+        if (countBill.getBillItems() != null && !countBill.getBillItems().isEmpty()) {
+            for (BillItem bi : countBill.getBillItems()) {
                 if (roundQty(bi.getAdjustedValue()) != 0) {
                     hasVariance = true;
                     break;
@@ -4211,14 +4549,40 @@ public class PharmacyStockTakeController implements Serializable {
         }
         if (!hasVariance) {
             JsfUtil.addErrorMessage("Cannot approve. No variance found in any item. Please review the physical count.");
-            return;
+            return ApprovalResult.NO_VARIANCE;
         }
 
-        Department dept = physicalCountBill.getDepartment();
-        this.adjustmentBill = new Bill();
-        this.adjustmentBill.setBillType(BillType.PharmacyStockAdjustmentBill);
+        String movedMessage = stockTakeApprovalService.describeMovedLines(countBill.getBillItems(),
+                countBill.getId() != null);
+        if (movedMessage != null) {
+            JsfUtil.addErrorMessage(movedMessage);
+            return ApprovalResult.STOCK_MOVED;
+        }
+
+        // Claim the count with a row lock before any stock reset (#26990). A second
+        // approver waits for this claim, then sees the count as approved and stops,
+        // so the variance is not posted twice.
+        Date approvedAt = new Date();
+        try {
+            if (stockTakeApprovalService.claimPendingCountForApproval(countBill.getId(),
+                    sessionController.getLoggedUser(), approvedAt) == null) {
+                JsfUtil.addErrorMessage(COUNT_NOT_PENDING_MESSAGE);
+                return ApprovalResult.NOT_PENDING;
+            }
+        } catch (StockTakeApprovalRefusedException e) {
+            // A stock adjustment was posted for these stock rows after the count was saved.
+            JsfUtil.addErrorMessage(e.getMessage());
+            return ApprovalResult.STOCK_MOVED;
+        }
+        countBill.setApproveUser(sessionController.getLoggedUser());
+        countBill.setApproveAt(approvedAt);
+
+        Department dept = countBill.getDepartment();
+        // Local for the whole posting: another request of this session can clear the shared field.
+        final Bill adjustmentBill = new Bill();
+        adjustmentBill.setBillType(BillType.PharmacyStockAdjustmentBill);
         adjustmentBill.setBillClassType(BillClassType.BilledBill);
-        adjustmentBill.setComments(comments);
+        adjustmentBill.setComments(commentsToSave);
         adjustmentBill.setDepartment(dept);
         adjustmentBill.setInstitution(dept.getInstitution());
         Date now = new Date();
@@ -4276,12 +4640,12 @@ public class PharmacyStockTakeController implements Serializable {
         adjustmentBill.setFromInstitution(dept.getInstitution());
         adjustmentBill.setToDepartment(null);
         adjustmentBill.setToInstitution(null);
-        adjustmentBill.setBackwardReferenceBill(physicalCountBill);
-        physicalCountBill.setForwardReferenceBill(adjustmentBill);
+        adjustmentBill.setBackwardReferenceBill(countBill);
+        countBill.setForwardReferenceBill(adjustmentBill);
         billFacade.create(adjustmentBill);
         int expectedLines = 0;
         int appliedLines = 0;
-        for (BillItem bi : physicalCountBill.getBillItems()) {
+        for (BillItem bi : countBill.getBillItems()) {
             double variance = roundQty(bi.getAdjustedValue());
             if (variance == 0) continue;
             expectedLines++;
@@ -4322,6 +4686,15 @@ public class PharmacyStockTakeController implements Serializable {
                 boolean ok = pharmacyBean.resetStock(apbi, stock, targetQty, dept);
                 if (ok) {
                     appliedLines++;
+                    // Signed like the stock movement (#26965); saved only after the stock moved,
+                    // so a line whose reset failed has no finance details for the F15 reports.
+                    java.math.BigDecimal[] lineValues = billService.populateSignedStockLineFinanceDetails(abi, variance);
+                    abi.getBillItemFinanceDetails().setLineGrossTotal(lineValues[2].abs());
+                    abi.getBillItemFinanceDetails().setLineNetTotal(lineValues[2]);
+                    // create() the new finance details row, then edit() the line to write the link;
+                    // a merge alone would insert a second row when the bill is saved later.
+                    billItemFinanceDetailsFacade.create(abi.getBillItemFinanceDetails());
+                    billItemFacade.edit(abi);
                 } else {
                     LOGGER.log(Level.SEVERE, "[StockTake] resetStock returned false - quantity NOT applied. refItemId={0}, stockId={1}, target={2}",
                             new Object[]{bi.getId(), stock.getId(), targetQty});
@@ -4333,23 +4706,36 @@ public class PharmacyStockTakeController implements Serializable {
                         new Object[]{bi.getId(), bi.getItem() != null ? bi.getItem().getName() : "null"});
             }
         }
-        physicalCountBill.setApproveUser(sessionController.getLoggedUser());
-        physicalCountBill.setApproveAt(new Date());
-        billFacade.edit(physicalCountBill);
+        // The stock moved above, so the adjustment bill carries the signed stock values and
+        // quantity for the F15 reports (#26965). Only lines with a stock row moved stock.
+        List<BillItem> movedItems = new ArrayList<>();
+        for (BillItem movedItem : adjustmentBill.getBillItems()) {
+            if (movedItem.hasBillItemFinanceDetails()) {
+                movedItems.add(movedItem);
+            }
+        }
+        billService.applyStockTakeAdjustmentFinanceDetails(adjustmentBill, movedItems);
+        // Save the adjustment header with its finance totals first, then the count (#26965).
+        // The count was already marked approved when it was claimed, before the stock resets (#26990);
+        // a stop here leaves it approved with partial lines (tracked in #27028).
         billFacade.edit(adjustmentBill);
+        billFacade.edit(countBill);
         LOGGER.log(Level.INFO, "[StockTake] Approval completed. pcBillId={0}, adjBillId={1}, adjItems={2}",
-                new Object[]{physicalCountBill.getId(), adjustmentBill.getId(), adjustmentBill.getBillItems() != null ? adjustmentBill.getBillItems().size() : 0});
+                new Object[]{countBill.getId(), adjustmentBill.getId(), adjustmentBill.getBillItems() != null ? adjustmentBill.getBillItems().size() : 0});
+        // Shared fields are set only now, for the page display.
+        this.adjustmentBill = adjustmentBill;
         this.printPreview = true;
         this.comments = null;
         if (appliedLines != expectedLines) {
             LOGGER.log(Level.SEVERE, "[StockTake] Approval INCOMPLETE. pcBillId={0}, expectedLines={1}, appliedLines={2}",
-                    new Object[]{physicalCountBill.getId(), expectedLines, appliedLines});
+                    new Object[]{countBill.getId(), expectedLines, appliedLines});
             JsfUtil.addErrorMessage("Physical count approved, but only " + appliedLines + " of " + expectedLines
                     + " lines were applied to stock. " + (expectedLines - appliedLines)
                     + " line(s) were NOT updated - please re-check before closing the stock take.");
         } else {
             JsfUtil.addSuccessMessage("Physical count approved. " + appliedLines + " stock line(s) updated.");
         }
+        return ApprovalResult.APPROVED;
     }
 
     public void rejectPhysicalCount() {
@@ -5733,4 +6119,33 @@ public class PharmacyStockTakeController implements Serializable {
         }
     }
 
+    /**
+     * Gives the rate columns of a variance report download 4 decimals. The
+     * exporter sets its own number format, so the page format is not kept.
+     */
+    public void formatRateColumnsInExport(Object document) {
+        org.apache.poi.ss.usermodel.Workbook workbook = (org.apache.poi.ss.usermodel.Workbook) document;
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+        java.util.Map<org.apache.poi.ss.usermodel.CellStyle, org.apache.poi.ss.usermodel.CellStyle> styles = new java.util.HashMap<>();
+        java.util.Set<Integer> rateColumns = new java.util.HashSet<>();
+        short format = workbook.createDataFormat().getFormat("#,##0.0000");
+        for (org.apache.poi.ss.usermodel.Row row : sheet) {
+            for (org.apache.poi.ss.usermodel.Cell cell : row) {
+                if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                    String text = cell.getStringCellValue();
+                    if ("Purchase Rate".equals(text) || "Retail Rate".equals(text) || "Cost Rate".equals(text)) {
+                        rateColumns.add(cell.getColumnIndex());
+                    }
+                } else if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                        && rateColumns.contains(cell.getColumnIndex())) {
+                    cell.setCellStyle(styles.computeIfAbsent(cell.getCellStyle(), original -> {
+                        org.apache.poi.ss.usermodel.CellStyle copy = workbook.createCellStyle();
+                        copy.cloneStyleFrom(original);
+                        copy.setDataFormat(format);
+                        return copy;
+                    }));
+                }
+            }
+        }
+    }
 }

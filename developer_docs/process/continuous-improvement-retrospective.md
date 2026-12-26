@@ -58,12 +58,13 @@ for cases where a future session would hit the exact same wall.
 2. **State the finding plainly**: what happened, why it's a reusable lesson
    (not a one-off), and the specific doc/skill change proposed — quoting the
    file and the exact text to add or fix.
-3. **Ask before opening a PR**, with `AskUserQuestion`: one question per
-   finding, Add / Skip, the exact text as the option preview. Never end the
-   session with a finding left "awaiting yes/no". Never auto-create the PR —
-   PR creation is already a visible/shared action that requires confirmation
-   (see CLAUDE.md's general "Executing actions with care" guidance).
-4. **If approved**, branch from `origin/development` (or the relevant
+3. **Find who decides** ([autonomy tiers, R7](autonomy-tiers.md)).
+   - The change gives members more authority, or removes or weakens a check: ask the user before you open the PR. Ask one question per finding, Add / Skip, with the exact text as the option preview.
+   - Any other process change: a dev-hub team session opens the PR without an ask to the user, and reports it. The team decides, and the merge gate applies. A session outside the team asks its own user first.
+   - If it is not clear which one applies, ask the user.
+
+   Never end the session with a finding that has no decision.
+4. **When the change may go ahead**, branch from `origin/development` (or the relevant
    `-hotfix` base if the lesson came from a hotfix flow), make the scoped
    doc/skill change **only** — never bundled into the feature/fix branch that
    surfaced the lesson — and open a PR targeting `development`.

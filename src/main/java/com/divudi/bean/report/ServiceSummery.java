@@ -222,10 +222,7 @@ public class ServiceSummery implements Serializable {
      * "select sum(bi.feeValue)"
      * @param orderByPart the order by text at the end of the query, or empty
      */
-    private double multiplePaymentPart(AbstractFacade<?> facade, String sql, String selectPart, String orderByPart, BillType billType, Map<String, Object> params) {
-        if (credit || billType == BillType.InwardBill) {
-            return 0;
-        }
+    private static String multiplePaymentSql(String sql, String selectPart, String orderByPart) {
         String selectWithBill = selectPart.replaceFirst("^select ", "select bi.bill.id, ");
         String multipleSql = sql.replace(NON_CREDIT_FILTER, " and bi.bill.paymentMethod = :pmMultiple ")
                 .replace(selectPart, selectWithBill);
@@ -234,6 +231,19 @@ public class ServiceSummery implements Serializable {
         } else {
             multipleSql += " group by bi.bill.id ";
         }
+        return multipleSql;
+    }
+
+    static String multiplePaymentCountSql(boolean discharged) {
+        String sql = serviceSummaryCountQuery(BillType.OpdBill, false, discharged);
+        return multiplePaymentSql(sql, "select count(bi)", " order by bi.item.name");
+    }
+
+    private double multiplePaymentPart(AbstractFacade<?> facade, String sql, String selectPart, String orderByPart, BillType billType, Map<String, Object> params) {
+        if (credit || billType == BillType.InwardBill) {
+            return 0;
+        }
+        String multipleSql = multiplePaymentSql(sql, selectPart, orderByPart);
         Map<String, Object> multipleParams = new HashMap<>(params);
         multipleParams.remove("pm1");
         multipleParams.remove("pm2");
@@ -562,51 +572,75 @@ public class ServiceSummery implements Serializable {
 
     }
 
-    private long calCount(Bill bill, BillType billType, boolean discharged) {
-        String sql;
-        Map temMap = new HashMap();
-        sql = "select count(bi) FROM BillItem bi "
-                + " where bi.bill.billType=:bType "
+    static String serviceSummaryBillItemWhere(boolean filterByBillClass, BillType billType, boolean credit, boolean discharged, boolean withMultiplePaymentIds) {
+        // Count, list and Multiple Payment lookups all share bi.bill.institution so
+        // OPD bills with a differing toInstitution stay consistent (#26230).
+        StringBuilder where = new StringBuilder(" where bi.bill.institution=:ins "
+                + " and bi.bill.billType=:bTp "
                 + " and bi.item=:itm "
-                + " and type(bi.bill)=:billClass "
-                + " and bi.bill.toInstitution=:ins "
                 + " and bi.bill.retired=false "
-                + " and bi.retired=false ";
-
+                + " and bi.retired=false ");
+        if (filterByBillClass) {
+            where.append(" and type(bi.bill)=:billClass ");
+        }
         if (billType != BillType.InwardBill) {
             if (credit) {
-                sql += " and bi.bill.paymentMethod = :pm ";
-
-                temMap.put("pm", PaymentMethod.Credit);
+                where.append(" and bi.bill.paymentMethod = :pm ");
+            } else if (withMultiplePaymentIds) {
+                where.append(" and ( ( bi.bill.paymentMethod = :pm1 "
+                        + " or  bi.bill.paymentMethod = :pm2 "
+                        + " or  bi.bill.paymentMethod = :pm3"
+                        + " or  bi.bill.paymentMethod = :pm4) or bi.bill.id in :multipleBillIds ) ");
             } else {
-                sql += NON_CREDIT_FILTER;
-
-                temMap.put("pm1", PaymentMethod.Cash);
-                temMap.put("pm2", PaymentMethod.Card);
-                temMap.put("pm3", PaymentMethod.Cheque);
-                temMap.put("pm4", PaymentMethod.Slip);
+                where.append(NON_CREDIT_FILTER);
             }
-
         }
-
         if (discharged) {
-            sql += " and bi.bill.patientEncounter.dateOfDischarge between :fromDate and :toDate ";
+            where.append(" and bi.bill.patientEncounter.dateOfDischarge between :fromDate and :toDate ");
         } else {
-            sql += " and bi.bill.createdAt between :fromDate and :toDate ";
+            where.append(" and bi.bill.createdAt between :fromDate and :toDate ");
         }
+        return where.toString();
+    }
 
-        sql += " order by bi.item.name";
+    static String serviceSummaryCountQuery(BillType billType, boolean credit, boolean discharged) {
+        return "select count(bi) FROM BillItem bi "
+                + serviceSummaryBillItemWhere(true, billType, credit, discharged, false)
+                + " order by bi.item.name";
+    }
+
+    static String serviceSummaryListQuery(BillType billType, boolean credit, boolean discharged, boolean withMultiplePaymentIds) {
+        return "select bi FROM BillItem bi "
+                + serviceSummaryBillItemWhere(false, billType, credit, discharged, withMultiplePaymentIds);
+    }
+
+    private void populatePaymentMethodParams(Map temMap, BillType billType) {
+        if (billType == BillType.InwardBill) {
+            return;
+        }
+        if (credit) {
+            temMap.put("pm", PaymentMethod.Credit);
+        } else {
+            temMap.put("pm1", PaymentMethod.Cash);
+            temMap.put("pm2", PaymentMethod.Card);
+            temMap.put("pm3", PaymentMethod.Cheque);
+            temMap.put("pm4", PaymentMethod.Slip);
+        }
+    }
+
+    private long calCount(Bill bill, BillType billType, boolean discharged) {
+        Map temMap = new HashMap();
+        String sql = serviceSummaryCountQuery(billType, credit, discharged);
+        populatePaymentMethodParams(temMap, billType);
         temMap.put("toDate", getToDate());
         temMap.put("fromDate", getFromDate());
         temMap.put("itm", getService());
         temMap.put("billClass", bill.getClass());
-        temMap.put("bType", billType);
-
+        temMap.put("bTp", billType);
         temMap.put("ins", getSessionController().getInstitution());
         long count = getBillItemFacade().countByJpql(sql, temMap, TemporalType.TIMESTAMP);
         // A bill paid partly by a non-included method counts only for its included share.
         return count + Math.round(multiplePaymentPart(getBillItemFacade(), sql, "select count(bi)", " order by bi.item.name", billType, temMap));
-
     }
 
     private long calCount(Bill bill, BillType billType) {
@@ -677,59 +711,23 @@ public class ServiceSummery implements Serializable {
     }
 
     private List<BillItem> getBillItem(BillType billType, Item item, boolean discharged) {
-        String sql;
         Map temMap = new HashMap();
-
-        sql = "select bi FROM BillItem bi "
-                + " where  bi.bill.institution=:ins "
-                + " and bi.bill.billType= :bTp  "
-                + " and bi.item=:itm "
-                + " and bi.bill.retired=false "
-                + " and bi.retired=false ";
-
-        if (billType != BillType.InwardBill) {
-
-            if (credit) {
-                sql += " and bi.bill.paymentMethod = :pm ";
-
-                temMap.put("pm", PaymentMethod.Credit);
-            } else {
-                sql += NON_CREDIT_FILTER;
-
-                temMap.put("pm1", PaymentMethod.Cash);
-                temMap.put("pm2", PaymentMethod.Card);
-                temMap.put("pm3", PaymentMethod.Cheque);
-                temMap.put("pm4", PaymentMethod.Slip);
-            }
-
-        }
-
-        if (discharged) {
-            sql += " and  bi.bill.patientEncounter.dateOfDischarge between :fromDate and :toDate ";
-        } else {
-            sql += " and  bi.bill.createdAt between :fromDate and :toDate ";
-        }
-
+        populatePaymentMethodParams(temMap, billType);
         temMap.put("toDate", getToDate());
         temMap.put("fromDate", getFromDate());
         temMap.put("ins", getSessionController().getInstitution());
         temMap.put("bTp", billType);
         temMap.put("itm", item);
+        Set<Long> multipleBillIds = java.util.Collections.emptySet();
         if (!credit && billType != BillType.InwardBill) {
             // Multiple Payment Methods bills with a part paid by an included method are listed (#26211).
-            Set<Long> multipleBillIds = multiplePaymentSplitService.fetchIncludedShares(billType, getFromDate(), getToDate(), getSessionController().getInstitution(), NON_CREDIT_INCLUDED).keySet();
+            multipleBillIds = multiplePaymentSplitService.fetchIncludedShares(billType, getFromDate(), getToDate(), getSessionController().getInstitution(), NON_CREDIT_INCLUDED).keySet();
             if (!multipleBillIds.isEmpty()) {
-                sql = sql.replace(NON_CREDIT_FILTER, " and ( ( bi.bill.paymentMethod = :pm1 "
-                        + " or  bi.bill.paymentMethod = :pm2 "
-                        + " or  bi.bill.paymentMethod = :pm3"
-                        + " or  bi.bill.paymentMethod = :pm4) or bi.bill.id in :multipleBillIds ) ");
                 temMap.put("multipleBillIds", new ArrayList<>(multipleBillIds));
             }
         }
-        List<BillItem> tmp = getBillItemFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
-
-        return tmp;
-
+        String sql = serviceSummaryListQuery(billType, credit, discharged, !multipleBillIds.isEmpty());
+        return getBillItemFacade().findByJpql(sql, temMap, TemporalType.TIMESTAMP);
     }
 
     private List<BillItem> getBillItem(BillType billType, Item item) {

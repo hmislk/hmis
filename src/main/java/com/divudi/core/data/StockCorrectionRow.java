@@ -4,7 +4,9 @@
  */
 package com.divudi.core.data;
 
+import com.divudi.service.pharmacy.PharmacyBfdBackfillService.AuditValueSemantics;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 
 /**
  *
@@ -29,6 +31,10 @@ public class StockCorrectionRow {
 
     private BigDecimal preciseOldValue;
     private BigDecimal preciseNewValue;
+
+    private double lineQty;
+    private double recordedChange;
+    private boolean valuesDetermined = true;
 
     public BigDecimal getPreciseOldValue() {
         return preciseOldValue;
@@ -74,6 +80,67 @@ public class StockCorrectionRow {
         this.retailRate = retailRate;
         this.beforeAdjustment = beforeAdjustment;
         this.afterAdjustment = afterAdjustment;
+    }
+
+    /**
+     * Report query constructor. The finance details quantity is null for
+     * adjustments that have no BillItemFinanceDetails; the bill item quantity is
+     * shown instead so that the row is never dropped.
+     */
+    public StockCorrectionRow(String itemName, BigDecimal financeQuantity, Double lineQty,
+            Double recordedChange, Double purchaseRate, Double costRate, Double retailRate,
+            Double beforeAdjustment, Double afterAdjustment) {
+        this(itemName,
+                financeQuantity != null ? financeQuantity : BigDecimal.valueOf(zeroIfNull(lineQty)),
+                zeroIfNull(purchaseRate), zeroIfNull(costRate), zeroIfNull(retailRate),
+                zeroIfNull(beforeAdjustment), zeroIfNull(afterAdjustment));
+        this.lineQty = zeroIfNull(lineQty);
+        this.recordedChange = zeroIfNull(recordedChange);
+    }
+
+    private static double zeroIfNull(Double value) {
+        return value == null ? 0.0 : value;
+    }
+
+    /**
+     * Turns the stored before/after figures into unit rates and line values.
+     * Some writers stored unit rates, others stored line totals. A row that
+     * matches neither reading is marked as not determined and carries no values.
+     */
+    public void applySemantics(AuditValueSemantics semantics) {
+        if (semantics == AuditValueSemantics.RATE) {
+            preciseOldValue = lineValue(beforeAdjustment);
+            preciseNewValue = lineValue(afterAdjustment);
+        } else if (semantics == AuditValueSemantics.VALUE && lineQty != 0) {
+            preciseOldValue = BigDecimal.valueOf(beforeAdjustment).setScale(2, RoundingMode.HALF_UP);
+            preciseNewValue = BigDecimal.valueOf(afterAdjustment).setScale(2, RoundingMode.HALF_UP);
+            quantity = BigDecimal.valueOf(lineQty);
+            beforeAdjustment = beforeAdjustment / lineQty;
+            afterAdjustment = afterAdjustment / lineQty;
+        } else {
+            valuesDetermined = false;
+            beforeAdjustment = 0.0;
+            afterAdjustment = 0.0;
+            preciseOldValue = null;
+            preciseNewValue = null;
+        }
+    }
+
+    private BigDecimal lineValue(double rate) {
+        return BigDecimal.valueOf(rate).setScale(2, RoundingMode.HALF_UP)
+                .multiply(quantity).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public double getLineQty() {
+        return lineQty;
+    }
+
+    public double getRecordedChange() {
+        return recordedChange;
+    }
+
+    public boolean isValuesDetermined() {
+        return valuesDetermined;
     }
 
     // Getters and setters

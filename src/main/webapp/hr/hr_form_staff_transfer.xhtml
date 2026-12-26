@@ -28,6 +28,8 @@
                                     <h:panelGroup id="rs">
                                         <h:outputLabel value="#{staffTransferFormController.currentTransferForm.staff.roster.name}" 
                                                        rendered="#{staffTransferFormController.currentTransferForm.staff.roster ne null}"/>
+                                        <h:outputLabel value="(none)"
+                                                       rendered="#{staffTransferFormController.currentTransferForm.staff.roster eq null}"/>
                                     </h:panelGroup>
                                     <h:outputLabel value="Changing Roster: "/>
                                     <p:selectOneMenu class="w-100 mx-4"  value="#{staffTransferFormController.currentTransferForm.toRoster}">
@@ -37,17 +39,19 @@
                                     <h:outputLabel value="Comment"/>
                                     <p:inputTextarea class="w-100 mx-4" value="#{staffTransferFormController.currentTransferForm.comments}" />
                                 </h:panelGrid>
-                                <div class="mt-4">
+                                <div class="d-flex gap-2 mt-4">
                                     <p:commandButton 
                                         id="btnAdd" 
-                                        class="ui-button-warning w-25"
+                                        class="ui-button-success w-25"
+                                        icon="fas fa-save"
                                         ajax="false"
                                         value="Save" 
                                         action="#{staffTransferFormController.saveTransferForm()}"/>
                                     <p:commandButton
                                         ajax="false" 
                                         value="Clear"
-                                        class="w-25 ui-button-secondary mx-1"
+                                        icon="fas fa-eraser"
+                                        class="w-25 ui-button-secondary"
                                         action="#{staffTransferFormController.clear}"/>  
                                 </div>
                             </div>
@@ -83,7 +87,7 @@
                         </p:panel>
                     </div>
                 </div>
-                <p:dataTable class="mt-2" value="#{staffTransferFormController.transferForms}" var="add" 
+                <p:dataTable styleClass="mt-2 p-datatable-sm" value="#{staffTransferFormController.transferForms}" var="add" 
                              rowStyleClass="#{add.retired eq true ? 'redText':''}"
                              scrollable="true"
                              scrollHeight="300" >                           

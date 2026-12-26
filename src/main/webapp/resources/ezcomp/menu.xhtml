@@ -627,7 +627,7 @@
                         </p:menuitem>
                     </p:submenu> 
 
-                    <p:submenu label="Billing" icon="fa fa-file-invoice-dollar" rendered="#{webUserController.hasPrivilege('InwardBilling')}">
+                    <p:submenu label="Billing" icon="fa fa-file-invoice-dollar" rendered="#{webUserController.hasPrivilege('InwardBilling') or webUserController.hasPrivilege('InwardFinalBillApprove') or webUserController.hasPrivilege('InwardFinalBillViewUnapproved')}">
                         <p:menuitem
                             ajax="false"
                             action="#{bhtSummeryController.navigateToIntrimBill()}"
@@ -649,6 +649,13 @@
                             value="Interim Bill Search" icon="fas fa-search-dollar" 
                             actionListener="#{searchController.makeNull()}" 
                             rendered="#{webUserController.hasPrivilege('InwardBillingInterimBillSearch')}" >
+                        </p:menuitem>
+                        <p:menuitem
+                            ajax="false"
+                            action="#{inwardFinalBillPendingApprovalController.navigateToPendingApprovalList()}"
+                            value="Final Bills Pending Approval"
+                            icon="fas fa-tasks"
+                            rendered="#{webUserController.hasPrivilege('InwardFinalBillApprove') or webUserController.hasPrivilege('InwardFinalBillViewUnapproved')}" >
                         </p:menuitem>
                     </p:submenu>
 
@@ -1128,6 +1135,21 @@
                                             value="Report Search by Billing Department" 
                                             rendered="#{webUserController.hasPrivilege('LabReportPrint')}" >
                                         </p:menuitem>-->
+                    
+                    <p:menuitem
+                        ajax="false"
+                        action="#{analyzerEventController.navigateToAnalyzerEvents()}"
+                        value="Analyzer Events"
+                        icon="fa fa-fw fa-microscope" >
+                    </p:menuitem>
+
+                    <p:menuitem
+                        ajax="false"
+                        action="#{consumptionAnalysisController.navigateToConsumptionAnalysis()}"
+                        value="Consumption Analysis"
+                        icon="fa fa-fw fa-flask"
+                        rendered="#{webUserController.hasPrivilege('LabSummeries')}" >
+                    </p:menuitem>
 
                     <p:menuitem 
                         ajax="false" 
@@ -1543,10 +1565,6 @@
                                         icon="fas fa-file-invoice"
                                         rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtBilling')}"
                                         actionListener="#{pharmacySaleBhtController.resetAll()}"/>
-                            <p:menuitem  ajax="false" action="/store/store_search_sale_bill_bht?faces-redirect=true"
-                                         actionListener="#{searchController.makeListNull}"  value="Search Issue Bill" icon="fas fa-search" rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtSearchBill')}"/>
-                            <p:menuitem  ajax="false" action="/store/store_search_sale_bill_item_bht?faces-redirect=true" actionListener="#{searchController.makeListNull}"
-                                         value="Search Issue Bill Items" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('TheaterIssueStoreBhtSearchBillItem')}"/>
                         </p:submenu>
 
 
@@ -1601,10 +1619,6 @@
                                     rendered="#{webUserController.hasPrivilege('StoreIssueInwardBilling')}"
                                     icon="fas fa-file-invoice"
                                     actionListener="#{pharmacySaleBhtController.resetAll()}"/>
-                        <p:menuitem  ajax="false" action="/store/store_search_sale_bill_bht?faces-redirect=true"
-                                     actionListener="#{searchController.makeListNull}"  value="Search Issue Bill" icon="fas fa-search" rendered="#{webUserController.hasPrivilege('StoreIssueSearchBill')}"/>
-                        <p:menuitem  ajax="false" action="/store/store_search_sale_bill_item_bht?faces-redirect=true" actionListener="#{searchController.makeListNull}"
-                                     value="Search Issue Bill Items" icon="fas fa-list" rendered="#{webUserController.hasPrivilege('StoreIssueBillItems')}"/>
                     </p:submenu>
                     <p:submenu label="Unit Issue" icon="fas fa-dolly" rendered="#{webUserController.hasPrivilege('StoreIssue')}">
                         <p:menuitem  ajax="false" action="/store/store_issue?faces-redirect=true"
@@ -2157,6 +2171,12 @@
                     </p:menuitem>
                     <p:menuitem
                         ajax="false"
+                        rendered="#{webUserController.hasPrivilege('AgencyViewOwnUsers')}"
+                        action="#{agencyUserController.navigateToMyAgencyUsers()}"
+                        value="My Agency Users" icon="pi pi-users" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
                         rendered="#{webUserController.hasPrivilege('AiChat')}"
                         action="#{aiChatController.toAiChat()}"
                         value="AI Assistant" icon="pi pi-comments" >
@@ -2191,6 +2211,13 @@
                         value="Create Client Portal Account"
                         icon="fa fa-id-card"
                         rendered="#{webUserController.hasPrivilege('ClientPortalCreateAccount')}" >
+                    </p:menuitem>
+                    <p:menuitem
+                        ajax="false"
+                        action="#{agencyUserController.navigateToAdminAgencyUsers()}"
+                        value="Agency Users"
+                        icon="fa fa-users"
+                        rendered="#{webUserController.hasPrivilege('AdminViewAgencyUsers')}" >
                     </p:menuitem>
                     <p:menuitem
                         ajax="false"
