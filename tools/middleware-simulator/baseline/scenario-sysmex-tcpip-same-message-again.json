@@ -1,0 +1,192 @@
+{
+ "case": "scenario-sysmex-tcpip-same-message-again",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "sysmex-tcpip-full-count",
+   "address": "POST /api/limsmw/sysmex",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "#{success=true|msg=Data Added to LIMS \nPatient = Mr. MWSIM Patient\nBill No = MWSIM/000123\nInvestigation = MWSIM blood-count\n}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": "{{loginUser}}",
+         "dataEntry": {
+          "entered": true,
+          "at": "set",
+          "user": null,
+          "department": "{{loginDepartment}}",
+          "institution": "{{loginInstitution}}",
+          "comments": "Initial Results were taken from Analyzer through Middleware"
+         },
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "5560.0", "doubleValue": 5560.0, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.2", "doubleValue": 13.2, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251000.0", "doubleValue": 251000.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "8.1", "doubleValue": 8.1, "retired": false},
+          {"item": "EO%", "strValue": "3.2", "doubleValue": 3.2, "retired": false},
+          {"item": "BASO%", "strValue": "0.6", "doubleValue": 0.6, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  },
+  {
+   "send": "sysmex-tcpip-full-count",
+   "address": "POST /api/limsmw/sysmex",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "#{success=true|msg=Data Added to LIMS \nPatient = Mr. MWSIM Patient\nBill No = MWSIM/000123\nInvestigation = MWSIM blood-count\n}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 2,
+       "reports": [
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": "{{loginUser}}",
+         "dataEntry": {
+          "entered": true,
+          "at": "set",
+          "user": null,
+          "department": "{{loginDepartment}}",
+          "institution": "{{loginInstitution}}",
+          "comments": "Initial Results were taken from Analyzer through Middleware"
+         },
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "5560.0", "doubleValue": 5560.0, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.2", "doubleValue": 13.2, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251000.0", "doubleValue": 251000.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "8.1", "doubleValue": 8.1, "retired": false},
+          {"item": "EO%", "strValue": "3.2", "doubleValue": 3.2, "retired": false},
+          {"item": "BASO%", "strValue": "0.6", "doubleValue": 0.6, "retired": false}
+         ]
+        },
+        {
+         "format": "MWSIM blood-count",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": "{{loginUser}}",
+         "dataEntry": {
+          "entered": true,
+          "at": "set",
+          "user": null,
+          "department": "{{loginDepartment}}",
+          "institution": "{{loginInstitution}}",
+          "comments": "Initial Results were taken from Analyzer through Middleware"
+         },
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "WBC", "strValue": "5560.0", "doubleValue": 5560.0, "retired": false},
+          {"item": "RBC", "strValue": "4.61", "doubleValue": 4.61, "retired": false},
+          {"item": "HGB", "strValue": "13.2", "doubleValue": 13.2, "retired": false},
+          {"item": "HCT", "strValue": "39.8", "doubleValue": 39.8, "retired": false},
+          {"item": "MCV", "strValue": "86.3", "doubleValue": 86.3, "retired": false},
+          {"item": "MCH", "strValue": "28.6", "doubleValue": 28.6, "retired": false},
+          {"item": "MCHC", "strValue": "33.2", "doubleValue": 33.2, "retired": false},
+          {"item": "PLT", "strValue": "251000.0", "doubleValue": 251000.0, "retired": false},
+          {"item": "NEUT%", "strValue": "55.1", "doubleValue": 55.1, "retired": false},
+          {"item": "LYMPH%", "strValue": "33.0", "doubleValue": 33.0, "retired": false},
+          {"item": "MONO%", "strValue": "8.1", "doubleValue": 8.1, "retired": false},
+          {"item": "EO%", "strValue": "3.2", "doubleValue": 3.2, "retired": false},
+          {"item": "BASO%", "strValue": "0.6", "doubleValue": 0.6, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}
