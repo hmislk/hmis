@@ -808,6 +808,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         billController.save(originalBillToReturn);
         double returningTotal = 0.0;
         double returningNetTotal = 0.0;
+        double returningVat = 0.0;
         double returningHospitalTotal = 0.0;
         double returningStaffTotal = 0.0;
         double returningReagentTotal = 0.0;
@@ -821,6 +822,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         for (BillItem selectedBillItemToReturn : originalBillItemsToSelectedToReturn) {
             returningTotal += selectedBillItemToReturn.getGrossValue();
             returningNetTotal += selectedBillItemToReturn.getNetValue();
+            returningVat += selectedBillItemToReturn.getVat();
             returningHospitalTotal += selectedBillItemToReturn.getHospitalFee();
             returningStaffTotal += selectedBillItemToReturn.getStaffFee();
             returningReagentTotal += selectedBillItemToReturn.getReagentFee();
@@ -871,6 +873,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
 
         newlyReturnedBill.setGrantTotal(0 - returningTotal);
         newlyReturnedBill.setNetTotal(0 - returningNetTotal);
+        newlyReturnedBill.setVat(0 - returningVat);
         newlyReturnedBill.setTotal(0 - returningTotal);
         newlyReturnedBill.setHospitalFee(0 - returningHospitalTotal);
         newlyReturnedBill.setProfessionalFee(0 - returningStaffTotal);
@@ -1132,6 +1135,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         billController.save(originalBillToReturn);
         double returningTotal = 0.0;
         double returningNetTotal = 0.0;
+        double returningVat = 0.0;
         double returningHospitalTotal = 0.0;
         double returningCCTotal = 0.0;
         double returningStaffTotal = 0.0;
@@ -1436,7 +1440,7 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
      * @see <a href="https://github.com/hmislk/hmis/issues/17138">GitHub Issue
      * #17138</a>
      */
-    private void updateBatchBillFinancialFieldsForIndividualReturn(Bill originalBillToReturn, Bill newlyReturnedBill) {
+    void updateBatchBillFinancialFieldsForIndividualReturn(Bill originalBillToReturn, Bill newlyReturnedBill) {
         // Validate inputs
         if (originalBillToReturn == null) {
             throw new IllegalArgumentException("Original bill to return cannot be null");
@@ -1488,13 +1492,9 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         double oldPaidAmount = batchBill.getPaidAmount();
         double oldRefundAmount = batchBill.getRefundAmount();
 
-        // Update refundAmount - add the return amount
+        // Update refundAmount - add the return amount; paidAmount stays untouched
+        // so it reflects settled receipts only (#16982 / #26762).
         batchBill.setRefundAmount(batchBill.getRefundAmount() + refundAmount);
-
-        // Update paidAmount - deduct the return amount (only if payment exists)
-        if (batchBill.getPaidAmount() > 0) {
-            batchBill.setPaidAmount(Math.max(0d, batchBill.getPaidAmount() - refundAmount));
-        }
 
         // Update balance (due amount) - deduct the return amount (only if balance > 0)
         if (batchBill.getBalance() > 0) {

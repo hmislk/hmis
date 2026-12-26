@@ -5,6 +5,7 @@
  */
 package com.divudi.ejb;
 
+import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.CountedServiceType;
@@ -723,14 +724,22 @@ public class CreditBean {
         hm.put("btas", btas);
         double itemSum = runSum(getBillItemFacade(), sql, hm, strict);
         // OPD patient receipts are Bills (no settle BillItem) that point at the settled bill (#26739).
+        // Include both #26340 tagged receipts (verified by a non-retired Payment) and pre-#26340
+        // legacy CashRecieveBill receipts (billTypeAtomic is null), excluding CancelledBill/RefundBill.
         String receiptJpql = "select sum(r.netTotal) from Bill r"
                 + " where r.retired=false and r.cancelled=false"
                 + " and r.referenceBill.id=:bid"
-                + " and r.billTypeAtomic=:bta"
-                + " and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false)";
+                + " and ("
+                + "   (r.billTypeAtomic=:bta and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false))"
+                + "   or (r.billTypeAtomic is null and r.billType=:legacyBt"
+                + "       and TYPE(r) <> CancelledBill and TYPE(r) <> RefundBill"
+                + "       and (r.billClassType is null or r.billClassType not in :excludedClassTypes))"
+                + " )";
         HashMap<String, Object> rp = new HashMap<>();
         rp.put("bid", b.getId());
         rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
+        rp.put("legacyBt", BillType.CashRecieveBill);
+        rp.put("excludedClassTypes", Arrays.asList(BillClassType.CancelledBill, BillClassType.RefundBill));
         double receiptSum = runSum(getBillFacade(), receiptJpql, rp, strict);
         return combineSettledAmounts(itemSum, receiptSum);
     }
@@ -780,21 +789,64 @@ public class CreditBean {
         return calculateOutstandingBalance(b, false);
     }
 
+    /**
+     * Live outstanding balance before clamping at 0, used when rebuilding an
+     * earlier receipt's as-at balance on an overpaid bill (#26762).
+     */
+    public double calculateUnclampedOutstandingBalance(Bill b) {
+        return rawOutstandingBalance(b, true);
+    }
+
+    /**
+     * Unclamped live balance recovery for receipt reprints (#26762). Computes
+     * paid total directly from live DB settlements so both historical OPD returns
+     * (that deducted paidAmount) and pre-upgrade itemless cancels (that left stale
+     * paidAmount/balance) reconstruct on a consistent VAT-inclusive basis.
+     */
+    public double calculateUnclampedOutstandingBalanceForReprint(Bill b) {
+        if (b == null) {
+            return 0.0;
+        }
+        double billTotal = Math.abs(b.getNetTotal() + b.getVat());
+        double settledFromDb = settledAmountByCompany(b, true) + settledAmountByPatient(b, true);
+        double refund = Math.abs(getRefundAmount(b, true));
+        return billTotal - (settledFromDb + refund + b.getWrittenOffAmount());
+    }
+
     private double calculateOutstandingBalance(Bill b, boolean strict) {
+        return Math.max(0.0, rawOutstandingBalance(b, strict));
+    }
+
+    private double rawOutstandingBalance(Bill b, boolean strict) {
         if (b == null) {
             return 0.0;
         }
         double billTotal = Math.abs(b.getNetTotal() + b.getVat());
         double refund = Math.abs(getRefundAmount(b, strict));
-        return Math.max(0.0, billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount()));
+        return billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount());
     }
 
     public double getRefundAmount(Bill b) {
         return getRefundAmount(b, false);
     }
 
+    /**
+     * Sum of refunds linked to {@code b} saved after {@code afterBillId}, used when
+     * reconstructing an earlier receipt's as-at balance (#26762).
+     */
+    public double getRefundAmountAfter(Bill b, Long afterBillId) {
+        if (afterBillId == null) {
+            return 0.0;
+        }
+        return getRefundAmount(b, true, afterBillId);
+    }
+
     // strict: a failed lookup (null id list) throws, so the caller's transaction rolls back; not strict: it counts as no refunds.
     private double getRefundAmount(Bill b, boolean strict) {
+        return getRefundAmount(b, strict, null);
+    }
+
+    private double getRefundAmount(Bill b, boolean strict, Long afterBillId) {
         // Finds the refund/cancellation bills linked to a bill, handling different structures:
         // 1. Direct refunds: rb.billedBill = b
         // 2. Via billedBill.referenceBill: rb.billedBill.referenceBill = b (pharmacy/other bills)
@@ -804,12 +856,19 @@ public class CreditBean {
         //    (the cancellation links via billedBill to the individual bill, which points to the batch bill)
         // A refund bill can match more than one of these (an OPD fee refund has billedBill and
         // referenceBill both pointing to the individual bill), so the ids are collected first and
-        // each bill is counted once (#16982).
+        // each bill is counted once (#16982). Receipt cancellations (CashRecieveBill) are excluded
+        // because cancelling a receipt reverses settledAmount rather than refunding billed services.
         if (b == null || b.getId() == null) {
             return 0.0;
         }
         HashMap params = new HashMap();
         params.put("bid", b.getId());
+        params.put("receiptBillTypes", Arrays.asList(BillType.CashRecieveBill, BillType.PatientPaymentReceiveBill));
+        String extraFilters = " and (rb.billType is null or rb.billType not in :receiptBillTypes)";
+        if (afterBillId != null) {
+            params.put("afterId", afterBillId);
+            extraFilters += " and rb.id > :afterId";
+        }
 
         Set<Long> refundBillIds = new HashSet<>();
         String[] conditions = {
@@ -819,7 +878,7 @@ public class CreditBean {
             "rb.billedBill.backwardReferenceBill.id=:bid"
         };
         for (String condition : conditions) {
-            String jpql = "Select rb.id From Bill rb where rb.retired=false and " + condition;
+            String jpql = "Select rb.id From Bill rb where rb.retired=false and " + condition + extraFilters;
             List<Long> ids = getBillFacade().findLongList(jpql, params);
             if (ids != null) {
                 refundBillIds.addAll(ids);
@@ -831,10 +890,19 @@ public class CreditBean {
             return 0.0;
         }
 
+        HashMap itemParams = new HashMap();
+        itemParams.put("itemRefundIds", new ArrayList<>(refundBillIds));
+        Double itemSum = getBillItemFacade().findSingleResultByJpql(
+                "Select sum(bi.netValue+bi.vat) From BillItem bi where bi.retired=false and bi.bill.id in :itemRefundIds",
+                itemParams);
+
         HashMap sumParams = new HashMap();
         sumParams.put("ids", new ArrayList<>(refundBillIds));
-        return runSum(getBillItemFacade(),
-                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams, strict);
+        double headerSum = runSum(getBillItemFacade(),
+                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids"
+                + " and not exists (Select bi.id From BillItem bi where bi.retired=false and bi.bill=rb)",
+                sumParams, strict);
+        return (itemSum == null ? 0.0 : itemSum) + headerSum;
     }
 
     public Object[] getRefundAmounts(Bill b) {
