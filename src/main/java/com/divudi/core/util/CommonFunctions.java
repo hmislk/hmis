@@ -514,14 +514,14 @@ public class CommonFunctions {
 
     public static String getDateTimeFormat24(Date date) {
         String s;
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd HH:mm:ss");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         s = d.format(date);
         return s;
     }
 
     public static String getDateTimeFormat(Date date) {
         String s;
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd hh:mm:ss a");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd hh:mm:ss a");
         s = d.format(date);
         return s;
     }
