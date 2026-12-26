@@ -3064,12 +3064,14 @@ public class PharmacyFastRetailSaleController implements Serializable, Controlle
         bfd.setNetTotal(BigDecimal.valueOf(bill.getNetTotal()));
         bfd.setGrossTotal(BigDecimal.valueOf(bill.getTotal()));
 
-        // Set calculated totals
-        bfd.setTotalCostValue(totalCostValue);
-        bfd.setTotalPurchaseValue(totalPurchaseValue);
-        bfd.setTotalRetailSaleValue(totalRetailSaleValue);
-        bfd.setTotalQuantity(totalQuantity);
-        bfd.setTotalFreeQuantity(totalFreeQuantity);
+        // Set calculated totals (negative for retail sales - stock goes out).
+        // Same signs as PharmacySaleController.updateRetailSaleFinanceDetails, so F-15
+        // and the other stock reports add fast and normal retail sales the same way (#26965).
+        bfd.setTotalCostValue(totalCostValue.negate());
+        bfd.setTotalPurchaseValue(totalPurchaseValue.negate());
+        bfd.setTotalRetailSaleValue(totalRetailSaleValue.negate());
+        bfd.setTotalQuantity(totalQuantity.negate());
+        bfd.setTotalFreeQuantity(totalFreeQuantity.negate());
 
 
     }

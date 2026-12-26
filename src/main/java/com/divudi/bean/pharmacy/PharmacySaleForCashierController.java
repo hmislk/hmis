@@ -4948,12 +4948,12 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         bfd.setNetTotal(BigDecimal.valueOf(bill.getNetTotal()));
         bfd.setGrossTotal(BigDecimal.valueOf(bill.getTotal()));
 
-        // Set calculated totals
-        bfd.setTotalCostValue(totalCostValue);
-        bfd.setTotalPurchaseValue(totalPurchaseValue);
-        bfd.setTotalRetailSaleValue(totalRetailSaleValue);
-        bfd.setTotalQuantity(totalQuantity);
-        bfd.setTotalFreeQuantity(totalFreeQuantity);
+        // Set calculated totals (negative for retail sales - stock goes out), same signs as the item rows; same in PharmacySaleForCashierController1, 2 and 3 (#26965).
+        bfd.setTotalCostValue(totalCostValue.negate());
+        bfd.setTotalPurchaseValue(totalPurchaseValue.negate());
+        bfd.setTotalRetailSaleValue(totalRetailSaleValue.negate());
+        bfd.setTotalQuantity(totalQuantity.negate());
+        bfd.setTotalFreeQuantity(totalFreeQuantity.negate());
 
     }
 
