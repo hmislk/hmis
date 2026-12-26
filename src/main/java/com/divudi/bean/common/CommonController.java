@@ -213,7 +213,7 @@ public class CommonController implements Serializable {
 
     public static String getDateFormat(Date date) {
         String s = "";
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd");
         s = d.format(date);
         return s;
     }
@@ -257,7 +257,7 @@ public class CommonController implements Serializable {
 
     public String getDateFormat2(Date date) {
         String s = "";
-        DateFormat d = new SimpleDateFormat("YYYY-MMM-dd");
+        DateFormat d = new SimpleDateFormat("yyyy-MMM-dd");
         s = d.format(date);
         return s;
     }
@@ -278,14 +278,14 @@ public class CommonController implements Serializable {
 
     public String getDateTimeFormat12(Date date) {
         String s = "";
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd hh:mm:ss a");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd hh:mm:ss a");
         s = d.format(date);
         return s;
     }
 
     public String getDateTimeFormat24(Date date) {
         String s = "";
-        DateFormat d = new SimpleDateFormat("YYYY-MM-dd HH:mm:ss");
+        DateFormat d = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss");
         s = d.format(date);
         return s;
     }
