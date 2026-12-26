@@ -1141,6 +1141,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
             return;
         }
         calculateTotalPay();
+        // The bill goes to the doctor that the page shows
+        currentStaff = getSessionPaymentStaff();
         Bill b = createPaymentBill();
 
         getBillFacade().create(b);
@@ -1208,7 +1210,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         e.setBill(current);
         e.setCreatedAt(new Date());
         e.setCreater(sessionController.getLoggedUser());
-        e.setReceipientNumber(sessionInstance.getStaff().getPerson().getMobile());
+        e.setReceipientNumber(current.getStaff().getPerson().getMobile());
         e.setSendingMessage(generateSessionPaymentSms(current, sessionInstance));
         e.setDepartment(getSessionController().getLoggedUser().getDepartment());
         e.setInstitution(getSessionController().getLoggedUser().getInstitution());
@@ -1707,6 +1709,60 @@ public class ChannelStaffPaymentBillController implements Serializable {
 
     public void newPayment() {
         makenull();
+    }
+
+    /**
+     * Opens the doctor payment page for a due selected on the Payment Due
+     * Search page. Clears the state of an earlier payment first, so the page
+     * shows the payment form and not the last paid bill (#26988).
+     */
+    public String navigateToPayDueBillFee(BillFee dueBillFee) {
+        if (dueBillFee == null) {
+            JsfUtil.addErrorMessage("Select a due to pay");
+            return null;
+        }
+        makenull();
+        selectedServiceSession = null;
+        considerDate = false;
+        setBillFee(dueBillFee);
+        if (currentStaff != null) {
+            fillSessions();
+        }
+        // Keep any message from loading the dues across the redirect
+        FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        return "/channel/channel_payment_staff_bill?faces-redirect=true";
+    }
+
+    /**
+     * The doctor a session payment is made to: the session's own doctor, else
+     * the doctor of the session setup, else the selected doctor. The session
+     * payment pages, the payment bill and the payment SMS all use this, so the
+     * cashier always sees the doctor who is paid (#26988).
+     */
+    public Staff getSessionPaymentStaff() {
+        if (sessionInstance != null) {
+            if (sessionInstance.getStaff() != null) {
+                return sessionInstance.getStaff();
+            }
+            if (sessionInstance.getOriginatingSession() != null
+                    && sessionInstance.getOriginatingSession().getStaff() != null) {
+                return sessionInstance.getOriginatingSession().getStaff();
+            }
+        }
+        return currentStaff;
+    }
+
+    /**
+     * Prepares the session payment page for the Pay Session button. Clears the
+     * state of an earlier payment first, so the page shows the payment form
+     * for this session and not the last paid bill (#26988).
+     */
+    public void prepareSessionPayment(SessionInstance sessionInstanceToPay) {
+        makenull();
+        setSessionInstance(sessionInstanceToPay);
+        currentStaff = getSessionPaymentStaff();
+        calculateSessionDueFees();
+        calculateTotalDue();
     }
 
     /**
