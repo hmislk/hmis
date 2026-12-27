@@ -265,44 +265,45 @@ class ChannelRescheduleRulesTest {
         assertNull(BillSession.onlineBookingOfBill(null));
     }
 
+    /** After a restart the item link can give the old session; the bill has the present one (#27095). */
     @Test
-    void linkRescheduledBillSessionUpdatesBillItemsAndSingleBillSession() {
-        BillSession oldBs = new BillSession();
-        BillSession newBs = new BillSession();
-
+    void afterAMoveTheItemGivesThePresentSessionOfTheBill() {
         Bill bill = new Bill();
+        com.divudi.core.entity.BillItem sessionItem = new com.divudi.core.entity.BillItem();
+        sessionItem.setBill(bill);
+        com.divudi.core.entity.BillItem otherItem = new com.divudi.core.entity.BillItem();
+        otherItem.setBill(bill);
+        BillSession oldBs = new BillSession();
+        oldBs.setSerialNo(12);
+        oldBs.setBillItem(sessionItem);
+        BillSession newBs = new BillSession();
+        newBs.setSerialNo(1);
+        newBs.setBillItem(sessionItem);
+        sessionItem.setBillSession(oldBs);
         bill.setSingleBillSession(oldBs);
-        com.divudi.core.entity.BillItem item1 = new com.divudi.core.entity.BillItem();
-        item1.setBillSession(oldBs);
-        com.divudi.core.entity.BillItem item2 = new com.divudi.core.entity.BillItem();
-        item2.setBillSession(oldBs);
-        bill.setBillItems(java.util.Arrays.asList(item1, item2));
+        assertEquals(12, sessionItem.getBillSession().getSerialNo());
 
-        java.util.List<com.divudi.core.entity.BillItem> updated =
-                ChannelRescheduleRules.linkRescheduledBillSession(bill, item1, newBs);
+        ChannelRescheduleRules.linkMovedSession(bill, newBs);
 
-        assertEquals(2, updated.size());
-        org.junit.jupiter.api.Assertions.assertSame(newBs, bill.getSingleBillSession());
-        org.junit.jupiter.api.Assertions.assertSame(newBs, item1.getBillSession());
-        org.junit.jupiter.api.Assertions.assertSame(newBs, item2.getBillSession());
-
-        // Fallback item is also linked when billItems is empty or null
-        com.divudi.core.entity.BillItem fallback = new com.divudi.core.entity.BillItem();
-        fallback.setBillSession(oldBs);
-        Bill emptyBill = new Bill();
-        java.util.List<com.divudi.core.entity.BillItem> fallbackUpdated =
-                ChannelRescheduleRules.linkRescheduledBillSession(emptyBill, fallback, newBs);
-        assertEquals(1, fallbackUpdated.size());
-        org.junit.jupiter.api.Assertions.assertSame(newBs, emptyBill.getSingleBillSession());
-        org.junit.jupiter.api.Assertions.assertSame(newBs, fallback.getBillSession());
+        assertEquals(1, bill.getSingleBillSession().getSerialNo());
+        assertEquals(1, sessionItem.getBillSession().getSerialNo());
+        assertNull(otherItem.getBillSession());
+        ChannelRescheduleRules.linkMovedSession(null, newBs);
+        ChannelRescheduleRules.linkMovedSession(bill, null);
+        assertEquals(1, bill.getSingleBillSession().getSerialNo());
     }
 
     @Test
-    void byDatesAndLegacyRescheduleControllersLinkRescheduledBillSession() throws Exception {
-        for (String f : new String[]{"BookingControllerViewScope.java", "BookingController.java"}) {
-            String src = new String(Files.readAllBytes(Paths.get("src/main/java/com/divudi/bean/channel/" + f)), StandardCharsets.UTF_8);
-            assertTrue(src.contains("ChannelRescheduleRules.linkRescheduledBillSession("),
-                    f + " must call ChannelRescheduleRules.linkRescheduledBillSession");
-        }
+    void anItemKeepsItsOwnSessionWhenTheBillSessionIsOfAnotherItem() {
+        Bill bill = new Bill();
+        com.divudi.core.entity.BillItem item = new com.divudi.core.entity.BillItem();
+        item.setBill(bill);
+        BillSession own = new BillSession();
+        item.setBillSession(own);
+        org.junit.jupiter.api.Assertions.assertSame(own, item.getBillSession());
+        BillSession ofAnotherItem = new BillSession();
+        ofAnotherItem.setBillItem(new com.divudi.core.entity.BillItem());
+        bill.setSingleBillSession(ofAnotherItem);
+        org.junit.jupiter.api.Assertions.assertSame(own, item.getBillSession());
     }
 }

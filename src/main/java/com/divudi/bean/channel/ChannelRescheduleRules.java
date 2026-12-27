@@ -6,7 +6,6 @@ import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.ServiceSession;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -251,30 +250,13 @@ public final class ChannelRescheduleRules {
     }
 
     /**
-     * Links the moved {@link BillSession} back onto the bill and its {@link BillItem}s
-     * so shared L2 cache readers (e.g. receipt reprint/cancel) see the new session and
-     * serial number immediately without a server restart (#27095).
+     * The old booking page keeps the bill and its session item when it moves a booking, so two
+     * sessions then refer to one item. The bill says which session is the present one. (#27095)
      */
-    public static List<BillItem> linkRescheduledBillSession(Bill bill, BillItem fallbackItem, BillSession newBillSession) {
-        if (newBillSession == null) {
-            return Collections.emptyList();
+    public static void linkMovedSession(Bill bill, BillSession newSession) {
+        if (bill == null || newSession == null) {
+            return;
         }
-        List<BillItem> updatedItems = new ArrayList<>();
-        if (bill != null) {
-            bill.setSingleBillSession(newBillSession);
-            if (bill.getBillItems() != null) {
-                for (BillItem bi : bill.getBillItems()) {
-                    if (bi != null) {
-                        bi.setBillSession(newBillSession);
-                        updatedItems.add(bi);
-                    }
-                }
-            }
-        }
-        if (fallbackItem != null && !updatedItems.contains(fallbackItem)) {
-            fallbackItem.setBillSession(newBillSession);
-            updatedItems.add(fallbackItem);
-        }
-        return updatedItems;
+        bill.setSingleBillSession(newSession);
     }
 }

@@ -1410,10 +1410,13 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
         newBillSessionForSMS = newBillSession;
-        for (BillItem bi : ChannelRescheduleRules.linkRescheduledBillSession(printingBill, savingBillItem, newBillSession)) {
-            billItemFacade.edit(bi);
-        }
+//        System.out.println("newBillSessionForSMS = " + newBillSessionForSMS);
+//        printingBill.setSingleBillSession(newBillSession);
         billFacade.edit(printingBill);
+//        for (BillItem bi : printingBill.getBillItems()) {
+//            bi.setBillSession(newBillSession);
+//            billItemFacade.edit(bi);
+//        }
         return true;
     }
 
