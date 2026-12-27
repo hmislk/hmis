@@ -790,13 +790,13 @@ public class LabControlService {
     // The page keeps the state of the record that the user opened. A save gives it
     // back, and is refused when the record is different now.
     public String stateOf(LabControlMaterial m) {
-        return snapshot(m).toString();
+        return token(snapshot(m));
     }
 
     public String stateOf(LabControlLot l) {
         Map<String, Object> s = snapshot(l);
         s.put("material", l.getMaterial() == null ? null : l.getMaterial().getId());
-        return s.toString();
+        return token(s);
     }
 
     /**
@@ -811,9 +811,28 @@ public class LabControlService {
         Date now = new Date();
         Map<Long, String> s = new TreeMap<>();
         for (LabControlTarget t : sameTest) {
-            s.put(t.getId(), LabControlRules.targetStatus(t, sameTest, now) + " " + snapshot(t));
+            s.put(t.getId(), LabControlRules.targetStatus(t, sameTest, now) + " " + token(snapshot(t)));
         }
         return s.toString();
+    }
+
+    /**
+     * The state as text. Each name and value has its length in front, so free
+     * text cannot look like the next field.
+     */
+    private static String token(Map<String, Object> fields) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Object> e : fields.entrySet()) {
+            sb.append(e.getKey().length()).append(':').append(e.getKey()).append('=');
+            if (e.getValue() == null) {
+                sb.append('~');
+            } else {
+                String v = String.valueOf(e.getValue());
+                sb.append(v.length()).append(':').append(v);
+            }
+            sb.append(';');
+        }
+        return sb.toString();
     }
 
     private static String changed(String what) {

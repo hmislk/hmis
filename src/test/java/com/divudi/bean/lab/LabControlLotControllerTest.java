@@ -894,6 +894,7 @@ public class LabControlLotControllerTest {
         LabControlLot newerLot = controller.getDraftLot();
         assertTrue(controller.isDraftTargetChange());
         assertTrue(controller.isDraftTargetChangePlanned());
+        String newerLotKey = controller.getLotKey();
         newRequest();
 
         // The old tab fails validation: no key is set, and the first read is the render.
@@ -910,7 +911,7 @@ public class LabControlLotControllerTest {
 
         // A request with the key of the open window reads that window.
         newRequest();
-        faces.requestParameters.put("frmLotDialog:hidLotKey", controller.getLotKey());
+        faces.requestParameters.put("frmLotDialog:hidLotKey", newerLotKey);
         assertSame(newerLot, controller.getDraftLot());
     }
 
@@ -986,8 +987,9 @@ public class LabControlLotControllerTest {
         controller.openTargets();
         controller.prepareAddTarget();
         controller.getDraftTarget().setDepartmentAnalyzer(a);
+        String openKey = controller.getTargetKey();
         newRequest();
-        faces.requestParameters.put("frmTargetDialog:hidTargetKey", controller.getTargetKey());
+        faces.requestParameters.put("frmTargetDialog:hidTargetKey", openKey);
         controller.completeTestCodes("g");
         assertEquals(Arrays.asList(a), completedFor);
     }

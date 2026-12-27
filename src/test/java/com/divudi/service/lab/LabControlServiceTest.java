@@ -654,6 +654,35 @@ public class LabControlServiceTest {
     }
 
     @Test
+    public void theOpenedStateDiffersWhenFreeTextMovesBetweenFields() {
+        LabControlMaterial one = new LabControlMaterial();
+        one.setId(1L);
+        one.setName("A");
+        one.setManufacturer("M, manufacturer=X");
+        one.setMaterialType(LabControlMaterialType.CONTROL);
+        LabControlMaterial two = new LabControlMaterial();
+        two.setId(1L);
+        two.setName("A, manufacturer=M");
+        two.setManufacturer("X");
+        two.setMaterialType(LabControlMaterialType.CONTROL);
+        assertNotEquals(service.stateOf(one), service.stateOf(two));
+        assertEquals(service.stateOf(one), service.stateOf(one));
+
+        LabControlLot lotOne = new LabControlLot();
+        lotOne.setId(5L);
+        lotOne.setMaterial(material);
+        lotOne.setLotNumber("A");
+        lotOne.setControlLevel("B, level=C");
+        LabControlLot lotTwo = new LabControlLot();
+        lotTwo.setId(5L);
+        lotTwo.setMaterial(material);
+        lotTwo.setLotNumber("A, level=B");
+        lotTwo.setControlLevel("C");
+        assertNotEquals(service.stateOf(lotOne), service.stateOf(lotTwo));
+        assertEquals(service.stateOf(lotOne), service.stateOf(lotOne));
+    }
+
+    @Test
     public void refusesATargetOfADifferentLotOrTest() {
         LabControlLot lot = saveLot("L1", "1", "QCA");
         LabControlLot other = saveLot("L1", "2", "QCB");
