@@ -107,11 +107,12 @@ class SearchControllerCourierSampleStatusTest {
     @Test
     void userWithNoCollectingCentreGetsAMessageAndAnEmptyList() {
         for (List<Institution> none : Arrays.<List<Institution>>asList(null, new ArrayList<>())) {
+            context.messages.clear();
             session.setLoggableCollectingCentres(none);
             controller.fillCollectingCentreCourierPatientInvestigations();
             assertNull(facade.jpql);
             assertTrue(controller.getPatientInvestigations().isEmpty());
+            assertFalse(context.messages.isEmpty());
         }
-        assertFalse(context.messages.isEmpty());
     }
 }
