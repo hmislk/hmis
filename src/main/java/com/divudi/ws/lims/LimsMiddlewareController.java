@@ -19,6 +19,8 @@ import com.divudi.core.data.LoginRequest;
 import com.divudi.core.util.ResultNumber;
 import com.divudi.core.util.UnsavedResultLog;
 import com.divudi.service.ApiUserAuthenticationService;
+import com.divudi.service.lab.AnalyzerMessageDraft;
+import com.divudi.service.lab.AnalyzerMessageRecorder;
 import com.divudi.service.lab.AnalyzerResultReceivingService;
 import com.divudi.service.lab.AnalyzerResultSaveException;
 import javax.ejb.EJB;
@@ -131,6 +133,8 @@ public class LimsMiddlewareController {
     MachineController machineController;
     @Inject
     private PatientReportBean prBean;
+    @Inject
+    private AnalyzerMessageRecorder analyzerMessageRecorder;
 
     private static final Logger LOGGER = Logger.getLogger(LimsMiddlewareController.class.getName());
 
@@ -157,11 +161,23 @@ public class LimsMiddlewareController {
     @Consumes(MediaType.APPLICATION_JSON)
     public Response receiveObservation(String observationJson) {
         try {
+            Response answer = receiveAndProcessObservation(observationJson);
+            if (answer.getStatus() != Response.Status.CREATED.getStatusCode() && analyzerMessageRecorder != null) {
+                analyzerMessageRecorder.reason("Not saved: status " + answer.getStatus());
+            }
+            return answer;
+        } finally {
+            finishMessageRecord();
+        }
+    }
+
+    private Response receiveAndProcessObservation(String observationJson) {
+        try {
             // Parse the incoming JSON string to a JSONObject
             JSONObject observation = new JSONObject(observationJson);
 
             // Process the Observation JSON object
-            Response answer = processD10Observation(observation);
+            Response answer = processD10Observation(observation, observationJson);
             if (answer.getStatus() != Response.Status.CREATED.getStatusCode()) {
                 logUnsavedObservation(observation);
             }
@@ -169,6 +185,7 @@ public class LimsMiddlewareController {
 
         } catch (Exception e) {
             e.printStackTrace();
+            noteMessageFault(e);
             try {
                 logUnsavedObservation(new JSONObject(observationJson));
             } catch (Exception ignored) {
@@ -190,7 +207,7 @@ public class LimsMiddlewareController {
         }
     }
 
-    private Response processD10Observation(JSONObject observation) {
+    private Response processD10Observation(JSONObject observation, String observationJson) {
         String sampleId = observation.optString("sampleId");
         String analyzerName = observation.optString("analyzerName");
         String analyzerId = observation.optString("analyzerId");
@@ -215,8 +232,10 @@ public class LimsMiddlewareController {
                 observationValueDbl = ResultNumber.parseOrNull(observationValueStr);
             } catch (NumberFormatException e) {
                 // This answer comes before the login check: log it only for a known user
-                if (findRequestSendingUser(username, password) != null) {
+                WebUser knownSender = findRequestSendingUser(username, password);
+                if (knownSender != null) {
                     UnsavedResultLog.log("limsmw/observation", sampleId, observationValueCode, observationValueStr);
+                    recordObservationMessage(observationJson, observation, knownSender);
                 }
                 return Response.status(Response.Status.BAD_REQUEST)
                         .entity("Invalid observation value: " + observationValueStr)
@@ -240,6 +259,7 @@ public class LimsMiddlewareController {
                     .build();
         }
         rememberSender(wu);
+        recordObservationMessage(observationJson, observation, wu);
 
         // Convert sample ID to Long
         try {
@@ -345,6 +365,7 @@ public class LimsMiddlewareController {
                     return added;
                 });
             } catch (InvalidImageObservation e) {
+                recordReason("Invalid image value");
                 return Response.status(Response.Status.BAD_REQUEST)
                         .entity("Invalid image observation value: " + e.getMessage())
                         .build();
@@ -352,6 +373,7 @@ public class LimsMiddlewareController {
         }
 
         if (resultAdded) {
+            recordResultSaved();
             return Response.status(Response.Status.CREATED)
                     .entity("Results Added Successfully for Sample ID : " + sampleIdLong)
                     .build();
@@ -471,10 +493,15 @@ public class LimsMiddlewareController {
 
             // Authenticate the user using the extracted username and password
             if (authenticate(username, password)) {
-                // Process the message here
-                // Assuming 'processMessage' is a method that handles your message
-                String response = processSysmexRestMessage(message);
-                return Response.ok().entity(response).build();
+                recordTextMessage("limsmw/sysmex", message);
+                try {
+                    // Process the message here
+                    // Assuming 'processMessage' is a method that handles your message
+                    String response = processSysmexRestMessage(message);
+                    return Response.ok().entity(response).build();
+                } finally {
+                    finishMessageRecord();
+                }
             }
         }
         return Response.status(Response.Status.UNAUTHORIZED).entity("Invalid credentials").build();
@@ -488,6 +515,7 @@ public class LimsMiddlewareController {
             return saveSysmexMessage(sysmex);
         } catch (RuntimeException e) {
             logUnsavedMessage("limsmw/sysmex", sampleId);
+            noteMessageFault(e);
             throw e;
         }
     }
@@ -588,6 +616,7 @@ public class LimsMiddlewareController {
                 }
                 return answer.toString();
             });
+            recordResultSaved();
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
 
@@ -687,6 +716,14 @@ public class LimsMiddlewareController {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     public Response limsProcessAnalyzerMessage(String requestBody, @HeaderParam("Authorization") String authorizationHeader) {
+        try {
+            return receiveAndProcessAnalyzerMessage(requestBody, authorizationHeader);
+        } finally {
+            finishMessageRecord();
+        }
+    }
+
+    private Response receiveAndProcessAnalyzerMessage(String requestBody, String authorizationHeader) {
 
         try {
             JSONObject requestJson = new JSONObject(requestBody);
@@ -709,6 +746,7 @@ public class LimsMiddlewareController {
 
             String messageType = HL7Utils.findMessageType(receivedMessage);
             // // System.out.println("messageType = " + messageType);
+            recordAnalyzerMessage(messageType, receivedMessage);
 
             switch (messageType) {
                 case "OUL^R22^OUL_R22":
@@ -735,6 +773,7 @@ public class LimsMiddlewareController {
                 default:
                     System.err.println("messageType = " + messageType);
                     resultMessage = "Can not handle this message type > " + messageType;
+                    recordReason("Unknown message type");
             }
 
             // Encode the resultMessage using Base64
@@ -747,8 +786,143 @@ public class LimsMiddlewareController {
             // // System.out.println("responseJson = " + responseJson);
             return Response.ok(responseJson.toString()).build();
         } catch (Exception e) {
+            noteMessageFault(e);
+            recordUnreadableAnalyzerMessage(requestBody, authorizationHeader);
             return Response.status(Response.Status.BAD_REQUEST).build();
         }
+    }
+
+    // ---- raw message record (issue 27236): never throws, never changes an answer ----
+
+    private boolean messageNotRecorded;
+
+    private void recordObservationMessage(String observationJson, JSONObject observation, WebUser sender) {
+        try {
+            if (analyzerMessageRecorder == null) {
+                return;
+            }
+            AnalyzerMessageDraft d = draftFor("limsmw/observation", sender);
+            d.analyzerText = joinNonEmpty(observation.optString("analyzerName"), observation.optString("analyzerId"),
+                    observation.optString("departmentAnalyzerId"));
+            d.departmentMachineId = observation.optString("departmentAnalyzerId", null);
+            d.machineId = observation.optString("analyzerId", null);
+            d.resultCount = 1;
+            analyzerMessageRecorder.beginJson(d, observationJson);
+        } catch (Throwable t) {
+            logRecordFailure(t);
+        }
+    }
+
+    private void recordTextMessage(String endpoint, String message) {
+        try {
+            if (analyzerMessageRecorder == null) {
+                return;
+            }
+            AnalyzerMessageDraft d = draftFor(endpoint, loggedUser);
+            d.resultCount = 1;
+            analyzerMessageRecorder.beginText(d, message);
+        } catch (Throwable t) {
+            logRecordFailure(t);
+        }
+    }
+
+    /** Results, ASTM and unknown types are saved; the order and query messages are not. */
+    private void recordAnalyzerMessage(String messageType, String receivedMessage) {
+        try {
+            if (analyzerMessageRecorder == null) {
+                return;
+            }
+            switch (messageType) {
+                case "QBP^Q11^QBP_Q11":
+                case "OML^O33^OML_O33":
+                case "ORL^O34ORL_O34":
+                    messageNotRecorded = true;
+                    return;
+                default:
+                    break;
+            }
+            AnalyzerMessageDraft d = draftFor("limsmw/limsProcessAnalyzerMessage", loggedUser);
+            d.messageType = messageType;
+            if ("ASTM".equals(messageType)) {
+                d.resultCount = 1;
+                analyzerMessageRecorder.beginAstm(d, receivedMessage);
+            } else {
+                analyzerMessageRecorder.beginHl7(d, receivedMessage);
+            }
+        } catch (Throwable t) {
+            logRecordFailure(t);
+        }
+    }
+
+    /**
+     * The message could not be read, so it is not saved, unless the login in
+     * the header is correct: then a row with no body, status FAILED and the
+     * size is made. A wrong login makes no row.
+     */
+    private void recordUnreadableAnalyzerMessage(String requestBody, String authorizationHeader) {
+        try {
+            if (analyzerMessageRecorder == null || messageNotRecorded || analyzerMessageRecorder.isActive()) {
+                return;
+            }
+            String decoded = new String(Base64.getDecoder().decode(authorizationHeader.split(" ")[1].getBytes()));
+            String[] credentials = decoded.split(":");
+            if (!isValidCredentials(credentials[0], credentials[1])) {
+                return;
+            }
+            AnalyzerMessageDraft d = draftFor("limsmw/limsProcessAnalyzerMessage", loggedUser);
+            analyzerMessageRecorder.beginUnreadable(d, requestBody == null ? 0 : requestBody.length());
+        } catch (Throwable t) {
+            // the login cannot be checked: no row
+        }
+    }
+
+    private AnalyzerMessageDraft draftFor(String endpoint, WebUser sender) {
+        AnalyzerMessageDraft d = new AnalyzerMessageDraft();
+        d.endpoint = endpoint;
+        d.user = sender;
+        d.ipAddress = ApiUserAuthenticationService.clientIpOf(servletRequest);
+        return d;
+    }
+
+    private static String joinNonEmpty(String... parts) {
+        StringBuilder b = new StringBuilder();
+        for (String p : parts) {
+            if (p != null && !p.trim().isEmpty()) {
+                if (b.length() > 0) {
+                    b.append(" / ");
+                }
+                b.append(p.trim());
+            }
+        }
+        return b.length() == 0 ? null : b.toString();
+    }
+
+    private void recordResultSaved() {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.resultSaved();
+        }
+    }
+
+    private void recordReason(String reason) {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.reason(reason);
+        }
+    }
+
+    private void noteMessageFault(Throwable t) {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.fault(t);
+        }
+    }
+
+    private void finishMessageRecord() {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.finish();
+        }
+    }
+
+    private static void logRecordFailure(Throwable t) {
+        LOGGER.log(Level.WARNING, "Analyzer message could not be recorded: {0}", t.getClass().getName());
     }
 
     @Deprecated
@@ -890,6 +1064,7 @@ public class LimsMiddlewareController {
             return saveSysMexTypeA(a);
         } catch (RuntimeException e) {
             logUnsavedMessage("limsProcessAnalyzerMessage", sampleId);
+            noteMessageFault(e);
             throw e;
         }
     }
@@ -987,6 +1162,7 @@ public class LimsMiddlewareController {
                 }
                 return answer.toString();
             });
+            recordResultSaved();
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
     }
@@ -1060,6 +1236,9 @@ public class LimsMiddlewareController {
         boolean success;
         resultSource = "OUL^R22";
         List<MyTestResult> myResults = getResultsFromOUL_R22Message(oulR22Message);
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.expectResults(myResults.size());
+        }
         // // System.out.println("Number of Results in the Message " + myResults.size());
         success = addResultsFromMyResults(myResults);
         // // System.out.println("success = " + success);
@@ -1173,14 +1352,20 @@ public class LimsMiddlewareController {
      */
     public boolean addResultToReport(String sampleId, String testCodeFromUploadedDataBundle, String result, String unit, String error) {
         boolean saved;
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.resultReceived();
+        }
         try {
             saved = saveResultToReport(sampleId, testCodeFromUploadedDataBundle, result);
         } catch (RuntimeException e) {
             UnsavedResultLog.log(resultSource, sampleId, testCodeFromUploadedDataBundle, result);
+            noteMessageFault(e);
             throw e;
         }
         if (!saved) {
             UnsavedResultLog.log(resultSource, sampleId, testCodeFromUploadedDataBundle, result);
+        } else {
+            recordResultSaved();
         }
         return saved;
     }

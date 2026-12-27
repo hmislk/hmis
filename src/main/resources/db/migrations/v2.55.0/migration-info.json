@@ -1,0 +1,21 @@
+{
+  "version": "v2.55.0",
+  "description": "Raw analyzer messages: create the ANALYZERMESSAGE table, or add the new columns and indexes to the old table",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-27",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["analyzermessage"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table, column or index that already exists is left as it is.",
+    "Run before deploying the build that saves the raw analyzer messages."
+  ],
+  "migrationSteps": [
+    {"description": "Create ANALYZERMESSAGE when it is missing"},
+    {"description": "Add each missing column: received time, endpoint, department analyzer, analyzer, analyzer text, address, hash, status, error text, counts, trusted time, duplicate link, body cleared time"},
+    {"description": "Change MESSAGE to LONGTEXT utf8mb4 when it is not"},
+    {"description": "Add the indexes on the hash, on (department analyzer, received time) and on the received time"}
+  ],
+  "rollbackNotes": ["rollback.sql drops only the new columns and indexes. The table, its rows and the old columns stay. The header data of the raw messages is lost."]
+}

@@ -1,0 +1,88 @@
+package com.divudi.service.lab;
+
+import com.divudi.core.data.lab.AnalyzerMessageStatus;
+import com.divudi.core.entity.WebUser;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+public class AnalyzerMessageRecorderTest {
+
+    private static AnalyzerMessageDraft draft(int count) {
+        AnalyzerMessageDraft d = new AnalyzerMessageDraft();
+        d.endpoint = "middleware/test_results";
+        d.user = new WebUser();
+        d.resultCount = count;
+        return d;
+    }
+
+    @Test
+    public void statusRuleAllSomeNone() {
+        assertEquals(AnalyzerMessageStatus.PROCESSED, AnalyzerMessageRecorder.statusOf(3, 3, false));
+        assertEquals(AnalyzerMessageStatus.PARTIAL, AnalyzerMessageRecorder.statusOf(3, 1, false));
+        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(3, 0, false));
+        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(0, 0, false));
+        assertEquals(AnalyzerMessageStatus.PROCESSED, AnalyzerMessageRecorder.statusOf(0, 0, true));
+    }
+
+    @Test
+    public void errorTextSaysWhatIsMissing() {
+        assertEquals("Not saved: 2 of 5", AnalyzerMessageRecorder.errorTextOf(5, 3, null));
+        assertEquals("No results in the message", AnalyzerMessageRecorder.errorTextOf(0, 0, null));
+        assertEquals("Unknown message type", AnalyzerMessageRecorder.errorTextOf(0, 0, "Unknown message type"));
+    }
+
+    @Test
+    public void countsGoToTheRowAndOnlyTheFirstFaultIsKept() {
+        MessageStoreKit kit = new MessageStoreKit();
+        kit.recorder.beginJson(draft(3), "{\"a\":1}");
+        kit.recorder.resultReceived();
+        kit.recorder.resultSaved();
+        kit.recorder.fault(new IllegalStateException("first"));
+        kit.recorder.fault(new IllegalArgumentException("second"));
+        kit.recorder.finish();
+        kit.recorder.finish();
+        assertEquals(AnalyzerMessageStatus.PARTIAL, kit.only().getStatus());
+        assertEquals(3, kit.only().getResultCount());
+        assertEquals(1, kit.only().getSavedCount());
+        assertEquals("IllegalStateException: first", kit.only().getErrorText());
+    }
+
+    @Test
+    public void withoutBeginNothingIsWritten() {
+        MessageStoreKit kit = new MessageStoreKit();
+        kit.recorder.resultReceived();
+        kit.recorder.resultSaved();
+        kit.recorder.fault(new RuntimeException());
+        kit.recorder.finish();
+        assertTrue(kit.rows.isEmpty());
+        assertFalse(kit.recorder.isActive());
+    }
+
+    @Test
+    public void noFailureOfTheServiceEscapes() {
+        MessageStoreKit failing = new MessageStoreKit();
+        failing.failCreate = true;
+        assertDoesNotThrow(() -> failing.recorder.beginJson(draft(1), "{}"));
+        assertDoesNotThrow(() -> failing.recorder.finish());
+
+        AnalyzerMessageRecorder noService = new AnalyzerMessageRecorder();
+        assertDoesNotThrow(() -> noService.beginHl7(draft(1), "MSH|^~\\&|a"));
+        assertDoesNotThrow(() -> noService.finish());
+
+        MessageStoreKit failingFinish = new MessageStoreKit();
+        failingFinish.failEdit = true;
+        failingFinish.recorder.beginAstm(draft(1), "H|\\^&");
+        assertDoesNotThrow(() -> failingFinish.recorder.finish());
+    }
+
+    @Test
+    public void bodyThatCannotBeReadMakesAFailedRowWithNoBodyAndItsSize() {
+        MessageStoreKit kit = new MessageStoreKit();
+        kit.recorder.beginJson(draft(1), "[1,2");
+        kit.recorder.finish();
+        assertNull(kit.only().getMessage());
+        assertNull(kit.only().getContentHash());
+        assertEquals("Body could not be read; size 4", kit.only().getErrorText());
+    }
+}
