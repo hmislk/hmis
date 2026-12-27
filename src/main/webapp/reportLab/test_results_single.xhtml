@@ -28,10 +28,10 @@
                                     </p:commandButton>
 
                                     <h:outputLabel value="From" ></h:outputLabel>
-                                    <p:calendar value="#{patientInvestigationController.fromDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" ></p:calendar>
+                                    <p:calendar value="#{patientInvestigationController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" ></p:calendar>
 
                                     <h:outputLabel value="To" ></h:outputLabel>
-                                    <p:calendar value="#{patientInvestigationController.toDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" ></p:calendar>
+                                    <p:calendar value="#{patientInvestigationController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" ></p:calendar>
 
                                     <h:outputLabel value="Report" ></h:outputLabel>
                                     <p:autoComplete widgetVar="aPt" id="acPt" forceSelection="true" converter="ixcon"
@@ -58,26 +58,26 @@
                                     <h:outputLabel value="Test" ></h:outputLabel>
                                     <p:selectOneMenu  id="dtbItem" value="#{patientInvestigationController.currentInvestigationItem}" style="width: 270px;" >
                                         <f:selectItem itemLabel="Select" />
-                                        <f:selectItems value="#{investigationItemController.userChangableItems}" var="ii" itemLabel="#{ii.name} - #{ii.ixItemType }" itemValue="#{ii}" />
+                                        <f:selectItems value="#{investigationItemController.itemsWithResult}" var="ii" itemLabel="#{ii.name} - #{ii.ixItemType }" itemValue="#{ii}" />
                                     </p:selectOneMenu>
 
                                 </p:panelGrid>
                             </p:panel>
                             <p:panel header="Results" >
-                                <p:dataTable id="tbl" value="#{patientInvestigationController.patientReportItemValues}" var="v" >
+                                <p:dataTable id="tbl" value="#{patientInvestigationController.selectedTestResults}" var="v" >
                                     <p:column headerText="Age">
-                                        <p:outputLabel value="#{v.patient.ageOnBilledDate(v.patientReport.patientInvestigation.billItem.bill.billDate)}" ></p:outputLabel>
+                                        <p:outputLabel value="#{patientInvestigationController.ageOfResult(v)}" ></p:outputLabel>
                                       
                                     </p:column>
                                     <p:column headerText="Age in days">
-                                        <p:outputLabel value="#{v.patient.ageInDaysOnBilledDate}" ></p:outputLabel>
+                                        <p:outputLabel value="#{patientInvestigationController.ageInDaysOfResult(v)}" ></p:outputLabel>
                                     </p:column>
                                     
                                     <p:column headerText="Sex">
-                                        <p:outputLabel value="#{v.patient.person.sex}" ></p:outputLabel>
+                                        <p:outputLabel value="#{patientInvestigationController.patientOfResult(v).person.sex}" ></p:outputLabel>
                                     </p:column>
                                     <p:column headerText="Value">
-                                        <p:outputLabel value="#{v.value}" ></p:outputLabel>
+                                        <p:outputLabel value="#{v.displayValue}" ></p:outputLabel>
                                     </p:column>
                                 </p:dataTable>
 

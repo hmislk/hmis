@@ -266,6 +266,10 @@ public class PatientInvestigationController implements Serializable {
     private String apiResponse = "#{success=false|msg=No Requests}";
 
     private List<PatientReportItemValue> patientReportItemValues;
+    // Rows of the page Test Results - Single. It has no test name column, so it
+    // must not show the rows that the page Test Results left in the session.
+    private List<PatientReportItemValue> selectedTestResults;
+    private InvestigationItem currentInvestigationItem;
 
     private List<SampleTubeLabel> sampleTubeLabels;
 
@@ -838,6 +842,28 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public void fillPatientReportItemValues(Long fromId, Long toId, Date fromDate, Date toDate) {
+        patientReportItemValues = findApprovedResults(fromId, toId, fromDate, toDate, null);
+    }
+
+    /**
+     * Lists the approved results of the selected test in the date range. The
+     * list is empty when the test or a date is missing.
+     */
+    public void listPatientReportItemValuesForASingleSelectedTest() {
+        selectedTestResults = new ArrayList<>();
+        if (currentInvestigationItem == null || currentInvestigationItem.getId() == null) {
+            JsfUtil.addErrorMessage("Please select a test");
+            return;
+        }
+        // The fields, not the getters: a getter gives today for an empty date.
+        if (fromDate == null || toDate == null) {
+            JsfUtil.addErrorMessage("Please select the From and To dates");
+            return;
+        }
+        selectedTestResults = findApprovedResults(null, null, fromDate, toDate, currentInvestigationItem.getId());
+    }
+
+    private List<PatientReportItemValue> findApprovedResults(Long fromId, Long toId, Date fromDate, Date toDate, Long investigationItemId) {
         StringBuilder j = new StringBuilder("select v from PatientReportItemValue v "
                 + "where v.patientReport.approved=:app "
                 + " and (v.investigationItem.ixItemType=:vtv or v.investigationItem.ixItemType=:vtc)"
@@ -865,10 +891,70 @@ public class PatientInvestigationController implements Serializable {
             j.append(" and v.patientReport.approveAt <= :td");
             m.put("td", toDate);
         }
+        if (investigationItemId != null) {
+            j.append(" and v.investigationItem.id = :iiId");
+            m.put("iiId", investigationItemId);
+        }
 
         j.append(" order by v.id");
 
-        patientReportItemValues = getPatientReportItemValueFacade().findByJpql(j.toString(), m, TemporalType.TIMESTAMP);
+        return getPatientReportItemValueFacade().findByJpql(j.toString(), m, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * The patient of a result: the patient of the row, else the patient of its
+     * patient investigation.
+     */
+    public Patient patientOfResult(PatientReportItemValue v) {
+        if (v == null) {
+            return null;
+        }
+        if (v.getPatient() != null) {
+            return v.getPatient();
+        }
+        PatientInvestigation pi = patientInvestigationOfResult(v);
+        return pi == null ? null : pi.getPatient();
+    }
+
+    /**
+     * The age of the patient at the bill date, or at the date the report was
+     * created when there is no bill (a result that was entered in the EMR).
+     */
+    public String ageOfResult(PatientReportItemValue v) {
+        Patient p = patientOfResult(v);
+        Date date = dateForAgeOfResult(v);
+        if (p == null || date == null) {
+            return "";
+        }
+        return p.ageOnBilledDate(date);
+    }
+
+    /**
+     * The age in days at the same date as {@link #ageOfResult}. It is null when
+     * the date of birth is not recorded.
+     */
+    public Long ageInDaysOfResult(PatientReportItemValue v) {
+        Patient p = patientOfResult(v);
+        Date date = dateForAgeOfResult(v);
+        if (p == null || date == null || p.getPerson().getDob() == null) {
+            return null;
+        }
+        // This call sets the number of days that the getter returns.
+        p.ageOnBilledDate(date);
+        return p.getAgeInDaysOnBilledDate();
+    }
+
+    private Date dateForAgeOfResult(PatientReportItemValue v) {
+        PatientInvestigation pi = patientInvestigationOfResult(v);
+        if (pi != null && pi.getBillItem() != null && pi.getBillItem().getBill() != null
+                && pi.getBillItem().getBill().getBillDate() != null) {
+            return pi.getBillItem().getBill().getBillDate();
+        }
+        return v == null || v.getPatientReport() == null ? null : v.getPatientReport().getCreatedAt();
+    }
+
+    private PatientInvestigation patientInvestigationOfResult(PatientReportItemValue v) {
+        return v == null || v.getPatientReport() == null ? null : v.getPatientReport().getPatientInvestigation();
     }
 
     public void sentRequestToAnalyzer() {
@@ -5922,6 +6008,18 @@ public class PatientInvestigationController implements Serializable {
 
     public void setPatientReportItemValues(List<PatientReportItemValue> patientReportItemValues) {
         this.patientReportItemValues = patientReportItemValues;
+    }
+
+    public List<PatientReportItemValue> getSelectedTestResults() {
+        return selectedTestResults;
+    }
+
+    public InvestigationItem getCurrentInvestigationItem() {
+        return currentInvestigationItem;
+    }
+
+    public void setCurrentInvestigationItem(InvestigationItem currentInvestigationItem) {
+        this.currentInvestigationItem = currentInvestigationItem;
     }
 
     public PatientReportItemValueFacade getPatientReportItemValueFacade() {

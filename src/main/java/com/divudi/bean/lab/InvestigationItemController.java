@@ -2547,6 +2547,21 @@ public class InvestigationItemController implements Serializable {
         this.userChangableItems = userChangableItems;
     }
 
+    /**
+     * The items of the current investigation that can have a result: values and
+     * calculations, no labels or other layout items.
+     */
+    public List<InvestigationItem> getItemsWithResult() {
+        List<InvestigationItem> itemsWithResult = new ArrayList<>();
+        for (InvestigationItem ii : getUserChangableItems()) {
+            if (ii.getIxItemType() == InvestigationItemType.Value
+                    || ii.getIxItemType() == InvestigationItemType.Calculation) {
+                itemsWithResult.add(ii);
+            }
+        }
+        return itemsWithResult;
+    }
+
     public ItemFacade getItemFacade() {
         return ItemFacade;
     }

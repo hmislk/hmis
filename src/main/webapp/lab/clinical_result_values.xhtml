@@ -17,9 +17,9 @@
 
                         <p:panelGrid columns="2" >
                             <p:outputLabel value="Date From" />
-                            <p:calendar value="#{patientInvestigationController.fromDate}" pattern="yyyy-MM-dd" />
+                            <p:calendar value="#{patientInvestigationController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
                             <p:outputLabel value="Date To" />
-                            <p:calendar value="#{patientInvestigationController.toDate}" pattern="yyyy-MM-dd" />
+                            <p:calendar value="#{patientInvestigationController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
                             <p:outputLabel value="ID From" />
                             <p:inputText value="#{patientInvestigationController.fromId}" />
                             <p:outputLabel value="ID To" />
@@ -34,17 +34,7 @@
 
                             </p:commandButton>
 
-                            <p:outputLabel value="Passed Time" ></p:outputLabel>
-                            <h:outputText id="txt_count" value="#{patientInvestigationController.number} - #{patientInvestigationController.patientReportItemValues eq null}" />
-
                         </p:panelGrid>
-
-
-
-                        <p:poll interval="3" listener="#{patientInvestigationController.increment}" update="txt_count" />
-
-
-
 
                         <p:dataTable
                             id="tbl"
@@ -62,15 +52,15 @@
                             </p:column>
 
                             <p:column headerText="Sex">
-                                <h:outputText value="#{v.patient.person.sex}" />
+                                <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.sex}" />
                             </p:column>
 
                             <p:column headerText="Age">
-                                <h:outputText value="#{v.patient.person.age}" />
+                                <h:outputText value="#{patientInvestigationController.ageOfResult(v)}" />
                             </p:column>
 
                             <p:column headerText="Date of Birth">
-                                <h:outputText value="#{v.patient.person.dob}" >
+                                <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.dob}" >
                                     <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" ></f:convertDateTime>
                                 </h:outputText>
                             </p:column>
@@ -90,7 +80,7 @@
                             </p:column>
 
                             <p:column headerText="Value">
-                                <h:outputText value="#{v.value}" />
+                                <h:outputText value="#{v.displayValue}" />
                             </p:column>
 
 
