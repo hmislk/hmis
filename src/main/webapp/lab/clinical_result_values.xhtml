@@ -13,82 +13,115 @@
             <ui:define name="content">
 
                 <h:form>
-                    <p:panel header="Investigation Results" >
+                    <p:defaultCommand target="btnFill" />
 
-                        <p:panelGrid columns="2" >
-                            <p:outputLabel value="Date From" />
-                            <p:calendar value="#{patientInvestigationController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-                            <p:outputLabel value="Date To" />
-                            <p:calendar value="#{patientInvestigationController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-                            <p:outputLabel value="ID From" />
-                            <p:inputText value="#{patientInvestigationController.fromId}" />
-                            <p:outputLabel value="ID To" />
-                            <p:inputText value="#{patientInvestigationController.toId}" />
-                            <p:spacer></p:spacer>
-                            <p:commandButton ajax="false"
-                                             action="#{patientInvestigationController.fillPatientReportItemValues(patientInvestigationController.fromId, patientInvestigationController.toId, patientInvestigationController.fromDate, patientInvestigationController.toDate)}"
-                                             value="Fill" />
-                            <p:spacer></p:spacer>
-                            <p:commandButton value="Export" ajax="false">
-                                <p:dataExporter target="tbl" type="xlsx" fileName="test_results" ></p:dataExporter>
+                    <p:panel header="Investigation Results" styleClass="w-100">
 
+                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf073;" styleClass="fa mr-2" /> <!-- FontAwesome calendar icon -->
+                                <p:outputLabel value="Date From" for="fromDate" styleClass="mx-3" />
+                            </h:panelGroup>
+                            <p:calendar id="fromDate"
+                                        styleClass="w-100"
+                                        inputStyleClass="w-100 form-control"
+                                        value="#{patientInvestigationController.fromDate}"
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                            <p:spacer width="50" />
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf073;" styleClass="fa mr-2" /> <!-- FontAwesome calendar icon -->
+                                <p:outputLabel value="Date To" for="toDate" styleClass="mx-3" />
+                            </h:panelGroup>
+                            <p:calendar id="toDate"
+                                        styleClass="w-100"
+                                        inputStyleClass="w-100 form-control"
+                                        value="#{patientInvestigationController.toDate}"
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                            <p:spacer width="50" />
+                            <p:spacer width="50" />
+                            <p:spacer width="50" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf292;" styleClass="fa mr-2" /> <!-- FontAwesome hashtag icon -->
+                                <p:outputLabel value="ID From" for="fromId" styleClass="mx-3" />
+                            </h:panelGroup>
+                            <p:inputText id="fromId" styleClass="w-100" value="#{patientInvestigationController.fromId}" />
+                            <p:spacer width="50" />
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf292;" styleClass="fa mr-2" /> <!-- FontAwesome hashtag icon -->
+                                <p:outputLabel value="ID To" for="toId" styleClass="mx-3" />
+                            </h:panelGroup>
+                            <p:inputText id="toId" styleClass="w-100" value="#{patientInvestigationController.toId}" />
+                            <p:spacer width="50" />
+                            <p:spacer width="50" />
+                            <p:spacer width="50" />
+                        </h:panelGrid>
+
+                        <h:panelGroup layout="block" styleClass="d-flex flex-wrap my-2">
+                            <p:commandButton id="btnFill" ajax="false" value="Fill"
+                                             icon="fas fa-cogs"
+                                             styleClass="ui-button-success m-1"
+                                             title="List the approved results"
+                                             action="#{patientInvestigationController.fillPatientReportItemValues(patientInvestigationController.fromId, patientInvestigationController.toId, patientInvestigationController.fromDate, patientInvestigationController.toDate)}" />
+                            <p:commandButton id="btnExport" ajax="false" value="Export"
+                                             icon="fas fa-file-excel"
+                                             styleClass="ui-button-info m-1"
+                                             title="Download the listed results as an Excel file">
+                                <p:dataExporter target="tbl" type="xlsx" fileName="test_results" />
                             </p:commandButton>
+                        </h:panelGroup>
 
-                        </p:panelGrid>
+                        <p:dataTable id="tbl"
+                                     var="v" value="#{patientInvestigationController.patientReportItemValues}"
+                                     rows="10"
+                                     rowKey="#{v.id}"
+                                     rowIndexVar="n"
+                                     styleClass="p-datatable-sm"
+                                     stickyHeader="true"
+                                     paginator="true"
+                                     paginatorPosition="bottom"
+                                     paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
+                                     rowsPerPageTemplate="5,10,15"
+                                     summary="Approved test results"
+                                     emptyMessage="No records found">
 
-                        <p:dataTable
-                            id="tbl"
-                            var="v" value="#{patientInvestigationController.patientReportItemValues}" rows="10"
-                            rowKey="#{v.id}"
-                            rowIndexVar="n"
-                            paginator="true"
-                            paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
-                            rowsPerPageTemplate="5,10,15">
-
-
-
-                            <p:column headerText="No">
+                            <p:column headerText="No" width="4em">
                                 <h:outputText value="#{n+1}" />
                             </p:column>
 
-                            <p:column headerText="Sex">
+                            <p:column headerText="Sex" width="6em">
                                 <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.sex}" />
                             </p:column>
 
-                            <p:column headerText="Age">
+                            <p:column headerText="Age" width="12em">
                                 <h:outputText value="#{patientInvestigationController.ageOfResult(v)}" />
                             </p:column>
 
-                            <p:column headerText="Date of Birth">
-                                <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.dob}" >
-                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" ></f:convertDateTime>
+                            <p:column headerText="Date of Birth" width="9em">
+                                <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.dob}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
                                 </h:outputText>
                             </p:column>
 
-                            <p:column headerText="Approved At">
-                                <h:outputText value="#{v.patientReport.approveAt}" >
-                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" ></f:convertDateTime>
+                            <p:column headerText="Approved At" width="9em">
+                                <h:outputText value="#{v.patientReport.approveAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
                                 </h:outputText>
                             </p:column>
 
-                            <p:column headerText="Investigation">
+                            <p:column headerText="Investigation" width="15em">
                                 <h:outputText value="#{v.patientReport.item.name}" />
                             </p:column>
 
-                            <p:column headerText="Test">
+                            <p:column headerText="Test" width="15em">
                                 <h:outputText value="#{v.investigationItem.name}" />
                             </p:column>
 
-                            <p:column headerText="Value">
+                            <p:column headerText="Value" width="15em">
                                 <h:outputText value="#{v.displayValue}" />
                             </p:column>
 
-
-
                         </p:dataTable>
-
-
-
 
                     </p:panel>
                 </h:form>
