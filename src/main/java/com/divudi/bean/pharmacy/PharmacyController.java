@@ -41,7 +41,11 @@ import com.divudi.core.data.dto.BeforeStockTakingDTO;
 import com.divudi.core.data.dto.PharmacyGrnReturnItemDTO;
 import com.divudi.core.data.dto.PharmacyItemPurchaseDTO;
 import com.divudi.core.data.dto.PharmacySaleByBillTypeDTO;
+import com.divudi.core.data.dto.StockTransferBillRowDTO;
+import com.divudi.core.data.dto.StockTransferBreakdownRowDTO;
 import com.divudi.core.data.dto.StockTransferDetailRowDTO;
+import com.divudi.core.data.dto.StockTransferInTransitRowDTO;
+import com.divudi.core.data.dto.StockTransferSummaryRowDTO;
 import com.divudi.core.data.table.String1Value1;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.light.pharmacy.PharmaceuticalItemLight;
@@ -308,7 +312,7 @@ public class PharmacyController implements Serializable {
     private Institution fromSite;
     private Institution toSite;
 
-    private List<DepartmentWiseBill> departmentWiseBillList;
+    private List<StockTransferBillRowDTO> stockTransferBillRows;
     private List<Stock> stockList;
     private double qty;
 
@@ -6534,7 +6538,7 @@ public class PharmacyController implements Serializable {
                 generateReportByBillItems(billTypeAtomics);
 
             } else if ("byBill".equals(reportType)) {
-                generateReportByDepartmentWiseBill(billTypeAtomics);
+                generateStockTransferReportByBill(billTypeAtomics);
 
             } else if ("breakdownSummary".equals(reportType)) {
                 boolean primaryFromDepartment = "issue".equals(transferType);
@@ -6815,117 +6819,27 @@ public class PharmacyController implements Serializable {
         }
     }
 
-    public void generateReportByDepartmentWiseBill(BillType billType) {
-        Map<String, Object> parameters = new HashMap<>();
-        StringBuilder sql = new StringBuilder(
-                "SELECT b.toDepartment, "
-                + "b.department, "
-                + "b.deptId, "
-                + "b.createdAt, "
-                + "b.backwardReferenceBill, "
-                + "b.backwardReferenceBill.deptId, "
-                + "SUM(b.netTotal), "
-                + "b "
-                + "FROM Bill b "
-                + "WHERE b.retired = false "
-                + "AND b.createdAt BETWEEN :fromDate AND :toDate "
-                + "AND b.billType = :billType "
-        );
+    private void generateStockTransferReportByBill(List<BillTypeAtomic> billTypeAtomics) {
+        stockTransferBillRows = new ArrayList<>();
+        totalPurchase = 0;
+        totalCostValue = 0;
+        billTableCostTotal = 0.0;
+        billTablePurchaseTotal = 0.0;
+        billTableRetailTotal = 0.0;
 
-        parameters.put("billType", billType);
-        parameters.put("fromDate", fromDate);
-        parameters.put("toDate", toDate);
-
-        additionalCommonFilltersForBillEntity(sql, parameters);
-
-        sql.append(" GROUP BY b.toDepartment, b.department, b.deptId, b.createdAt, b.backwardReferenceBill, b.backwardReferenceBill.deptId, b");
-        sql.append(" ORDER BY b.id");
-
-        Map<Department, List<DepartmentWiseBill>> departmentWiseBillMap = new HashMap<>();
-
-        try {
-            List<Object[]> results = (List<Object[]>) getBillFacade()
-                    .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
-
-            departmentWiseBillList = new ArrayList<>();
-            totalPurchase = 0;
-            totalCostValue = 0;
-            billTableCostTotal = 0.0;
-            billTablePurchaseTotal = 0.0;
-            billTableRetailTotal = 0.0;
-
-            for (Object[] result : results) {
-                Department toDepartment = (Department) result[0];
-
-                // Safe casting for netTotal sum - handle BigDecimal from SUM() function
-                Double netTotalSum = null;
-                if (result[6] instanceof BigDecimal) {
-                    netTotalSum = ((BigDecimal) result[6]).doubleValue();
-                } else if (result[6] instanceof Double) {
-                    netTotalSum = (Double) result[6];
-                } else if (result[6] instanceof Number) {
-                    netTotalSum = ((Number) result[6]).doubleValue();
-                }
-
-                DepartmentWiseBill departmentWiseBill = new DepartmentWiseBill(
-                        (Department) result[1],
-                        (String) result[2],
-                        (Date) result[3],
-                        (Bill) result[4],
-                        (String) result[5],
-                        netTotalSum,
-                        (Bill) result[7]
-                );
-
-                departmentWiseBillMap
-                        .computeIfAbsent(toDepartment, k -> new ArrayList<>())
-                        .add(departmentWiseBill);
-
-                departmentWiseBillList.add(departmentWiseBill);
-                totalPurchase += departmentWiseBill.getBill().getNetTotal();
-
-                Bill financeBill = departmentWiseBill.getBill();
-                BillFinanceDetails financeDetails = financeBill != null ? financeBill.getBillFinanceDetails() : null;
-
-                double costValue = Math.abs(financeDetails != null && financeDetails.getTotalCostValue() != null
-                        ? financeDetails.getTotalCostValue().doubleValue() : 0.0);
-
-                totalCostValue += financeBill.getNetTotal() < 0 ? -costValue : costValue;
-
-                double purchaseValue = extractPositive(financeDetails != null ? financeDetails.getTotalPurchaseValue() : null);
-                double retailValue = extractPositive(financeDetails != null ? financeDetails.getTotalRetailSaleValue() : null);
-
-                billTableCostTotal += costValue;
-                billTablePurchaseTotal += purchaseValue;
-                billTableRetailTotal += retailValue;
-            }
-
-            departmentWiseBillList = departmentWiseBillMap.entrySet().stream()
-                    .sorted(Map.Entry.comparingByKey(Comparator.comparing(Department::getName)))
-                    .flatMap(entry -> entry.getValue().stream())
-                    .collect(Collectors.toList());
-
-        } catch (Exception e) {
-            JsfUtil.addErrorMessage(e, "Error occurred while generating the consumption report.");
-        }
-    }
-
-    public void generateReportByDepartmentWiseBill(List<BillTypeAtomic> billTypeAtomics) {
         Map<String, Object> parameters = new HashMap<>();
         // LEFT JOINs keep bills whose optional relations are null; a path in SELECT would inner-join and drop them
         StringBuilder sql = new StringBuilder(
-                "SELECT td, "
-                + "d, "
-                + "b.deptId, "
-                + "b.createdAt, "
-                + "brb, "
-                + "brb.deptId, "
-                + "SUM(b.netTotal), "
-                + "b "
+                "SELECT new com.divudi.core.data.dto.StockTransferBillRowDTO("
+                + "b.id, b.deptId, b.createdAt, "
+                + "brb.id, brb.deptId, brb.createdAt, "
+                + "td.id, td.name, "
+                + "bfd.totalCostValue, bfd.totalPurchaseValue, bfd.totalRetailSaleValue, "
+                + "b.netTotal) "
                 + "FROM Bill b "
                 + "LEFT JOIN b.toDepartment td "
-                + "LEFT JOIN b.department d "
                 + "LEFT JOIN b.backwardReferenceBill brb "
+                + "LEFT JOIN b.billFinanceDetails bfd "
                 + "WHERE b.retired = false "
                 + "AND b.createdAt BETWEEN :fromDate AND :toDate "
                 + "AND b.billTypeAtomic IN :billTypeAtomics "
@@ -6937,75 +6851,32 @@ public class PharmacyController implements Serializable {
 
         additionalCommonFilltersForBillEntity(sql, parameters);
 
-        sql.append(" GROUP BY td, d, b.deptId, b.createdAt, brb, brb.deptId, b");
         sql.append(" ORDER BY b.id");
 
-        Map<Department, List<DepartmentWiseBill>> departmentWiseBillMap = new HashMap<>();
-
         try {
-            List<Object[]> results = (List<Object[]>) getBillFacade()
+            @SuppressWarnings("unchecked")
+            List<StockTransferBillRowDTO> rows = (List<StockTransferBillRowDTO>) getBillFacade()
                     .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
 
-            departmentWiseBillList = new ArrayList<>();
-            totalPurchase = 0;
-            totalCostValue = 0;
-            billTableCostTotal = 0.0;
-            billTablePurchaseTotal = 0.0;
-            billTableRetailTotal = 0.0;
+            for (StockTransferBillRowDTO row : rows) {
+                double costValue = extractPositive(row.getTotalCostValue());
 
-            for (Object[] result : results) {
-                Department toDepartment = (Department) result[0];
-
-                // Safe casting for netTotal sum - handle BigDecimal from SUM() function
-                Double netTotalSum = null;
-                if (result[6] instanceof BigDecimal) {
-                    netTotalSum = ((BigDecimal) result[6]).doubleValue();
-                } else if (result[6] instanceof Double) {
-                    netTotalSum = (Double) result[6];
-                } else if (result[6] instanceof Number) {
-                    netTotalSum = ((Number) result[6]).doubleValue();
-                }
-
-                DepartmentWiseBill departmentWiseBill = new DepartmentWiseBill(
-                        (Department) result[1],
-                        (String) result[2],
-                        (Date) result[3],
-                        (Bill) result[4],
-                        (String) result[5],
-                        netTotalSum,
-                        (Bill) result[7]
-                );
-
-                departmentWiseBillMap
-                        .computeIfAbsent(toDepartment, k -> new ArrayList<>())
-                        .add(departmentWiseBill);
-
-                departmentWiseBillList.add(departmentWiseBill);
-                totalPurchase += departmentWiseBill.getBill().getNetTotal();
-
-                Bill financeBill = departmentWiseBill.getBill();
-                BillFinanceDetails financeDetails = financeBill != null ? financeBill.getBillFinanceDetails() : null;
-
-                double costValue = Math.abs(financeDetails != null && financeDetails.getTotalCostValue() != null
-                        ? financeDetails.getTotalCostValue().doubleValue() : 0.0);
-
-                totalCostValue += financeBill.getNetTotal() < 0 ? -costValue : costValue;
-
-                double purchaseValue = extractPositive(financeDetails != null ? financeDetails.getTotalPurchaseValue() : null);
-                double retailValue = extractPositive(financeDetails != null ? financeDetails.getTotalRetailSaleValue() : null);
+                totalPurchase += row.getNetTotal();
+                totalCostValue += row.getNetTotal() < 0 ? -costValue : costValue;
 
                 billTableCostTotal += costValue;
-                billTablePurchaseTotal += purchaseValue;
-                billTableRetailTotal += retailValue;
+                billTablePurchaseTotal += extractPositive(row.getTotalPurchaseValue());
+                billTableRetailTotal += extractPositive(row.getTotalRetailSaleValue());
             }
 
-            departmentWiseBillList = departmentWiseBillMap.entrySet().stream()
-                    .sorted(Map.Entry.comparingByKey(Comparator.nullsLast(Comparator.comparing(Department::getName, Comparator.nullsLast(Comparator.naturalOrder())))))
-                    .flatMap(entry -> entry.getValue().stream())
-                    .collect(Collectors.toList());
+            // Stable sort: the bills of one department stay in bill order
+            rows.sort(Comparator
+                    .comparing(StockTransferBillRowDTO::getToDepartmentName, Comparator.nullsLast(Comparator.<String>naturalOrder()))
+                    .thenComparing(StockTransferBillRowDTO::getToDepartmentId, Comparator.nullsLast(Comparator.<Long>naturalOrder())));
+            stockTransferBillRows = rows;
 
         } catch (Exception e) {
-            JsfUtil.addErrorMessage(e, "Error occurred while generating the consumption report.");
+            JsfUtil.addErrorMessage(e, "Error occurred while generating the stock transfer report.");
         }
     }
 
@@ -7249,7 +7120,8 @@ public class PharmacyController implements Serializable {
         Map<String, Object> parameters = new HashMap<>();
         StringBuilder sql = new StringBuilder();
 
-        sql.append("SELECT fd.name, td.name, pbi.qty, f.valueAtPurchaseRate, f.valueAtCostRate, f.valueAtRetailRate ")
+        sql.append("SELECT new com.divudi.core.data.dto.StockTransferBreakdownRowDTO(")
+                .append("fd.name, td.name, pbi.qty, f.valueAtPurchaseRate, f.valueAtCostRate, f.valueAtRetailRate) ")
                 .append("FROM BillItem bi JOIN bi.bill b JOIN bi.pharmaceuticalBillItem pbi ")
                 .append("LEFT JOIN bi.billItemFinanceDetails f ")
                 .append("LEFT JOIN b.fromDepartment fd ")
@@ -7279,7 +7151,9 @@ public class PharmacyController implements Serializable {
         }
 
         try {
-            List<Object[]> rows = getBillItemFacade().findObjectArrayByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
+            @SuppressWarnings("unchecked")
+            List<StockTransferBreakdownRowDTO> rows = (List<StockTransferBreakdownRowDTO>) getBillItemFacade()
+                    .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
 
             if (rows == null || rows.isEmpty()) {
                 return;
@@ -7287,15 +7161,14 @@ public class PharmacyController implements Serializable {
 
             Map<String, TransferBreakdownGroup> groupAccumulator = new TreeMap<>(String.CASE_INSENSITIVE_ORDER);
 
-            for (Object[] r : rows) {
-                String fromDepartmentName = (String) r[0];
-                String toDepartmentName = (String) r[1];
-                Number qtyValue = (Number) r[2];
+            for (StockTransferBreakdownRowDTO row : rows) {
+                String fromDepartmentName = row.getFromDepartmentName();
+                String toDepartmentName = row.getToDepartmentName();
 
-                double quantity = qtyValue != null ? Math.abs(qtyValue.doubleValue()) : 0.0;
-                double purchaseValue = extractPositive((BigDecimal) r[3]);
-                double costValue = extractPositive((BigDecimal) r[4]);
-                double retailValue = extractPositive((BigDecimal) r[5]);
+                double quantity = row.getQty() != null ? Math.abs(row.getQty()) : 0.0;
+                double purchaseValue = extractPositive(row.getPurchaseValue());
+                double costValue = extractPositive(row.getCostValue());
+                double retailValue = extractPositive(row.getRetailValue());
 
                 if (quantity == 0.0 && purchaseValue == 0.0 && costValue == 0.0 && retailValue == 0.0) {
                     continue;
@@ -7381,13 +7254,13 @@ public class PharmacyController implements Serializable {
 
         // Select all department information plus aggregate values
         // LEFT JOINs keep bills whose department or finance details are null; a path in SELECT would inner-join and drop them
-        sql.append("SELECT ")
+        sql.append("SELECT new com.divudi.core.data.dto.StockTransferSummaryRowDTO(")
                 .append("d.name, ")
                 .append("fd.name, ")
                 .append("td.name, ")
                 .append("SUM(bfd.totalPurchaseValue), ")
                 .append("SUM(bfd.totalCostValue), ")
-                .append("SUM(bfd.totalRetailSaleValue) ")
+                .append("SUM(bfd.totalRetailSaleValue)) ")
                 .append("FROM Bill b ")
                 .append("LEFT JOIN b.department d ")
                 .append("LEFT JOIN b.fromDepartment fd ")
@@ -7408,19 +7281,21 @@ public class PharmacyController implements Serializable {
         sql.append(" ORDER BY SUM(bfd.totalRetailSaleValue) DESC");
 
         try {
-            List<Object[]> results = getBillFacade().findAggregates(sql.toString(), parameters, TemporalType.TIMESTAMP);
+            @SuppressWarnings("unchecked")
+            List<StockTransferSummaryRowDTO> results = (List<StockTransferSummaryRowDTO>) getBillFacade()
+                    .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
 
             // Create a map to group by main department (issued department)
             Map<String, PharmacySummery> departmentMap = new LinkedHashMap<>();
             Map<String, Map<String, List<PharmacySummery>>> departmentDetailsMap = new HashMap<>();
 
-            for (Object[] result : results) {
-                String mainDepartment = (String) result[0];        // department.name (main issuing dept)
-                String fromDepartment = (String) result[1];        // fromDepartment.name
-                String toDepartment = (String) result[2];          // toDepartment.name
-                BigDecimal purchaseValue = (BigDecimal) result[3];
-                BigDecimal costValue = (BigDecimal) result[4];
-                BigDecimal retailValue = (BigDecimal) result[5];
+            for (StockTransferSummaryRowDTO result : results) {
+                String mainDepartment = result.getDepartmentName(); // main issuing department
+                String fromDepartment = result.getFromDepartmentName();
+                String toDepartment = result.getToDepartmentName();
+                BigDecimal purchaseValue = result.getPurchaseValue();
+                BigDecimal costValue = result.getCostValue();
+                BigDecimal retailValue = result.getRetailValue();
 
                 // Use the appropriate department based on transfer type
                 String keyDepartment = "issue".equals(transferType) ? fromDepartment : toDepartment;
@@ -7726,8 +7601,9 @@ public class PharmacyController implements Serializable {
 
             // Step 2: Get issue items and calculate GIT using the received quantities map
             StringBuilder issueSql = new StringBuilder();
-            issueSql.append("SELECT issueBi.id, issueBi.bill.department.name, ")
-                    .append("issueBi.pharmaceuticalBillItem.qty, issueBi.billItemFinanceDetails.lineNetRate ")
+            issueSql.append("SELECT new com.divudi.core.data.dto.StockTransferInTransitRowDTO(")
+                    .append("issueBi.id, issueBi.bill.department.name, ")
+                    .append("issueBi.pharmaceuticalBillItem.qty, issueBi.billItemFinanceDetails.lineNetRate) ")
                     .append("FROM BillItem issueBi ")
                     .append("WHERE issueBi.retired = false ")
                     .append("AND issueBi.bill.retired = false ")
@@ -7768,8 +7644,9 @@ public class PharmacyController implements Serializable {
                 issueParameters.put("tDept", toDepartment);
             }
 
-            List<Object[]> issueResults = getBillItemFacade().findObjectsArrayByJpql(
-                    issueSql.toString(), issueParameters, TemporalType.TIMESTAMP);
+            @SuppressWarnings("unchecked")
+            List<StockTransferInTransitRowDTO> issueResults = (List<StockTransferInTransitRowDTO>) getBillItemFacade()
+                    .findLightsByJpql(issueSql.toString(), issueParameters, TemporalType.TIMESTAMP);
 
             Logger.getLogger(PharmacyController.class.getName()).log(Level.INFO,
                     "Issue query returned " + issueResults.size() + " results");
@@ -7777,31 +7654,9 @@ public class PharmacyController implements Serializable {
             // Step 3: Calculate GIT amounts by department
             Map<String, Double> departmentGitMap = new HashMap<>();
 
-            for (Object[] result : issueResults) {
-                Long issueItemId = (Long) result[0];
-                String departmentName = (String) result[1];
-
-                // Safe casting for issuedQty - handle BigDecimal from database
-                Object issuedQtyObj = result[2];
-                Double issuedQty = null;
-                if (issuedQtyObj instanceof BigDecimal) {
-                    issuedQty = ((BigDecimal) issuedQtyObj).doubleValue();
-                } else if (issuedQtyObj instanceof Double) {
-                    issuedQty = (Double) issuedQtyObj;
-                } else if (issuedQtyObj instanceof Number) {
-                    issuedQty = ((Number) issuedQtyObj).doubleValue();
-                }
-
-                // Safe casting for lineNetRate - handle BigDecimal from database
-                Object lineNetRateObj = result[3];
-                Double lineNetRate = null;
-                if (lineNetRateObj instanceof BigDecimal) {
-                    lineNetRate = ((BigDecimal) lineNetRateObj).doubleValue();
-                } else if (lineNetRateObj instanceof Double) {
-                    lineNetRate = (Double) lineNetRateObj;
-                } else if (lineNetRateObj instanceof Number) {
-                    lineNetRate = ((Number) lineNetRateObj).doubleValue();
-                }
+            for (StockTransferInTransitRowDTO row : issueResults) {
+                String departmentName = row.getDepartmentName();
+                Double issuedQty = row.getIssuedQty();
 
                 // Handle null department names
                 if (departmentName == null || departmentName.trim().isEmpty()) {
@@ -7809,12 +7664,12 @@ public class PharmacyController implements Serializable {
                 }
 
                 // Skip if essential data is missing
-                if (issuedQty == null || lineNetRate == null) {
+                if (issuedQty == null || row.getLineNetRate() == null) {
                     continue;
                 }
 
                 // Get received quantity for this issue item (default to 0 if not received)
-                Double receivedQty = receivedQuantitiesMap.getOrDefault(issueItemId, 0.0);
+                Double receivedQty = receivedQuantitiesMap.getOrDefault(row.getBillItemId(), 0.0);
 
                 // Calculate quantity in transit using absolute values
                 // Issue quantities are negative (stock goes out), receive quantities are positive (stock comes in)
@@ -7822,19 +7677,10 @@ public class PharmacyController implements Serializable {
                 double receivedQtyAbs = Math.abs(receivedQty);
                 double qtyInTransit = issuedQtyAbs - receivedQtyAbs;
 
-                Logger.getLogger(PharmacyController.class.getName()).log(Level.INFO,
-                        "Processing issue item ID=" + issueItemId + ", dept=" + departmentName
-                        + ", issued=" + issuedQty + " (abs=" + issuedQtyAbs + ")"
-                        + ", received=" + receivedQty + " (abs=" + receivedQtyAbs + ")"
-                        + ", inTransit=" + qtyInTransit + ", rate=" + lineNetRate);
-
                 // Only include if quantity in transit is positive (with tolerance for floating point)
                 if (qtyInTransit > 0.001) {
-                    double gitAmount = qtyInTransit * lineNetRate;
+                    double gitAmount = qtyInTransit * row.getLineNetRate().doubleValue();
                     departmentGitMap.merge(departmentName, gitAmount, Double::sum);
-
-                    Logger.getLogger(PharmacyController.class.getName()).log(Level.INFO,
-                            "Added GIT amount: " + gitAmount + " for dept: " + departmentName);
                 }
             }
 
@@ -13237,12 +13083,12 @@ public class PharmacyController implements Serializable {
         return breakdownPrimaryColumnLabel;
     }
 
-    public List<DepartmentWiseBill> getDepartmentWiseBillList() {
-        return departmentWiseBillList;
+    public List<StockTransferBillRowDTO> getStockTransferBillRows() {
+        return stockTransferBillRows;
     }
 
-    public void setDepartmentWiseBillList(List<DepartmentWiseBill> departmentWiseBillList) {
-        this.departmentWiseBillList = departmentWiseBillList;
+    public void setStockTransferBillRows(List<StockTransferBillRowDTO> stockTransferBillRows) {
+        this.stockTransferBillRows = stockTransferBillRows;
     }
 
     public List<Stock> getStockList() {
@@ -13585,7 +13431,7 @@ public class PharmacyController implements Serializable {
 
     // Stock Transfer Summary Report By Bill PDF export
     public void exportStockTransferByBillToPDF() {
-        if (departmentWiseBillList == null || departmentWiseBillList.isEmpty()) {
+        if (stockTransferBillRows == null || stockTransferBillRows.isEmpty()) {
             JsfUtil.addErrorMessage("No data to export. Please process the report first.");
             return;
         }
@@ -13641,33 +13487,17 @@ public class PharmacyController implements Serializable {
                 addCellToPdfTable(table, header, FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8), BaseColor.LIGHT_GRAY, Element.ALIGN_LEFT);
             }
 
-            for (DepartmentWiseBill deptEntry : departmentWiseBillList) {
-                BillFinanceDetails billFinanceDetails = deptEntry.getBill() != null ? deptEntry.getBill().getBillFinanceDetails() : null;
-                double netTotal = deptEntry.getBill() != null ? deptEntry.getBill().getNetTotal() : 0;
-                BigDecimal totalCostValue = (billFinanceDetails != null)
-                        ? billFinanceDetails.getTotalCostValue()
-                        : null;
-
-                addCellToPdfTable(table, (deptEntry.getBill() != null && deptEntry.getBill().getToDepartment() != null && deptEntry.getBill().getToDepartment().getName() != null) ? deptEntry.getBill().getToDepartment().getName()  : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                addCellToPdfTable(table, deptEntry.getBillId() != null ? deptEntry.getBillId() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                addCellToPdfTable(table, deptEntry.getCreatedDate() != null ? sdf.format(deptEntry.getCreatedDate()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                addCellToPdfTable(table, deptEntry.getBackwardReferenceBillId() != null ? deptEntry.getBackwardReferenceBillId() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                addCellToPdfTable(table, (deptEntry.getBackwardReferenceBill() != null && deptEntry.getBackwardReferenceBill().getCreatedAt()  != null) ? sdf.format(deptEntry.getBackwardReferenceBill().getCreatedAt()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                addCellToPdfTable(table, (totalCostValue != null) ? String.format("%,.2f", deptEntry.getBill().getBillFinanceDetails().getTotalCostValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
-                addCellToPdfTable(table, (billFinanceDetails != null && billFinanceDetails.getTotalPurchaseValue() != null) ? String.format("%,.2f", billFinanceDetails.getTotalPurchaseValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
-                addCellToPdfTable(table, (billFinanceDetails != null && billFinanceDetails.getTotalRetailSaleValue() != null) ? String.format("%,.2f", billFinanceDetails.getTotalRetailSaleValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
-
-                if (totalCostValue != null) {
-                    if ((netTotal < 0 & totalCostValue.compareTo(BigDecimal.ZERO) > 0) || (netTotal > 0 & totalCostValue.compareTo(BigDecimal.ZERO) < 0)) {
-                        addCellToPdfTable(table, String.format("%,.2f", totalCostValue.negate()), FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
-                    } else {
-                        addCellToPdfTable(table, String.format("%,.2f", totalCostValue), FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
-                    }
-                } else {
-                    addCellToPdfTable(table, "", FontFactory.getFont(FontFactory.HELVETICA, 8));
-                }
-
-                addCellToPdfTable(table, String.format("%,.2f", netTotal), FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
+            for (StockTransferBillRowDTO row : stockTransferBillRows) {
+                addCellToPdfTable(table, row.getToDepartmentName() != null ? row.getToDepartmentName() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
+                addCellToPdfTable(table, row.getBillDeptId() != null ? row.getBillDeptId() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
+                addCellToPdfTable(table, row.getBillCreatedAt() != null ? sdf.format(row.getBillCreatedAt()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
+                addCellToPdfTable(table, row.getRefBillDeptId() != null ? row.getRefBillDeptId() : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
+                addCellToPdfTable(table, row.getRefBillCreatedAt() != null ? sdf.format(row.getRefBillCreatedAt()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8));
+                addCellToPdfTable(table, row.getTotalCostValue() != null ? String.format("%,.2f", row.getTotalCostValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getTotalPurchaseValue() != null ? String.format("%,.2f", row.getTotalPurchaseValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getTotalRetailSaleValue() != null ? String.format("%,.2f", row.getTotalRetailSaleValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getTransactionValue() != null ? String.format("%,.2f", row.getTransactionValue()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getNetTotal() != null ? String.format("%,.2f", row.getNetTotal()) : "", FontFactory.getFont(FontFactory.HELVETICA, 8), null, Element.ALIGN_RIGHT);
             }
 
             PdfPCell totalLabelCell = new PdfPCell(new Phrase("", FontFactory.getFont(FontFactory.HELVETICA_BOLD, 8)));
