@@ -15,13 +15,13 @@ import javax.ejb.TransactionAttributeType;
 import javax.persistence.TemporalType;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
-import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
 import java.util.Date;
 import java.util.Deque;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 
@@ -31,14 +31,14 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 class SmsManagerDoctorReminderIsolationTest {
 
     @Test
-    void doctorReminderMethodsDeclareRequiresNewTransaction() throws Exception {
+    void doctorReminderMethodsDeclareTheirTransactions() throws Exception {
         Method perSession = SmsManagerEjb.class.getMethod(
                 "sendDoctorReminderForSession",
                 SessionInstance.class
         );
         TransactionAttribute perSessionTx = perSession.getAnnotation(TransactionAttribute.class);
         assertNotNull(perSessionTx, "sendDoctorReminderForSession must declare @TransactionAttribute");
-        assertEquals(TransactionAttributeType.REQUIRES_NEW, perSessionTx.value());
+        assertEquals(TransactionAttributeType.NOT_SUPPORTED, perSessionTx.value());
 
         Method createRecord = SmsManagerEjb.class.getMethod("createDoctorReminderSmsRecord", Sms.class);
         TransactionAttribute createTx = createRecord.getAnnotation(TransactionAttribute.class);
@@ -111,6 +111,22 @@ class SmsManagerDoctorReminderIsolationTest {
     }
 
     @Test
+    void failedSaveOfTheGatewayAnswerDoesNotLoseTheResult() throws Exception {
+        SessionInstance s1 = createUpcomingSession(1L, "Dr. Alpha", "0771111111");
+
+        TxStore store = new TxStore();
+        store.gatewayAnswerSaveFails = true;
+        SmsManagerEjb ejb = createTransactionalEjb(store, new ArrayList<>(), null);
+        wireTransactionalTestDependencies(ejb, store, Collections.singletonList(s1), "none");
+
+        store.runInRequired(() -> ejb.sendSmsToDoctorsBeforeSession());
+
+        assertEquals(1, store.committed.size());
+        assertEquals(1, store.edited.size(), "The final result must be saved");
+        assertEquals(Boolean.TRUE, store.edited.get(0).getSentSuccessfully());
+    }
+
+    @Test
     void sessionWithNoTimeDoesNotStopTheRun() throws Exception {
         SessionInstance s1 = createUpcomingSession(1L, "Dr. Alpha", "0771111111");
         s1.setSessionTime(null);
@@ -132,12 +148,14 @@ class SmsManagerDoctorReminderIsolationTest {
             @Override
             public void sendDoctorReminderForSession(SessionInstance session) {
                 store.sessionsThroughProxy.add(session.getId());
-                store.runInRequiresNew(() -> holder[0].sendDoctorReminderForSession(session));
+                store.runAsDeclared("sendDoctorReminderForSession", SessionInstance.class,
+                        () -> holder[0].sendDoctorReminderForSession(session));
             }
 
             @Override
             public void createDoctorReminderSmsRecord(Sms sms) {
-                store.runInRequiresNew(() -> holder[0].createDoctorReminderSmsRecord(sms));
+                store.runAsDeclared("createDoctorReminderSmsRecord", Sms.class,
+                        () -> holder[0].createDoctorReminderSmsRecord(sms));
             }
         };
 
@@ -148,6 +166,10 @@ class SmsManagerDoctorReminderIsolationTest {
                     throw new IllegalArgumentException("Simulated gateway fault");
                 }
                 sentNumbers.add(sms.getReceipientNumber());
+                if (store.gatewayAnswerSaveFails) {
+                    // As recordResult: the save fails and marks its transaction, the exception is caught
+                    store.runInRequired(store::setRollbackOnly);
+                }
                 return true;
             }
 
@@ -183,7 +205,7 @@ class SmsManagerDoctorReminderIsolationTest {
 
             @Override
             public void edit(Sms entity) {
-                store.edited.add(entity);
+                store.runInRequired(() -> store.stack.peek().edits.add(entity));
             }
         };
 
@@ -216,6 +238,7 @@ class SmsManagerDoctorReminderIsolationTest {
 
     private static final class TxFrame {
         final List<Sms> pending = new ArrayList<>();
+        final List<Sms> edits = new ArrayList<>();
         boolean rollbackOnly;
     }
 
@@ -223,10 +246,32 @@ class SmsManagerDoctorReminderIsolationTest {
         final List<Sms> committed = new ArrayList<>();
         final List<Sms> edited = new ArrayList<>();
         final List<Long> sessionsThroughProxy = new ArrayList<>();
-        final Deque<TxFrame> stack = new ArrayDeque<>();
+        boolean gatewayAnswerSaveFails;
+        /** The open transactions; null on top means that the transaction is suspended. */
+        final Deque<TxFrame> stack = new LinkedList<>();
+
+        /** Runs the call as the container does, with the transaction that the real method declares. */
+        void runAsDeclared(String method, Class<?> parameter, Runnable work) {
+            TransactionAttributeType type;
+            try {
+                type = SmsManagerEjb.class.getMethod(method, parameter).getAnnotation(TransactionAttribute.class).value();
+            } catch (NoSuchMethodException ex) {
+                throw new IllegalStateException(ex);
+            }
+            if (type == TransactionAttributeType.NOT_SUPPORTED) {
+                stack.push(null);
+                try {
+                    work.run();
+                } finally {
+                    stack.pop();
+                }
+            } else {
+                runInRequiresNew(work);
+            }
+        }
 
         void runInRequired(Runnable work) {
-            if (!stack.isEmpty()) {
+            if (stack.peek() != null) {
                 work.run();
                 return;
             }
@@ -240,6 +285,7 @@ class SmsManagerDoctorReminderIsolationTest {
                 work.run();
                 if (!frame.rollbackOnly) {
                     committed.addAll(frame.pending);
+                    edited.addAll(frame.edits);
                 }
             } finally {
                 stack.pop();

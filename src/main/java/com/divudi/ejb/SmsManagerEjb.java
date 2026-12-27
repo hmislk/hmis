@@ -332,7 +332,11 @@ public class SmsManagerEjb {
         return this;
     }
 
-    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    /**
+     * No transaction here, so each save commits on its own: a failed save of the gateway answer
+     * cannot undo the final result, and no transaction stays open while the gateway answers.
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void sendDoctorReminderForSession(SessionInstance session) {
         if (doNotSendAnySms || session == null) {
             return;
