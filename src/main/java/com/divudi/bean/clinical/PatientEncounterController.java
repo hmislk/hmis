@@ -93,6 +93,7 @@ import com.divudi.core.util.CommonFunctions;
 import org.primefaces.model.DefaultStreamedContent;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContext;
+import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -991,6 +992,44 @@ public class PatientEncounterController implements Serializable {
             + "They were removed and nothing was saved. Please open the visit again and enter them again.";
     /** Name of the page attribute that holds the id of the visit on the page. */
     private static final String VISIT_OF_PAGE = "patientEncounterController.visitOfPage";
+    private static final String PAGE_OF_ANOTHER_VISIT = "Nothing was saved. This page was opened for another visit. "
+            + "Open that visit again and enter the values again.";
+    /** The form of the visit page, and its message area. */
+    private static final String VISIT_FORM = "formImage";
+    private static final String VISIT_FORM_MESSAGES = VISIT_FORM + ":msg";
+
+    /**
+     * The visit page calls this before each phase. A click in an old browser
+     * tab of another visit stops here, before the values of the page go into
+     * the open visit. So no value is taken over and no action runs.
+     */
+    public void checkVisitOfPage(PhaseEvent event) {
+        getCurrent();
+        if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
+            rememberVisitOfPage();
+            return;
+        }
+        FacesContext context = event.getFacesContext();
+        if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || !isVisitFormSubmitted(context) || !isPageOfAnotherVisit()) {
+            return;
+        }
+        JsfUtil.addErrorMessage(PAGE_OF_ANOTHER_VISIT);
+        context.validationFailed();
+        PartialViewContext partial = context.getPartialViewContext();
+        if (partial != null && partial.isPartialRequest()) {
+            // The page keeps its content. Only the message is drawn, so that no part of the open visit shows in it.
+            partial.getRenderIds().clear();
+            partial.getRenderIds().add(VISIT_FORM_MESSAGES);
+        }
+        context.renderResponse();
+    }
+
+    /** The menu of the template has its own form. It must work in an old browser tab too. */
+    private static boolean isVisitFormSubmitted(FacesContext context) {
+        Map<String, String> parameters = context.getExternalContext().getRequestParameterMap();
+        String source = parameters.get("javax.faces.source");
+        return parameters.containsKey(VISIT_FORM) || (source != null && source.startsWith(VISIT_FORM + ":"));
+    }
 
     /**
      * The open visit is in the session, so a browser tab can still show visit A
@@ -1007,17 +1046,16 @@ public class PatientEncounterController implements Serializable {
         if (partial != null && partial.isPartialRequest() && !partial.isRenderAll()) {
             return;
         }
-        Map<String, Object> attributes = context.getViewRoot().getAttributes();
-        if (current.getId() == null) {
-            attributes.remove(VISIT_OF_PAGE);
-        } else {
-            attributes.put(VISIT_OF_PAGE, current.getId());
-        }
+        context.getViewRoot().getAttributes().put(VISIT_OF_PAGE, current.getId() == null ? keyOfUnsavedVisit() : current.getId());
+    }
+
+    /** A visit that is not saved has no id. The object stays the same when it is saved. */
+    private String keyOfUnsavedVisit() {
+        return "unsaved " + System.identityHashCode(current);
     }
 
     /**
-     * True when the submitted page shows a visit that is not the open one. A
-     * page of a visit that was not saved has no id and is not checked.
+     * True when the submitted page shows a visit that is not the open one.
      */
     private boolean isPageOfAnotherVisit() {
         FacesContext context = FacesContext.getCurrentInstance();
@@ -1025,7 +1063,7 @@ public class PatientEncounterController implements Serializable {
             return false;
         }
         Object visitOfPage = context.getViewRoot().getAttributes().get(VISIT_OF_PAGE);
-        return visitOfPage != null && !visitOfPage.equals(current.getId());
+        return visitOfPage != null && !visitOfPage.equals(current.getId()) && !visitOfPage.equals(keyOfUnsavedVisit());
     }
 
     private static boolean hasTestOrNote(ClinicalFindingValue result) {
