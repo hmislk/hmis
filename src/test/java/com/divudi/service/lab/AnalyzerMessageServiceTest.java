@@ -191,6 +191,11 @@ public class AnalyzerMessageServiceTest {
         assertNotNull(id);
         assertEquals(2, kit.rows.size());
         assertNull(kit.rows.get(1).getDuplicateOf());
+        kit.failSearch = false;
+        kit.failEarlierRead = true;
+        assertNotNull(save(draft("h1", false)));
+        assertEquals(3, kit.rows.size());
+        assertNull(kit.rows.get(2).getDuplicateOf());
     }
 
     @Test

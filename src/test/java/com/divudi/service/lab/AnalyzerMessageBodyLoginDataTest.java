@@ -29,6 +29,21 @@ public class AnalyzerMessageBodyLoginDataTest {
         assertEquals(a.hash, b.hash, "the secret is in the hash");
     }
 
+    /** The secret is cut in two parts by the end of one ASTM frame and the start of the next one. */
+    private static void splitAndSameHash(Function<String, Prepared> f, String before, String after) {
+        Prepared[] p = new Prepared[2];
+        String[] secrets = {ONE, TWO};
+        for (int i = 0; i < 2; i++) {
+            String first = secrets[i].substring(0, 7);
+            String second = secrets[i].substring(7);
+            p[i] = f.apply(before + first + "\u001799\r\n\u00022" + second + after);
+            clean(p[i], secrets[i]);
+            clean(p[i], first);
+            assertFalse(p[i].storedBody.contains(second + "|"), p[i].storedBody);
+        }
+        assertEquals(p[0].hash, p[1].hash, "the secret is in the hash");
+    }
+
     // ---- 1: anything before the header
 
     @Test
@@ -106,9 +121,9 @@ public class AnalyzerMessageBodyLoginDataTest {
     @Test
     public void astmFramesThatSplitTheHeaderAreJoinedBeforeTheHeaderIsRead() {
         cleanAndSameHash(AnalyzerMessageBody::forAstm, "\u00021H|\\^&|C\u001799\r\n\u00022|SECRET|XN\r\u0003AB\r\n");
-        cleanAndSameHash(AnalyzerMessageBody::forAstm, "\u00021H|\\^&|C|SEC\u001799\r\n\u00022RET|XN\r\u0003AB\r\n");
-        cleanAndSameHash(AnalyzerMessageBody::forText, "\u00021H|\\^&|C|SEC\u001799\r\n\u00022RET|XN\r\u0003AB\r\n");
-        cleanAndSameHash(m -> AnalyzerMessageBody.forMachineText("M", m), "\u00021H|\\^&|C|SEC\u001799\r\n\u00022RET|XN\r\u0003AB\r\n");
+        splitAndSameHash(AnalyzerMessageBody::forAstm, "\u00021H|\\^&|C|", "|XN\r\u0003AB\r\n");
+        splitAndSameHash(AnalyzerMessageBody::forText, "\u00021H|\\^&|C|", "|XN\r\u0003AB\r\n");
+        splitAndSameHash(m -> AnalyzerMessageBody.forMachineText("M", m), "\u00021H|\\^&|C|", "|XN\r\u0003AB\r\n");
         Prepared p = AnalyzerMessageBody.forAstm("\u00021H|\\^&|C\u001799\r\n\u00022|SECRETONE|XN\r\u0003AB\r\n");
         assertEquals("C", p.messageId);
         assertEquals("XN", p.analyzerText);
@@ -221,5 +236,42 @@ public class AnalyzerMessageBodyLoginDataTest {
             assertEquals("H|\\^&|||X\rR|1|^IMG|[image sha256=" + AnalyzerMessageBody.sha256(joined) + " size=" + joined.length() + "]\rL|1|N\r", p.storedBody);
         }
         assertNotEquals(AnalyzerMessageBody.forAstm(astm).hash, AnalyzerMessageBody.forAstm(astm.replace("QUJFQUJF", "QUJFQUJG")).hash);
+    }
+
+    // ---- review of the pull request
+
+    @Test
+    public void aQuotedValueEndsAtItsOwnClosingQuote() {
+        // each backslash and quote below is a character of the text
+        cleanAndSameHash(AnalyzerMessageBody::forText, "x password=\"\\\"SECRET\" K 5.6");
+        cleanAndSameHash(AnalyzerMessageBody::forText, "x password=\"ab\\\"SECRET\" K 5.6");
+        cleanAndSameHash(AnalyzerMessageBody::forText, "x {\\\"password\\\":\\\"ab\\\\\\\"SECRET\\\",\\\"k\\\":5.6}");
+        cleanAndSameHash(AnalyzerMessageBody::forText, "x {\\\\\\\"password\\\\\\\":\\\\\\\"SECRET\\\\\\\",\\\\\\\"k\\\\\\\":5.6}");
+        assertTrue(AnalyzerMessageBody.forText("x \\\\\\\"password\\\\\\\":\\\\\\\"ab\\\\\\\",\\\\\\\"k\\\\\\\":5.6").storedBody.endsWith(",\\\\\\\"k\\\\\\\":5.6"));
+        assertTrue(AnalyzerMessageBody.forText("x password=\"ab\\\"cd\" K 5.6").storedBody.endsWith("\" K 5.6"));
+        assertTrue(AnalyzerMessageBody.forText("x password=\"ab\\\\\" K 5.6").storedBody.endsWith("\" K 5.6"));
+        assertTrue(AnalyzerMessageBody.forText("x password='ab' K 5.6").storedBody.endsWith("' K 5.6"));
+    }
+
+    @Test
+    public void aShortBasicLoginGoesAndABasicTestNameStays() {
+        String shortLogin = java.util.Base64.getEncoder().encodeToString("u:p".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+        Prepared p = AnalyzerMessageBody.forJson("{\"comment\":\"Authorization: Basic " + shortLogin + " K 5.6\"}");
+        clean(p, shortLogin);
+        assertTrue(p.storedBody.contains(" K 5.6"), p.storedBody);
+        for (String text : new String[]{"Authorization: Basic metabolic panel", "Authorization: basic test done", "Authorization: Basic iron 12"}) {
+            assertEquals("{\"comment\":\"" + text + "\"}", AnalyzerMessageBody.forJson("{\"comment\":\"" + text + "\"}").storedBody);
+        }
+    }
+
+    @Test
+    public void loginInALongJsonTextIsNotInTheHash() {
+        String longText = "k".repeat(AnalyzerMessageBody.MAX_VALUE_LENGTH + 1);
+        assertEquals(AnalyzerMessageBody.forJson("{\"comment\":\"password=" + ONE + " " + longText + "\"}").storedBody,
+                AnalyzerMessageBody.forJson("{\"comment\":\"password=" + TWO + " " + longText + "\"}").storedBody);
+        cleanAndSameHash(AnalyzerMessageBody::forJson, "{\"m\":\"MSH|^~\\\\&|A|B|C|D|t|SECRET|ORU^R01|C1|P|2.5\\rNTE|1||" + longText + "\"}");
+        cleanAndSameHash(AnalyzerMessageBody::forJson, "{\"comment\":\"password=SECRET " + "k".repeat(AnalyzerMessageBody.MAX_VALUE_LENGTH + 1) + "\"}");
+        assertNotEquals(AnalyzerMessageBody.forJson("{\"c\":\"" + "k".repeat(5000) + "\"}").hash,
+                AnalyzerMessageBody.forJson("{\"c\":\"" + "m".repeat(5000) + "\"}").hash);
     }
 }

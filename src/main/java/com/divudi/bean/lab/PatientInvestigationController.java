@@ -1264,6 +1264,7 @@ public class PatientInvestigationController implements Serializable {
         StringBuilder temMsgs = new StringBuilder();
         long sampleId = adf2.getSampleId();
         boolean anySaved = false;
+        boolean noted = false;
         PatientSample ps = getPatientSampleFromId(adf2.getSampleId());
         if (ps == null) {
             return "#{success=false|msg=Wrong Sample ID. Please resent results " + sampleId + "}";
@@ -1351,14 +1352,15 @@ public class PatientInvestigationController implements Serializable {
                 temMsgs.append("Bill No = ").append(tpr.getPatientInvestigation().getBillItem().getBill().getInsId()).append("\n");
                 temMsgs.append("Investigation = ").append(tpr.getPatientInvestigation().getInvestigation().getName()).append("\n");
                 getPrFacade().edit(tpr);
+                if (anySaved && !noted && analyzerMessageRecorder != null) {
+                    // noted at the first saved report: a fault in a later report then gives PARTIAL, not FAILED
+                    noted = true;
+                    analyzerMessageRecorder.resultSaved();
+                }
             }
         }
-        if (analyzerMessageRecorder != null) {
-            if (anySaved) {
-                analyzerMessageRecorder.resultSaved();
-            } else {
-                analyzerMessageRecorder.reason("No value of the message was saved");
-            }
+        if (!anySaved && analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.reason("No value of the message was saved");
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
     }

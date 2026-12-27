@@ -850,6 +850,7 @@ public class LimsMiddlewareController {
                 case "QBP^Q11^QBP_Q11":
                 case "OML^O33^OML_O33":
                 case "ORL^O34ORL_O34":
+                case "ORL^O34^ORL_O34":
                     messageNotRecorded = true;
                     return;
                 default:

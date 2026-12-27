@@ -160,9 +160,9 @@ public class AnalyzerMessageService {
             p.put("since", new Date(now.getTime() - resendWindowMinutes() * 60_000L));
         }
         j.append(" order by m.id");
-        // in its own transaction: a query fault must not mark this one for rollback
+        // both reads in their own transaction: a fault must not mark this one for rollback
         Long earlierId = analyzerMessageFacade.findEarlierId(j.toString(), p);
-        return earlierId == null ? null : analyzerMessageFacade.find(earlierId);
+        return earlierId == null ? null : analyzerMessageFacade.findInNewTransaction(earlierId);
     }
 
     protected long resendWindowMinutes() {

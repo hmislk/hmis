@@ -482,7 +482,7 @@ public class AnalyzerMessageRecordingTest {
 
     @Test
     public void queriesAndOrderMessagesAreNotSaved() {
-        for (String type : new String[]{"QBP^Q11^QBP_Q11", "OML^O33^OML_O33", "ORL^O34ORL_O34"}) {
+        for (String type : new String[]{"QBP^Q11^QBP_Q11", "OML^O33^OML_O33", "ORL^O34ORL_O34", "ORL^O34^ORL_O34"}) {
             try {
                 kit.lims.limsProcessAnalyzerMessage(wrap(hl7(type, "100")), BASIC);
             } catch (RuntimeException ignored) {

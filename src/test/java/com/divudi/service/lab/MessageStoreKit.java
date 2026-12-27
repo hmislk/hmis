@@ -26,6 +26,7 @@ public final class MessageStoreKit {
     public boolean failEdit;
     public boolean failCreateWithBody;
     public boolean failSearch;
+    public boolean failEarlierRead;
     public int createCalls;
     /** Thrown by create when set (instead of the default fault). */
     public RuntimeException createFault;
@@ -72,6 +73,14 @@ public final class MessageStoreKit {
             if (failEdit) {
                 throw new IllegalStateException("cannot write");
             }
+        }
+
+        @Override
+        public AnalyzerMessage findInNewTransaction(Long id) {
+            if (failEarlierRead) {
+                throw new IllegalStateException("read failed");
+            }
+            return find(id);
         }
 
         @Override

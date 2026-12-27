@@ -13,6 +13,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -157,11 +158,11 @@ public final class AnalyzerMessageBody {
         }
         if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
             String v = e.getAsString();
-            if (isImage(v)) {
-                return forHash ? e : new JsonPrimitive(imageMarker(v));
-            }
-            // a string can hold a header of another format or a login form
+            // a string can hold a header of another format or a login form, a long one too
             String clean = needsLines(v) ? process(v, Kind.TEXT).stored : scrubLogin(v);
+            if (isImage(v) && !forHash) {
+                return new JsonPrimitive(imageMarker(clean));
+            }
             return clean.equals(v) ? e : new JsonPrimitive(clean);
         }
         return e;
@@ -336,21 +337,22 @@ public final class AnalyzerMessageBody {
                 while (v > j && e < n && isTokenChar(s.charAt(e))) {
                     e++;
                 }
-                if (v == j || !isToken(s, v, e)) {
+                if (v == j || !(isToken(s, v, e) || isBasicLogin(s, j, v, e))) {
                     continue;
                 }
             } else {
                 char q = 0;
-                if (v < n && s.charAt(v) == '\\' && v + 1 < n && isQuote(s.charAt(v + 1))) {
-                    v++;
+                int slashes = 0;
+                while (slashes < LOOK && v + slashes < n && s.charAt(v + slashes) == '\\') {
+                    slashes++;
                 }
-                if (v < n && isQuote(s.charAt(v))) {
+                if (v + slashes < n && isQuote(s.charAt(v + slashes))) {
+                    v += slashes;
                     q = s.charAt(v++);
                 }
                 e = v;
                 if (q != 0) {
-                    e = s.indexOf(q, v);
-                    e = e < 0 ? n : (e > v && s.charAt(e - 1) == '\\' ? e - 1 : e);
+                    e = closingQuote(s, v, q, slashes);
                 } else {
                     while (e < n && !isValueEnd(s.charAt(e))) {
                         e++;
@@ -369,6 +371,30 @@ public final class AnalyzerMessageBody {
             }
         }
         return out == null ? s : out.append(s, copied, n).toString();
+    }
+
+    /**
+     * The end of a quoted value: the index of its closing quote, or of the
+     * first backslash of that quote when the opening quote was escaped too
+     * (openSlashes is 1 for JSON in a JSON string, 3 for one level more). A
+     * quote that is escaped inside the value does not end it. With no closing
+     * quote the value goes to the end of the text.
+     */
+    private static int closingQuote(String s, int from, char q, int openSlashes) {
+        int slashes = 0;
+        for (int k = from; k < s.length(); k++) {
+            char c = s.charAt(k);
+            if (c == '\\') {
+                slashes++;
+                continue;
+            }
+            // the value can end with escaped backslashes: 0, 2, 4 ... for "...", then 1, 5, 9 ... for \"...\"
+            if (c == q && slashes % (2 * (openSlashes + 1)) == openSlashes) {
+                return k - openSlashes;
+            }
+            slashes = 0;
+        }
+        return s.length();
     }
 
     /** Skips spaces and tabs (and quotes after a word), at most LOOK characters. */
@@ -400,6 +426,18 @@ public final class AnalyzerMessageBody {
             strong |= (c >= '0' && c <= '9') || c == '=' || (k > v && c >= 'A' && c <= 'Z');
         }
         return e - v >= 8 && strong;
+    }
+
+    /** True for a short value of the scheme Basic that is Base64 of a text with a colon (name:password). */
+    private static boolean isBasicLogin(String s, int scheme, int v, int e) {
+        if (!s.regionMatches(true, scheme, "basic", 0, 5) || e - v < 4 || e - v > LOOK) {
+            return false;
+        }
+        try {
+            return new String(Base64.getDecoder().decode(s.substring(v, e)), StandardCharsets.ISO_8859_1).indexOf(':') >= 0;
+        } catch (IllegalArgumentException notBase64) {
+            return false;
+        }
     }
 
     private static boolean isTokenChar(char c) {

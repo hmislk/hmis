@@ -80,6 +80,19 @@ public class AnalyzerMessageFacade extends AbstractFacade<AnalyzerMessage> {
     }
 
     /**
+     * One message, read in its own transaction, so a fault cannot mark the
+     * transaction of the caller for rollback.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public AnalyzerMessage findInNewTransaction(Long id) {
+        try {
+            return find(id);
+        } catch (RuntimeException e) {
+            throw new AnalyzerMessageSaveException("duplicate search", e);
+        }
+    }
+
+    /**
      * Empties the text of one batch of old messages, in its own transaction.
      * The header, the hash and the status stay. A row without a received time
      * is never touched.

@@ -44,5 +44,6 @@ public class AnalyzerMessageFacadeErrorTextTest {
     public void theDuplicateSearchHidesTheText() throws Exception {
         AnalyzerMessageFacade f = facade();
         check(assertThrows(AnalyzerMessageSaveException.class, () -> f.findEarlierId("select m from AnalyzerMessage m", new java.util.HashMap<>())));
+        check(assertThrows(AnalyzerMessageSaveException.class, () -> f.findInNewTransaction(1L)));
     }
 }

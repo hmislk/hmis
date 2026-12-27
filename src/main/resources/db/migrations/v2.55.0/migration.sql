@@ -2,10 +2,12 @@
 --
 -- The entity AnalyzerMessage gets new fields and is used for the first time. Production has no DDL
 -- generation, so run this BEFORE deploying a build that maps the new fields.
--- Safe to re-run, and changes no data:
+-- Safe to re-run:
 --   * the table is created only when it is missing (in the old form: ID and the six old columns);
 --   * each missing column and each missing index is added one by one;
---   * MESSAGE is changed to LONGTEXT utf8mb4 only when it is not that already.
+--   * MESSAGE is changed to LONGTEXT utf8mb4 only when it is not that already;
+--   * no data is changed, with one exception: when RECEIVEDAT is added to a table that has rows (a run
+--     after a rollback), these rows get the time of this run, so that the clean-up job finds them later.
 --
 -- UNIVERSAL: detects the actual table-name case via INFORMATION_SCHEMA so this works on both
 -- case-sensitive (Linux, lower_case_table_names=0) and case-insensitive (Windows/Azure) MySQL.
@@ -52,8 +54,9 @@ SET @am_table = (
 );
 
 -- Step 1b: the ID column must be AUTO_INCREMENT (an old table made by hand can lack it).
--- It is repaired when ID is the primary key. Otherwise the script writes a STOP message and leaves the
--- ID column as it is: fix it by hand (make ID the primary key with AUTO_INCREMENT), then run this script again.
+-- It is repaired when ID is the primary key. Otherwise the script FAILS here, so that the migration is not
+-- marked as done: fix the table by hand (make ID the primary key with AUTO_INCREMENT), then run this script again.
+-- The failure is a SELECT from a table that does not exist: its name is the message (at most 64 characters).
 SET @id_extra = (
     SELECT EXTRA FROM INFORMATION_SCHEMA.COLUMNS
     WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZERMESSAGE' AND UPPER(COLUMN_NAME) = 'ID' LIMIT 1
@@ -65,12 +68,12 @@ SET @id_key = (
 SET @sql = IF(@am_table IS NULL,
     'SELECT "SKIPPED: ANALYZERMESSAGE table not found" AS status',
     IF(@id_key IS NULL,
-        'SELECT "STOP: ANALYZERMESSAGE has no ID column. Fix the table by hand, then run this script again." AS status',
+        'SELECT * FROM `STOP: ANALYZERMESSAGE has no ID column`',
         IF(LOWER(@id_extra) LIKE '%auto_increment%',
             'SELECT "SKIPPED: column ID is already AUTO_INCREMENT" AS status',
             IF(@id_key = 'PRI',
                 CONCAT('ALTER TABLE ', @am_table, ' MODIFY COLUMN ID BIGINT NOT NULL AUTO_INCREMENT'),
-                'SELECT "STOP: column ID of ANALYZERMESSAGE is not AUTO_INCREMENT and is not the primary key. Fix it by hand, then run this script again." AS status'
+                'SELECT * FROM `STOP: column ID of ANALYZERMESSAGE is not the primary key`'
             )
         )
     )
@@ -90,6 +93,15 @@ SET @sql = IF(@am_table IS NULL,
         'SELECT "SKIPPED: column RECEIVEDAT already exists" AS status',
         CONCAT('ALTER TABLE ', @am_table, ' ADD COLUMN RECEIVEDAT DATETIME DEFAULT NULL')
     )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- Step 2b: rows that were there before the column (see the top of this file)
+SET @sql = IF(@am_table IS NULL OR @exists > 0,
+    'SELECT "SKIPPED: no row needs a received time" AS status',
+    CONCAT('UPDATE ', @am_table, ' SET RECEIVEDAT = NOW() WHERE RECEIVEDAT IS NULL')
 );
 PREPARE stmt FROM @sql;
 EXECUTE stmt;

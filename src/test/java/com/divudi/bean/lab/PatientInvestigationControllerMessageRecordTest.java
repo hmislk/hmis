@@ -278,4 +278,90 @@ public class PatientInvestigationControllerMessageRecordTest {
         assertEquals("Wrong data communication", m.getErrorText());
         assertEquals("2 65 66 3", m.getMessage());
     }
+
+    private PatientInvestigation sysmexInvestigation(long id, boolean withBill) {
+        Machine m = new Machine();
+        m.setName("Sysmex XS");
+        Item test = new Item();
+        test.setCode("WBC");
+        InvestigationItem ii = new InvestigationItem();
+        ii.setId(3000L + id);
+        ii.setIxItemType(InvestigationItemType.Value);
+        ii.setTest(test);
+        Investigation ix = new Investigation();
+        ix.setId(1000L + id);
+        ix.setName("MWSIM count");
+        ix.setMachine(m);
+        ix.getReportItems().add(ii);
+        PatientInvestigation pi = new PatientInvestigation();
+        pi.setId(id);
+        pi.setInvestigation(ix);
+        if (withBill) {
+            com.divudi.core.entity.Patient patient = new com.divudi.core.entity.Patient();
+            patient.setPerson(new com.divudi.core.entity.Person());
+            com.divudi.core.entity.Bill bill = new com.divudi.core.entity.Bill();
+            bill.setPatient(patient);
+            com.divudi.core.entity.BillItem billItem = new com.divudi.core.entity.BillItem();
+            billItem.setBill(bill);
+            pi.setBillItem(billItem);
+        }
+        PatientSampleComponant psc = new PatientSampleComponant();
+        psc.setPatientSample(sample);
+        psc.setPatientInvestigation(pi);
+        components.add(psc);
+        investigations.add(pi);
+        return pi;
+    }
+
+    private AnalyzerMessage sysmexReport() {
+        MessageStoreKit.set(controller, "itemForItemController", new com.divudi.bean.common.ItemForItemController() {
+            @Override
+            public List<Item> getItemsForParentItem(Item i) {
+                return new ArrayList<>();
+            }
+        });
+        com.divudi.service.lab.AnalyzerMessageDraft d = new com.divudi.service.lab.AnalyzerMessageDraft();
+        d.endpoint = "mwapi/SysMex";
+        d.user = user;
+        d.body = "x";
+        d.resultCount = 1;
+        store.recorder.begin(d);
+        com.divudi.core.data.lab.SysMexAdf2 adf2 = new com.divudi.core.data.lab.SysMexAdf2() {
+            @Override
+            public long getSampleId() {
+                return 100L;
+            }
+
+            @Override
+            public String getWbc() {
+                return "7.5";
+            }
+        };
+        try {
+            controller.extractDataFromSysMexAdf2(adf2);
+        } catch (RuntimeException e) {
+            store.recorder.fault(e);
+        }
+        store.recorder.finish();
+        return store.only();
+    }
+
+    @Test
+    public void sysmexReportSavedBeforeAFaultInTheNextReportIsPartial() {
+        sysmexInvestigation(1L, true);
+        // the second report has no bill: a fault after the first report was saved
+        sysmexInvestigation(2L, false);
+        AnalyzerMessage m = sysmexReport();
+        assertEquals(AnalyzerMessageStatus.PARTIAL, m.getStatus());
+        assertEquals(1, m.getSavedCount());
+    }
+
+    @Test
+    public void sysmexMessageWithTwoSavedReportsCountsAsOneSavedResult() {
+        sysmexInvestigation(1L, true);
+        sysmexInvestigation(2L, true);
+        AnalyzerMessage m = sysmexReport();
+        assertEquals(AnalyzerMessageStatus.PROCESSED, m.getStatus());
+        assertEquals(1, m.getSavedCount());
+    }
 }
