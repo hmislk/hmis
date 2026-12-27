@@ -3,12 +3,14 @@
 import copy
 import os
 import sys
+import threading
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 
-from ansim import SimError, profile  # noqa: E402
+from ansim import SimError, http_link, link, profile, runner  # noqa: E402
 from fake_middleware import command  # noqa: E402
 
 
@@ -50,6 +52,46 @@ class FormPeer(unittest.TestCase):
         self.assertIn("results only", self.change(lambda data: data["fields"].update(orders={})))
         self.assertIn("empty", self.change(lambda data: data.update(orderAnswer={"MSH-9.1": ["ORR"]})))
         self.assertIn("{{nothing}}", self.change(lambda data: data["messages"]["results"].append("a={{nothing}}")))
+
+
+class FormSession(unittest.TestCase):
+
+    def runner_for(self, session):
+        data = copy.deepcopy(profile.load("humalyte").data)
+        data["connection"]["session"] = session
+        one = profile.Profile("test", data)
+        listener = link.Listener("127.0.0.1", 0)
+        kept = []
+
+        def serve():  # answers each request and keeps the connection open
+            while True:
+                try:
+                    connection = listener.accept()
+                except SimError:
+                    return
+                kept.append(connection)
+                http_link.read_request(connection, 5)
+                http_link.write_response(connection, 200, "OK", b"done")
+        threading.Thread(target=serve, daemon=True).start()
+        found = runner.Runner(one, lambda left: link.connect("127.0.0.1", listener.port), profile.Values(),
+                              say=lambda text: None, wait=2)
+        return found, listener, kept
+
+    def test_each_request_uses_its_own_connection_also_with_session_keep(self):
+        found, listener, kept = self.runner_for("keep")
+        self.assertEqual(found.run("resend"), runner.PASSED)
+        self.assertEqual(found.opened, 2)
+        found.close()
+        listener.close()
+        for connection in kept:
+            connection.close()
+
+    def test_connection_that_fails_before_the_address_is_read_is_no_answer(self):
+        found, listener, kept = self.runner_for("message")
+        with mock.patch("ansim.wire.form_request", side_effect=OSError(107, "Transport endpoint is not connected")):
+            self.assertEqual(found.run("normal"), runner.FAILED)
+        found.close()
+        listener.close()
 
 
 if __name__ == "__main__":

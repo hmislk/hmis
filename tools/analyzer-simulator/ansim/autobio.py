@@ -114,6 +114,8 @@ class Runner(runner.Runner):
                 answer[0], command, ANSWER[command])], close=True)
         if command in (1, 9):
             return self.judge_orders(got, sent, answer, notes)
+        if len(answer) < 2:
+            return Result("wrong-answer", notes + ["The answer has no error code."], close=True)
         if answer[1] != "0":
             return Result("refused", notes + ["The error code of the answer is %s." % answer[1]])
         echo = {5: [(2, 4), (3, 2), (5, 3)], 7: [(2, 2), (3, 3)], 11: []}[command]
@@ -135,6 +137,8 @@ class Runner(runner.Runner):
         place = ORDER_COUNT[got]
         try:
             count = int(answer[place])
+            if count < 0 or len(answer) < place + 1 + 2 * count:  # each test has a code and a dilution
+                raise ValueError(count)
             codes = [text_of(answer[place + 1 + 2 * index]) for index in range(count)]
         except (ValueError, IndexError):
             return Result("wrong-answer", notes + ["The answer has no correct list of tests."])
@@ -165,6 +169,7 @@ class Peer(makers.MakerPeer):
             self.say_read(sample, [(text_of(fields[3]), value_of(fields[6]))])
         elif command == 7:
             count = int(fields[4]) if fields[4].isdigit() else 0
+            count = min(count, max(0, (len(fields) - 5) // 3))  # no more tests than the message has
             self.say_read(text_of(fields[3]), [(text_of(fields[5 + 3 * index]), value_of(fields[7 + 3 * index]))
                                                for index in range(count) if 7 + 3 * index < len(fields)])
         elif command in (1, 9):

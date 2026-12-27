@@ -20,12 +20,12 @@ from html.parser import HTMLParser
 from urllib.parse import parse_qs, urlsplit
 
 from . import SimError, http_link, makers, pdf, runner
-from .link import Clock, LinkClosed, LinkTimeout
+from .link import Clock, LimitReached, LinkClosed, LinkTimeout
 from .profile import Values
 from .runner import Result
 
 KINDS = ("key", "cell", "line", "time", "report")
-STATUS = {200: "OK", 400: "Bad Request", 404: "Not Found", 500: "Internal Server Error"}
+STATUS = {200: "OK", 400: "Bad Request", 404: "Not Found", 405: "Method Not Allowed", 500: "Internal Server Error"}
 CELLS = 6  # the cells of a row after the cell with the check box
 STALL = 10  # seconds that the rest of a head, or a body, can take in total
 
@@ -202,31 +202,46 @@ class Runner(runner.Runner):
                 return missing or Result("accepted", notes)
             try:
                 request = read_request(self.link, min(left, 0.5))
+                answer, event = self.answer(request[1], row, notes, request[0])
+                self.link.write(answer)
             except LinkTimeout:
                 continue
             except LinkClosed:
                 if seen is not None and not need - got:
                     return Result("accepted", notes)
                 self.close()
+                wait = max(left, 0.001) if deadline is None else min(max(left, 0.001), deadline - time.monotonic())
+                if wait <= 0:
+                    raise LimitReached()  # the time of the case is over: it ends as time-limit
                 try:
-                    self.link = self.open_link(max(left, 0.001))
+                    self.link = self.open_link(wait)
                 except SimError as problem:
+                    if deadline is not None and isinstance(problem, LinkTimeout) and deadline - time.monotonic() < 0.05:
+                        raise LimitReached()
                     if missing is None:
                         return Result("accepted", notes)
                     return Result(missing.outcome, missing.notes + [str(problem)], close=True)
                 self.opened += 1
                 self.link.deadline = deadline
                 continue
-            answer, event = self.answer(request[1], row, notes)
-            self.link.write(answer)
             if event == "page" and seen is None:
                 seen = time.monotonic()
             elif event and event.startswith("report "):
                 got.add(event[7:])
+                if self.rows[event[7:]].status == 200:
+                    self.taken.add(self.rows[event[7:]].sample)  # taken only when the report was sent
 
-    def answer(self, target, row, notes):
+    def answer(self, target, row, notes, method="GET"):
         """(the bytes to send, what happened). What happened: page, report KEY, or None."""
         parts, query = urlsplit(target), parse_qs(urlsplit(target).query, keep_blank_values=True)
+        if method != "GET":
+            self.say("    request: %s %s is not accepted" % (method, parts.path))
+            return respond(405, b"Only GET is accepted."), None
+        if parts.path != self.profile.options["path"]:
+            self.say("    request: path %s is not the path of the profile" % parts.path)
+            notes.append("The middleware asked for the path %r. The path of the profile is %r." % (
+                parts.path, self.profile.options["path"]))
+            return respond(404, b"No such page."), None
         kind = query.get("page", [""])[0]
         if kind == "result":
             try:
@@ -247,7 +262,6 @@ class Runner(runner.Runner):
             self.say("    request: report of sample %s (HTTP %d)" % (found.sample, found.status))
             if found.status != 200:
                 return respond(found.status, b"The analyzer cannot make this report."), "report " + key
-            self.taken.add(found.sample)
             return respond(200, found.report(), "application/pdf"), "report " + key
         self.say("    request: %s" % parts.path)
         return respond(404, b"No such page."), None

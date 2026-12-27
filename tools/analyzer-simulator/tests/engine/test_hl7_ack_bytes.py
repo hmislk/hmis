@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from ansim import hl7_link, link  # noqa: E402
+from ansim import SimError, hl7_link, link, profile  # noqa: E402
 
 ORU = "MSH|^~\\&|SIM|LAB|LIS|H|20260102101500||ORU^R01|77|P|2.3.1\rOBR|1||4711\rOBX|1|NM|GLU^Glucose||5.4|mmol/L\r"
 ACK, NAK = b"\x06", b"\x15"
@@ -77,6 +77,16 @@ class AckBytes(unittest.TestCase):
         report = self.run_with(ACK + b"X" + ACK * 2)
         self.assertEqual(report.outcome, "not-readable")
         self.assertIn("X", " ".join(report.notes))
+
+
+class ProfileCheck(unittest.TestCase):
+
+    def test_ack_bytes_profile_cannot_ask_for_orders(self):
+        data = profile.load("ba400").data
+        data = dict(data, hl7=dict(data["hl7"], answer="ack-bytes"), peer={})
+        with self.assertRaises(SimError) as problem:
+            profile.Profile("test", data)
+        self.assertIn("ack-bytes", str(problem.exception))
 
 
 if __name__ == "__main__":

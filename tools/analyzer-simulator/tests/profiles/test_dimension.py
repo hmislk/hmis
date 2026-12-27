@@ -2,11 +2,13 @@
 
 import os
 import sys
+import threading
+import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 
-from ansim import SimError, dimension, profile  # noqa: E402
+from ansim import SimError, dimension, link, profile  # noqa: E402
 from ansim.runner import PASSED  # noqa: E402
 from fake_middleware import command  # noqa: E402
 from middleware_test import SAMPLE, UNKNOWN, MiddlewareTest  # noqa: E402
@@ -63,6 +65,16 @@ class Dimension(MiddlewareTest):
     def test_order_request_with_an_unknown_sample(self):
         self.run_case("order-request-unknown-sample")
         self.assertEqual(self.server.asked, [UNKNOWN])
+
+    def test_a_frame_after_an_ack_in_the_same_chunk_is_not_lost(self):
+        near, far = link.pair()
+        thread = threading.Thread(target=self.middleware.run, args=(far,), daemon=True)
+        thread.start()
+        near.write(b"\x06\x02abc\x03")
+        time.sleep(0.5)
+        near.close()
+        thread.join(5)
+        self.assertEqual(self.middleware.server_calls[0], "2 97 98 99 3 ")
 
     def test_polls_with_no_work(self):
         self.run_case("poll")

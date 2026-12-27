@@ -108,7 +108,7 @@ The engines follow these rules.
 **Web form (HTTP POST)**
 
 - Some analyzers send the results as a web form. The analyzer is the HTTP client, and the middleware is the web server.
-- The first record of a message is the request line, such as `POST /`. Each other record is a pair `name=value`. The tool encodes the pairs as a browser does.
+- The first record of a message is the request line, such as `POST /`. Each other record is a pair `name=value`. The tool encodes only the values that come from a mark such as `{{value}}`, as a browser does. The fixed text of a record is sent as it is, so it must be encoded already: write `label=A%26B` for the value `A&B`.
 - The tool opens a new connection for each request.
 - A status from 200 to 299 means `accepted`. Another status means `refused`.
 - A web form has no orders, so the cases `order-request` and `calibrator` are not possible.

@@ -99,6 +99,20 @@ class Exchange(Pair):
         report = self.ask(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nFFFFFFF\r\nabc")
         self.assertEqual(report.outcome, "not-readable")
 
+    def test_chunk_must_end_with_cr_lf(self):
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nxJUNK\r\n0\r\n\r\n"
+        self.assertEqual(self.ask(reply).outcome, "not-readable")
+
+    def test_chunk_size_that_is_too_big(self):
+        reply = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nFFFFFFFF\r\n"
+        self.assertEqual(self.ask(reply).outcome, "not-readable")
+
+    def test_length_that_is_not_a_number_is_not_readable(self):
+        for length in (b"\xb2", b"1" * 4301, b"-1", b"99999999999999999999", b""):
+            reply = b"HTTP/1.1 200 OK\r\nContent-Length: " + length + b"\r\n\r\n"
+            report = self.ask(reply)
+            self.assertEqual(report.outcome, "not-readable", length[:20])
+
     def test_answer_that_is_not_http(self):
         report = self.ask(b"hello there\r\n\r\n")
         self.assertEqual(report.outcome, "not-readable")

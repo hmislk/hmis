@@ -8,7 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from ansim import autobio, link  # noqa: E402
+from ansim import autobio, link, profile  # noqa: E402
 from ansim.profile import Outgoing  # noqa: E402
 
 
@@ -167,6 +167,31 @@ class Exchange(unittest.TestCase):
                        "[S], [S], [S], [S], [S], [S], [S], 2, [S]TSH, 1}"):
             result, _, _ = self.run_against("{1,1,[S]S1}", [answer])
             self.assertEqual(result.outcome, "wrong-answer", answer)
+
+    def test_answer_with_no_error_code(self):
+        for text, answer in (("{5,1,[S]S1,[S]TSH,3,100L,2.5F}", "{6}"), ("{7,1,9,[S]S1,1,[S]TSH,100L,2.5F}", "{8}"),
+                             ("{11,1}", "{12}")):
+            result, _, _ = self.run_against(text, [answer])
+            self.assertEqual(result.outcome, "wrong-answer", answer)
+
+    def test_list_of_tests_must_be_complete(self):
+        head = "{10, 0, [S]S1, 1, 0, [S]0, [S]P, "
+        for tail in ("1, [S]TSH}", "-1}", "-1, [S]TSH, 1}", "2, [S]TSH, 1, [S]FT4}"):
+            result, _, _ = self.run_against("{9,1,[S]S1,[S]S1,4}", [head + tail])
+            self.assertEqual(result.outcome, "wrong-answer", tail)
+        result, _, _ = self.run_against("{9,1,[S]S1,[S]S1,4}", [head + "0}"])
+        self.assertEqual(result.outcome, "no-orders")
+
+    def test_peer_does_not_loop_over_a_huge_test_count(self):
+        helper = autobio.Peer(profile.load("autolumo"), profile.Values(), say=lambda text: None)
+        near, far = link.pair()
+        thread = threading.Thread(target=helper.take, args=(near, ["7", "1", "1", "[S]S1", "1" + "0" * 20, "[S]TSH"]),
+                                  daemon=True)
+        thread.start()
+        thread.join(3)
+        self.assertFalse(thread.is_alive())
+        near.close()
+        far.close()
 
     def test_version(self):
         result, _, _ = self.run_against("{11,1}", ["{12, 0, [S]1.0}"])

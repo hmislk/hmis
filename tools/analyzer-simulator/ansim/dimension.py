@@ -244,6 +244,7 @@ class Peer(makers.MakerPeer):
                 self.say("  peer: the number of tests is not correct. The message gets NAK.")
                 link.write(bytes([NAK]))
                 return
+            count = min(max(count, 0), max(0, (len(fields) - 9) // 4))  # no more tests than the message has
             tests = [(fields[11 + 4 * index], fields[12 + 4 * index]) for index in range(count)
                      if 12 + 4 * index < len(fields)]
             self.say_read(fields[3] if len(fields) > 3 else "", tests)

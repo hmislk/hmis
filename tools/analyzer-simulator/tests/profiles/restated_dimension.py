@@ -98,8 +98,8 @@ class DimensionMiddleware:
         try:
             while True:
                 chunk = [link.read_byte(10)] + list(link.drain())
-                message.extend(chunk)
                 for byte in chunk:
+                    message.append(byte)  # in order: a control byte clears only what came before it
                     if byte == ENQ:
                         link.write(bytes([ACK]))
                         message = []

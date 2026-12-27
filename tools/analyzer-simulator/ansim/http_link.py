@@ -65,7 +65,7 @@ def length_of(headers):
     value = headers.get("content-length")
     if value is None:
         return None
-    if not value.isdigit() or int(value) > MAX_BODY:
+    if not (value.isascii() and value.isdigit()) or len(value) > 12 or int(value) > MAX_BODY:
         raise NotHttp("Content-Length is not correct: %r." % value[:20])
     return int(value)
 
@@ -93,7 +93,7 @@ def read_chunks(link, clock):
     body = bytearray()
     while True:
         size = read_line(link, clock).split(";")[0].strip()
-        if not re.match(r"^[0-9A-Fa-f]+$", size):
+        if not re.match(r"^[0-9A-Fa-f]{1,8}$", size) or int(size, 16) > MAX_BODY:
             raise NotHttp("A chunk size is not correct: %r." % size[:20])
         if int(size, 16) == 0:
             while read_line(link, clock):  # the trailer, up to the empty line
@@ -102,7 +102,8 @@ def read_chunks(link, clock):
         if len(body) + int(size, 16) > MAX_BODY:
             raise NotHttp("The body has more than %d bytes." % MAX_BODY)
         body += read_exact(link, int(size, 16), clock)
-        read_line(link, clock)
+        if read_line(link, clock):
+            raise NotHttp("A chunk is not followed by CR LF.")
 
 
 def read_to_the_end(link, clock):

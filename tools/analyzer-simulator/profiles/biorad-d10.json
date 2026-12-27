@@ -150,11 +150,11 @@
    "title": "The sample runs again after 10 minutes: a new row, with another value",
    "steps": [
     {
-     "message": "report"
+     "message": "report",
+     "minutesLater": -10
     },
     {
      "message": "report",
-     "minutesLater": 10,
      "values": {
       "injectionNumber": "2",
       "concentration": "6.8"

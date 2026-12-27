@@ -147,8 +147,12 @@ class Runner:
 
     def send_form(self, message):
         seconds = self.profile.options.get("answerSeconds", 30) if self.wait is None else self.wait
-        report = http_link.exchange(self.link, wire.form_request(self.profile, self.link, message.records), seconds)
-        return Result(report.outcome, report.notes, close=report.outcome in ("no-answer", "not-readable"))
+        try:
+            request = wire.form_request(self.profile, self.link, message.records)
+        except OSError as problem:  # the middleware closed the connection before the address was read
+            return Result("no-answer", ["The connection failed: %s" % problem], close=True)
+        report = http_link.exchange(self.link, request, seconds)
+        return Result(report.outcome, report.notes, close=True)  # each request says Connection: close
 
     def send_hl7(self, message):
         options, payload = self.profile.options, wire.hl7_payload(self.profile, message.records)

@@ -7,7 +7,7 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from ansim import dimension, link  # noqa: E402
+from ansim import dimension, link, profile  # noqa: E402
 from ansim.profile import Outgoing  # noqa: E402
 
 ACK, NAK, ENQ = bytes([6]), bytes([21]), bytes([5])
@@ -92,6 +92,20 @@ def message(fields, sample="S1", damage=None):
 
 
 ORDERS = ["D", "0", "0", "A", "P", "S1", "1", "", "1", "1", "**", "1", "2", "GLUC", "CREA"]
+
+
+class PeerLimits(unittest.TestCase):
+
+    def test_peer_does_not_loop_over_a_huge_test_count(self):
+        helper = dimension.Peer(profile.load("dimension"), profile.Values(), say=lambda text: None)
+        near, far = link.pair()
+        fields = ["R", "1", "1", "S1", "", "", "", "", "", "", "1" + "0" * 20, "GLU", "1"]
+        thread = threading.Thread(target=helper.results, args=(near, "R", fields), daemon=True)
+        thread.start()
+        thread.join(3)
+        self.assertFalse(thread.is_alive())
+        near.close()
+        far.close()
 
 
 class Exchange(unittest.TestCase):

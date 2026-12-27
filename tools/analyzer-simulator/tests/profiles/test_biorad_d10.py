@@ -2,7 +2,7 @@
 
 import os
 import sys
-from datetime import date
+from datetime import date, datetime, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
@@ -54,6 +54,13 @@ class BioRadD10(MiddlewareTest):
         output = self.run_case("repeat")
         self.assertIn("2 row(s)", output)
         self.assertIn(self.codes()["4548-4"], ("6.5", "6.8"))
+
+    def test_repeat_has_no_row_in_the_future_just_before_midnight(self):
+        now = datetime(2026, 1, 2, 23, 55)
+        first, second = self.profile.build("repeat", profile.Values(now=now))
+        times = [diaweb.Row(message.records, message.sample).when for message in (first, second)]
+        self.assertTrue(timedelta(minutes=10) <= times[1] - times[0] <= timedelta(minutes=10, seconds=2))  # own second
+        self.assertLessEqual(max(times).date(), now.date())
 
     def test_unknown_sample(self):
         self.run_case("unknown-sample")

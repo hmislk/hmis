@@ -4,6 +4,7 @@ import os
 import socket
 import sys
 import threading
+import time
 import unittest
 from datetime import datetime
 
@@ -286,6 +287,53 @@ class Poll(unittest.TestCase):
         self.runner.wait = 0.4
         thread, _ = self.play(lambda connection, results: (diaweb.fetch(connection, TARGET), connection.close()))
         self.assertEqual(self.send().outcome, "incomplete")
+
+    def test_a_wrong_path_or_method_does_not_count(self):
+        self.runner.wait = 0.4
+
+        def script(connection, results):
+            results.append(diaweb.fetch(connection, TARGET.replace("/d/", "/wrong/"))[0])
+            connection.write(b"POST /d/?page=result&StartDate=01%2F02%2F2026&EndDate=01%2F02%2F2026 HTTP/1.1\r\n"
+                             b"Host: h\r\nContent-Length: 0\r\n\r\n")
+            results.append(int(diaweb.read_head(connection, 2)[0].split(" ")[1]))
+        thread, results = self.play(script)
+        result = self.send()
+        thread.join(5)
+        self.assertEqual(result.outcome, "no-answer")
+        self.assertEqual(results, [404, 405])
+        self.assertIn("/wrong/", " ".join(result.notes))
+        self.assertEqual(self.runner.taken, set())
+
+    def test_failed_write_of_an_answer_waits_for_a_new_connection(self):
+        newer_near, newer_far = link.pair()
+        self.extra.append(newer_near)
+        write, failed = self.near.write, []
+
+        def broken(data):
+            if not failed:
+                failed.append(True)
+                raise link.LinkClosed("The connection failed.")
+            write(data)
+        self.near.write = broken
+        first, _ = self.play(lambda connection, results: diaweb.fetch(connection, TARGET))
+        second, more = self.play(self.poll(), newer_far)
+        outcome = self.send()
+        first.join(5)
+        second.join(5)
+        self.assertEqual((outcome.outcome, more), ("accepted", [200, 200]))
+        self.assertEqual(self.runner.taken, {"S1"})
+
+    def test_wait_for_a_new_connection_ends_with_the_time_limit_of_the_case(self):
+        def slow(seconds):
+            time.sleep(min(seconds, 4))
+            raise link.LinkTimeout("No middleware connected.")
+        self.runner.open_link = slow
+        self.runner.link.deadline = time.monotonic() + 0.5
+        self.play(lambda connection, results: (diaweb.fetch(connection, TARGET), connection.close()))
+        started = time.monotonic()
+        with self.assertRaises(link.LimitReached):
+            self.send()
+        self.assertLess(time.monotonic() - started, 2)
 
     def test_earlier_case_is_noted(self):
         self.runner.earlier = self.runner.taken = {"S1"}

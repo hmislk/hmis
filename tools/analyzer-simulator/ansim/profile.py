@@ -153,6 +153,9 @@ class Profile:
             for step in case["steps"]:
                 check_keys("step", step, "%s, case %s, step" % (where, case_id))
                 self.check_sample(case_id, step, "%s, case %s" % (where, case_id))
+                if self.options.get("answer") == "ack-bytes" and step.get("message") == "query":
+                    raise SimError("%s, case %s: a profile with the answer mode ack-bytes cannot ask for orders. "
+                                   "Write notPossible with the reason." % (where, case_id))
             self.build(case_id, Values())
         for kind in self.data["peer"]:
             self.build_peer(kind, "1", "1", Values())
