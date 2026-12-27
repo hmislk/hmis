@@ -179,6 +179,18 @@ public class AnalyzerMessageRecordingTest {
     }
 
     @Test
+    public void anEmptyElementCountsAsAResultThatIsNotSaved() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA", "K"));
+        Response r = sendResults("HumaLyte", "[" + record("100", "NA", "136") + ",null," + record("100", "K", "4.1") + "]");
+        assertEquals(500, r.getStatus(), "the answer is as before");
+        AnalyzerMessage m = store.only();
+        assertEquals(AnalyzerMessageStatus.PARTIAL, m.getStatus());
+        assertEquals(3, m.getResultCount());
+        assertEquals(2, m.getSavedCount());
+        assertTrue(m.getErrorText().startsWith("NullPointerException"), m.getErrorText());
+    }
+
+    @Test
     public void wrongLoginOrUnreadableBodyMakesNoRow() {
         kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "GLU"));
         assertEquals(401, mw.receivePatientResults(bundle("BA400", "wrong", "[]")).getStatus());

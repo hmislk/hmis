@@ -273,11 +273,9 @@ public class MiddlewareController {
             boolean allTimed = true;
             if (records != null) {
                 for (ResultsRecord rr : records) {
-                    if (rr == null) {
-                        continue;
-                    }
+                    // an empty element counts: it is received and it is never saved
                     count++;
-                    if (rr.getResultDateTime() == null || rr.getResultDateTime().trim().isEmpty()) {
+                    if (rr == null || rr.getResultDateTime() == null || rr.getResultDateTime().trim().isEmpty()) {
                         allTimed = false;
                     }
                 }
