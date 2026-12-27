@@ -11,6 +11,7 @@ package com.divudi.bean.common;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.DepartmentMachine;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.facade.DepartmentMachineFacade;
@@ -148,30 +149,17 @@ public class DepartmentMachineController implements Serializable {
     }
 
     public DepartmentMachine findDepartmentMachine(Department department, Machine machine, boolean createNewIfNotFound) {
+        return findDepartmentMachine(department, machine, createNewIfNotFound, null);
+    }
+
+    public DepartmentMachine findDepartmentMachine(Department department, Machine machine, boolean createNewIfNotFound, WebUser creater) {
         if (department == null) {
             return null;
         }
         if (machine == null) {
             return null;
         }
-        Map parameters = new HashMap();
-        String jpql = "select dm "
-                + " from DepartmentMachine dm "
-                + " where dm.retired=:ret "
-                + " and dm.department=:dep "
-                + " and dm.setMachine=:ma ";
-        parameters.put("dep", department);
-        parameters.put("ma", machine);
-        DepartmentMachine dm = ejbFacade.findFirstByJpql(jpql, parameters);
-        if (dm == null) {
-            if (createNewIfNotFound) {
-                dm = new DepartmentMachine();
-                dm.setDepartment(department);
-                dm.setMachine(machine);
-                ejbFacade.create(dm);
-            }
-        }
-        return dm;
+        return ejbFacade.findOrCreate(department, machine, creater, createNewIfNotFound);
     }
 
     public void setCurrent(DepartmentMachine current) {
