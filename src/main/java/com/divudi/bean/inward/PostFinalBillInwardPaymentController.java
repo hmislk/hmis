@@ -824,9 +824,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
 
         getBillFacade().create(cb);
         cancelBillItems(cb);
-        getCurrent().setCancelled(true);
-        getCurrent().setCancelledBill(cb);
-        getBilledBillFacade().edit(getCurrent());
+        inwardPaymentService.markBillCancelled(getCurrent(), cb);
 
         paymentService.createPayment(
                 cb,
@@ -913,9 +911,7 @@ public class PostFinalBillInwardPaymentController implements Serializable, Contr
         getBillFacade().edit(getRefundCurrent());
         saveRefundBillItem();
 
-        getOriginalBillToRefund().setRefunded(true);
-        getOriginalBillToRefund().setRefundedBill(getRefundCurrent());
-        getBillFacade().edit(getOriginalBillToRefund());
+        inwardPaymentService.markBillRefunded(getOriginalBillToRefund(), getRefundCurrent());
 
         printPreview = true;
 
