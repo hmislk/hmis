@@ -403,101 +403,87 @@
                         </div>
 
                         <p:dataTable id="tbl"
-                                     value="#{pharmacyReportController.pharmacyRows}" var="bi">
+                                     value="#{pharmacyReportController.goodInTransitRows}" var="bi">
                             <p:column headerText="Bill No.">
                                 <f:facet name="header">
                                     <h:outputLabel value="Bill No."/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.bill.deptId}"/>
+                                <h:outputLabel value="#{bi.billDeptId}"/>
                             </p:column>
                             <p:column headerText="Staff">
                                 <f:facet name="header">
                                     <h:outputLabel value="Staff"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.bill.toStaff.person.name}"/>
+                                <h:outputLabel value="#{bi.staffName}"/>
                             </p:column>
                             <p:column headerText="Item">
                                 <f:facet name="header">
                                     <h:outputLabel value="Item"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.item.name}"/>
+                                <h:outputLabel value="#{bi.itemName}"/>
                             </p:column>
                             <p:column headerText="Code">
                                 <f:facet name="header">
                                     <h:outputLabel value="Code"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.item.code}"/>
+                                <h:outputLabel value="#{bi.itemCode}"/>
                             </p:column>
                             <p:column headerText="Dosage Form">
-                                <h:outputLabel value="#{bi.billItem.item.dosageForm != null ? bi.billItem.item.dosageForm.name : ''}"/>
+                                <h:outputLabel value="#{bi.dosageFormName}"/>
                             </p:column>
                             <p:column headerText="Stock"
-                                      sortBy="#{bi.billItem.pharmaceuticalBillItem.qty}"
+                                      sortBy="#{bi.qty}"
                                       styleClass="text-end">
                                 <f:facet name="header">
                                     <h:outputLabel value="Stock"/>
                                 </f:facet>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType eq 'pending' or pharmacyReportController.reportType eq 'accepted'}">
-                                    <!-- For pending and accepted items, show remaining/received quantity from maps -->
-                                    <h:outputText value="#{pharmacyReportController.billItemRemainingQuantities[bi.billItem.id]}">
+                                <h:outputText value="#{bi.displayQty}">
+                                    <f:convertNumber pattern="#,##0.##" />
+                                </h:outputText>
+                                <h:panelGroup rendered="#{bi.packDetailsShown}">
+                                    <h:outputText value=" (" />
+                                    <h:outputText value="#{bi.packQty}">
                                         <f:convertNumber pattern="#,##0.##" />
                                     </h:outputText>
-                                </h:panelGroup>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType ne 'pending' and pharmacyReportController.reportType ne 'accepted'}">
-                                    <!-- For other report types, show total issued quantity -->
-                                    <h:panelGroup rendered="#{bi.billItem.item.class eq 'class com.divudi.core.entity.pharmacy.Ampp'}">
-                                        <h:outputText value="#{commonFunctionsProxy.abs(bi.billItem.qty * bi.billItem.billItemFinanceDetails.unitsPerPack)}">
-                                            <f:convertNumber pattern="#,##0.##" />
-                                        </h:outputText>
-                                        <h:outputText value=" (" />
-                                        <h:outputText value="#{commonFunctionsProxy.abs(bi.billItem.qty)}">
-                                            <f:convertNumber pattern="#,##0.##" />
-                                        </h:outputText>
-                                        <h:outputText value=" pack x " />
-                                        <h:outputText value="#{bi.billItem.billItemFinanceDetails.unitsPerPack}">
-                                            <f:convertNumber pattern="#,##0.##" />
-                                        </h:outputText>
-                                        <h:outputText value=")" />
-                                    </h:panelGroup>
-                                    <h:panelGroup rendered="#{bi.billItem.item.class ne 'class com.divudi.core.entity.pharmacy.Ampp'}">
-                                        <h:outputText value="#{commonFunctionsProxy.abs(bi.billItem.pharmaceuticalBillItem.qty)}">
-                                            <f:convertNumber pattern="#,##0.##" />
-                                        </h:outputText>
-                                    </h:panelGroup>
+                                    <h:outputText value=" pack x " />
+                                    <h:outputText value="#{bi.unitsPerPack}">
+                                        <f:convertNumber pattern="#,##0.##" />
+                                    </h:outputText>
+                                    <h:outputText value=")" />
                                 </h:panelGroup>
                             </p:column>
                             <p:column headerText="Expiry"
-                                      sortBy="#{bi.billItem.pharmaceuticalBillItem.itemBatch.dateOfExpire}">
+                                      sortBy="#{bi.dateOfExpire}">
                                 <f:facet name="header">
                                     <h:outputLabel value="Expiry"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.pharmaceuticalBillItem.itemBatch.dateOfExpire}">
+                                <h:outputLabel value="#{bi.dateOfExpire}">
                                     <f:convertDateTime timeZone="Asia/Colombo"
                                                        pattern="#{sessionController.applicationPreference.shortDateFormat}"/>
                                 </h:outputLabel>
                             </p:column>
                             <p:column headerText="From Department"
-                                      sortBy="#{bi.billItem.bill.fromDepartment.name}">
+                                      sortBy="#{bi.fromDepartmentName}">
                                 <f:facet name="header">
                                     <h:outputLabel value="From Department"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.bill.fromDepartment.name}">
+                                <h:outputLabel value="#{bi.fromDepartmentName}">
                                 </h:outputLabel>
                             </p:column>
                              <p:column 
-                                      sortBy="#{bi.billItem.bill.toDepartment.name}">
+                                      sortBy="#{bi.toDepartmentName}">
                                 <f:facet name="header">
                                     <h:outputLabel value="To Department"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.bill.toDepartment.name}">
+                                <h:outputLabel value="#{bi.toDepartmentName}">
                                 </h:outputLabel>
                             </p:column>
                             <p:column headerText="Issued Date"
-                                      sortBy="#{bi.billItem.bill.createdAt}">
+                                      sortBy="#{bi.billCreatedAt}">
                                 <f:facet name="header">
                                     <h:outputLabel value="Issued Date"/>
                                 </f:facet>
-                                <h:outputLabel value="#{bi.billItem.bill.createdAt}">
+                                <h:outputLabel value="#{bi.billCreatedAt}">
                                     <f:convertDateTime timeZone="Asia/Colombo"
                                                        pattern="#{sessionController.applicationPreference.shortDateFormat}"/>
                                 </h:outputLabel>
@@ -507,18 +493,9 @@
                                 <f:facet name="header">
                                     <h:outputLabel value="Retail Sale Value"/>
                                 </f:facet>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType eq 'pending' or pharmacyReportController.reportType eq 'accepted'}">
-                                    <!-- For pending and accepted items, show remaining/received retail value from maps -->
-                                    <h:outputLabel value="#{pharmacyReportController.billItemRemainingRetailValues[bi.billItem.id]}">
-                                        <f:convertNumber pattern="#,##0.00"/>
-                                    </h:outputLabel>
-                                </h:panelGroup>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType ne 'pending' and pharmacyReportController.reportType ne 'accepted'}">
-                                    <!-- For other report types, show total issued retail value -->
-                                    <h:outputLabel value="#{commonFunctionsProxy.abs(bi.billItem.billItemFinanceDetails.valueAtRetailRate)}">
-                                        <f:convertNumber pattern="#,##0.00"/>
-                                    </h:outputLabel>
-                                </h:panelGroup>
+                                <h:outputLabel value="#{bi.displayRetailValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputLabel>
                                 <f:facet name="footer">
                                     <h:outputText value="#{pharmacyReportController.totalRetailValue}" styleClass="text-end">
                                         <f:convertNumber pattern="#,##0.00"/>
@@ -530,18 +507,9 @@
                                 <f:facet name="header">
                                     <h:outputLabel value="Purchase Value"/>
                                 </f:facet>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType eq 'pending' or pharmacyReportController.reportType eq 'accepted'}">
-                                    <!-- For pending and accepted items, show remaining/received purchase value from maps -->
-                                    <h:outputLabel value="#{pharmacyReportController.billItemRemainingPurchaseValues[bi.billItem.id]}">
-                                        <f:convertNumber pattern="#,##0.00"/>
-                                    </h:outputLabel>
-                                </h:panelGroup>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType ne 'pending' and pharmacyReportController.reportType ne 'accepted'}">
-                                    <!-- For other report types, show total issued purchase value -->
-                                    <h:outputLabel value="#{commonFunctionsProxy.abs(bi.billItem.billItemFinanceDetails.valueAtPurchaseRate)}">
-                                        <f:convertNumber pattern="#,##0.00"/>
-                                    </h:outputLabel>
-                                </h:panelGroup>
+                                <h:outputLabel value="#{bi.displayPurchaseValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputLabel>
                                 <f:facet name="footer">
                                     <h:outputText value="#{pharmacyReportController.totalPurchaseValue}" styleClass="text-end">
                                         <f:convertNumber pattern="#,##0.00"/>
@@ -553,18 +521,9 @@
                                 <f:facet name="header">
                                     <h:outputLabel value="Cost Value"/>
                                 </f:facet>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType eq 'pending' or pharmacyReportController.reportType eq 'accepted'}">
-                                    <!-- For pending and accepted items, show remaining/received cost value from maps -->
-                                    <h:outputLabel value="#{pharmacyReportController.billItemRemainingCostValues[bi.billItem.id]}">
-                                        <f:convertNumber pattern="#,##0.00"/>
-                                    </h:outputLabel>
-                                </h:panelGroup>
-                                <h:panelGroup rendered="#{pharmacyReportController.reportType ne 'pending' and pharmacyReportController.reportType ne 'accepted'}">
-                                    <!-- For other report types, show total issued cost value -->
-                                    <h:outputLabel value="#{commonFunctionsProxy.abs(bi.billItem.billItemFinanceDetails.valueAtCostRate)}">
-                                        <f:convertNumber pattern="#,##0.00"/>
-                                    </h:outputLabel>
-                                </h:panelGroup>
+                                <h:outputLabel value="#{bi.displayCostValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputLabel>
                                 <f:facet name="footer">
                                     <h:outputText value="#{pharmacyReportController.totalCostValue}" styleClass="text-end">
                                         <f:convertNumber pattern="#,##0.00"/>
@@ -575,7 +534,7 @@
                                 <f:facet name="header">
                                     <h:outputLabel value="Comments"/>
                                 </f:facet>
-                                 <h:outputLabel value="#{bi.billItem.bill.comments}">
+                                 <h:outputLabel value="#{bi.comments}">
                                 </h:outputLabel>
                             </p:column>
                             <p:column headerText="Action">
@@ -588,7 +547,7 @@
                                     ajax="false"
                                     class="mx-1"
                                     icon="pi pi-eye"
-                                    action="#{billSearch.navigateToViewBillByAtomicBillTypeByBillId(bi.billItem.bill.id)}" >
+                                    action="#{billSearch.navigateToViewBillByAtomicBillTypeByBillId(bi.billId)}" >
                                 </p:commandButton>
                             </p:column>
                         </p:dataTable>
