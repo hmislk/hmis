@@ -601,7 +601,14 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         Bill approved = findPairedTransferRequestBill(original);
-        if (approved == null || approved.getId() == null || approved.isRetired()) {
+        if (approved != null && approved.getId() != null) {
+            approved = billFacade.findWithoutCache(approved.getId());
+        }
+        // An approval interrupted between its saves leaves the approved bill without
+        // the link back, and a cancellation from it would miss the original.
+        if (approved == null || approved.getId() == null || approved.isRetired()
+                || approved.getReferenceBill() == null
+                || !originalBillId.equals(approved.getReferenceBill().getId())) {
             return viewRequestByBillId(originalBillId);
         }
         return viewRequestByBillId(approved.getId());
@@ -1131,6 +1138,16 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("This transfer request cannot be cancelled - it has already been issued.");
             return "";
         }
+        // Cancelling from the approved bill: build the cancellation from the original
+        // and save the original first, so that an interruption still shows the
+        // cancellation in the requesting department's list (#27356).
+        Bill shownBill = bill;
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST
+                && paired != null
+                && paired.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            bill = paired;
+            paired = shownBill;
+        }
         CancelledBill cb = pharmacyCreateCancelBill();
         cb.setBillTypeAtomic(BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
         // pharmacyCreateCancelBill() builds the record with Bill.copy(), which does
@@ -1176,6 +1193,7 @@ public class PharmacyBillSearch implements Serializable {
             paired.setCancelledBill(cb);
             billFacade.edit(paired);
         }
+        bill = shownBill;
         // Session-scoped: clear so this comment is not reused for the next cancellation.
         comment = null;
         JsfUtil.addSuccessMessage("Transfer Request Cancelled Successfully");
