@@ -2774,9 +2774,7 @@ public class InwardSearch implements Serializable {
             //Copy & paste
             getBillFacade().create(cb);
             cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit(getBill());
+            inwardPaymentService.markBillCancelled(getBill(), cb);
             clearOriginalRefundedFlagIfNoActiveRefunds(getBill());
 
             List<Payment> payments = createReversalPayments(cb, getBill(), cb.getPaymentMethod());
