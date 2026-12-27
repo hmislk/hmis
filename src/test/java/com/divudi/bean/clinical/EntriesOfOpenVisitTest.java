@@ -124,6 +124,32 @@ class EntriesOfOpenVisitTest {
         assertSavedInSecondVisit(entry);
     }
 
+    /** The earlier visit can be a visit of the same patient, so the patient alone does not show the fault. */
+    @Test
+    void firstInvestigationOfTheNextVisitOfTheSamePatient() {
+        second.setPatient(first.getPatient());
+        visits.setCurrent(first);
+        visits.getEncounterInvestigation();
+        visits.setCurrent(second);
+        visits.fillCurrentEncounterLists(second);
+        ClinicalFindingValue entry = visits.getEncounterInvestigation();
+        entry.setItemValue(new Investigation());
+        visits.addEncounterInvestigation();
+        assertSavedInSecondVisit(entry);
+    }
+
+    @Test
+    void firstInvestigationOfTheNextAdmissionOfTheSamePatient() {
+        second.setPatient(first.getPatient());
+        admissions.setCurrent(first);
+        admissions.getEncounterInvestigation();
+        admissions.setCurrent(second);
+        ClinicalFindingValue entry = admissions.getEncounterInvestigation();
+        entry.setItemValue(new Investigation());
+        admissions.addEncounterInvestigation();
+        assertSavedInSecondVisit(entry);
+    }
+
     @Test
     void procedureOfTheVisitPage() {
         visits.setCurrent(first);
