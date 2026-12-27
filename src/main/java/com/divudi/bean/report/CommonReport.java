@@ -2772,6 +2772,10 @@ public class CommonReport implements Serializable {
      * the totals. One query for the whole list (#26378).
      */
     private void addPaymentSplit(BillsTotals totals) {
+        addPaymentSplit(totals, paymentFacade);
+    }
+
+    static void addPaymentSplit(BillsTotals totals, PaymentFacade paymentFacade) {
         if (totals == null || totals.getBills() == null) {
             return;
         }
@@ -2793,6 +2797,24 @@ public class CommonReport implements Serializable {
         for (Payment p : payments) {
             totals.addSplit(p.getBill().getId(), p.getPaymentMethod(), p.getPaidValue());
         }
+    }
+
+    /**
+     * Adds the Agent bookings that the cashier paid back from the drawer to the
+     * channel cancel or refund list and its totals. A bill has one method, so
+     * each bill is added once. The amounts of a Multiple Payment Methods bill
+     * come later, from its Payment rows (addPaymentSplit). A bill given back to
+     * the agent balance (method Agent) stays in the agent list (#26470, #27367).
+     */
+    private void addAgentPayBacks(BillsTotals totals, Bill billClass) {
+        PaymentMethod[] methods = {PaymentMethod.Cash, PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip, PaymentMethod.MultiplePaymentMethods};
+        for (PaymentMethod pm : methods) {
+            totals.getBills().addAll(userBillsOwn(billClass, BillType.ChannelAgent, pm, getWebUser(), getDepartment()));
+        }
+        totals.setCash(totals.getCash() + calValue(billClass, BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
+        totals.setCard(totals.getCard() + calValue(billClass, BillType.ChannelAgent, PaymentMethod.Card, getWebUser(), getDepartment()));
+        totals.setCheque(totals.getCheque() + calValue(billClass, BillType.ChannelAgent, PaymentMethod.Cheque, getWebUser(), getDepartment()));
+        totals.setSlip(totals.getSlip() + calValue(billClass, BillType.ChannelAgent, PaymentMethod.Slip, getWebUser(), getDepartment()));
     }
 
     private double calValue(Bill billClass, BillType billType, PaymentMethod paymentMethod,
@@ -3984,27 +4006,23 @@ public class CommonReport implements Serializable {
             getChannelBilledAgent().setCredit(calValue(new BilledBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
 
             getChannelCancells().setBills(userBillsOwn(new CancelledBill(), btys, getWebUser(), getDepartment()));
-            getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
-            // An Agent booking cancelled with Multiple Payment Methods: addPaymentSplit below adds its Payment rows to the method columns (#26470)
-            getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.MultiplePaymentMethods, getWebUser(), getDepartment()));
             getChannelCancells().setCard(calValue(new CancelledBill(), btys, PaymentMethod.Card, getWebUser(), getDepartment()));
             getChannelCancells().setCash(calValue(new CancelledBill(), btys, PaymentMethod.Cash, getWebUser(), getDepartment()));
-            getChannelCancells().setCash(getChannelCancells().getCash() + calValue(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelCancells().setCheque(calValue(new CancelledBill(), btys, PaymentMethod.Cheque, getWebUser(), getDepartment()));
             //getChannelCancells().setCredit(calValue(new CancelledBill(), BillType.ChannelCash, PaymentMethod.Credit, getWebUser(), getDepartment()));
             getChannelCancells().setSlip(calValue(new CancelledBill(), btys, PaymentMethod.Slip, getWebUser(), getDepartment()));
+            addAgentPayBacks(getChannelCancells(), new CancelledBill());
 
             getChannelCancellsAgent().setBills(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
             getChannelCancellsAgent().setCredit(calValue(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
 
             getChannelRefunds().setBills(userBillsOwn(new RefundBill(), btys, getWebUser(), getDepartment()));
-            getChannelRefunds().getBills().addAll(userBillsOwn(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelRefunds().setCard(calValue(new RefundBill(), btys, PaymentMethod.Card, getWebUser(), getDepartment()));
             getChannelRefunds().setCash(calValue(new RefundBill(), btys, PaymentMethod.Cash, getWebUser(), getDepartment()));
-            getChannelRefunds().setCash(getChannelRefunds().getCash() + calValue(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelRefunds().setCheque(calValue(new RefundBill(), btys, PaymentMethod.Cheque, getWebUser(), getDepartment()));
             //getChannelRefunds().setCredit(calValue(new RefundBill(), BillType.ChannelCash, PaymentMethod.Credit, getWebUser(), getDepartment()));
             getChannelRefunds().setSlip(calValue(new RefundBill(), btys, PaymentMethod.Slip, getWebUser(), getDepartment()));
+            addAgentPayBacks(getChannelRefunds(), new RefundBill());
 
             getChannelRefundsAgent().setBills(userBillsOwn(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
             getChannelRefundsAgent().setCredit(calValue(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
@@ -4662,27 +4680,23 @@ public class CommonReport implements Serializable {
             getChannelBilledAgent().setCredit(calValue(new BilledBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
 
             getChannelCancells().setBills(userBillsOwn(new CancelledBill(), btys, getWebUser(), getDepartment()));
-            getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
-            // An Agent booking cancelled with Multiple Payment Methods: addPaymentSplit below adds its Payment rows to the method columns (#26470)
-            getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.MultiplePaymentMethods, getWebUser(), getDepartment()));
             getChannelCancells().setCard(calValue(new CancelledBill(), btys, PaymentMethod.Card, getWebUser(), getDepartment()));
             getChannelCancells().setCash(calValue(new CancelledBill(), btys, PaymentMethod.Cash, getWebUser(), getDepartment()));
-            getChannelCancells().setCash(getChannelCancells().getCash() + calValue(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelCancells().setCheque(calValue(new CancelledBill(), btys, PaymentMethod.Cheque, getWebUser(), getDepartment()));
             //getChannelCancells().setCredit(calValue(new CancelledBill(), BillType.ChannelCash, PaymentMethod.Credit, getWebUser(), getDepartment()));
             getChannelCancells().setSlip(calValue(new CancelledBill(), btys, PaymentMethod.Slip, getWebUser(), getDepartment()));
+            addAgentPayBacks(getChannelCancells(), new CancelledBill());
 
             getChannelCancellsAgent().setBills(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
             getChannelCancellsAgent().setCredit(calValue(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
 
             getChannelRefunds().setBills(userBillsOwn(new RefundBill(), btys, getWebUser(), getDepartment()));
-            getChannelRefunds().getBills().addAll(userBillsOwn(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelRefunds().setCard(calValue(new RefundBill(), btys, PaymentMethod.Card, getWebUser(), getDepartment()));
             getChannelRefunds().setCash(calValue(new RefundBill(), btys, PaymentMethod.Cash, getWebUser(), getDepartment()));
-            getChannelRefunds().setCash(getChannelRefunds().getCash() + calValue(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelRefunds().setCheque(calValue(new RefundBill(), btys, PaymentMethod.Cheque, getWebUser(), getDepartment()));
             //getChannelRefunds().setCredit(calValue(new RefundBill(), BillType.ChannelCash, PaymentMethod.Credit, getWebUser(), getDepartment()));
             getChannelRefunds().setSlip(calValue(new RefundBill(), btys, PaymentMethod.Slip, getWebUser(), getDepartment()));
+            addAgentPayBacks(getChannelRefunds(), new RefundBill());
 
             getChannelRefundsAgent().setBills(userBillsOwn(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
             getChannelRefundsAgent().setCredit(calValue(new RefundBill(), BillType.ChannelAgent, PaymentMethod.Agent, getWebUser(), getDepartment()));
@@ -6703,7 +6717,6 @@ public class CommonReport implements Serializable {
         list2.add(channelBilledProPayment);
         list2.add(channelCancells);
         list2.add(channelRefunds);
-        list2.add(channelBilledProPayment);
         list2.add(channelRefundsProPayment);
         list2.add(channelCancellProPayment);
         list2.add(channelBilledIncome);
@@ -6823,7 +6836,6 @@ public class CommonReport implements Serializable {
         list2.add(channelBilledProPayment);
         list2.add(channelCancells);
         list2.add(channelRefunds);
-        list2.add(channelBilledProPayment);
         list2.add(channelRefundsProPayment);
         list2.add(channelCancellProPayment);
         list2.add(channelBilledIncome);

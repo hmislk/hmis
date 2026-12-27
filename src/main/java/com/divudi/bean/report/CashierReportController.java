@@ -23,9 +23,11 @@ import com.divudi.core.entity.AuditEvent;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.CancelledBill;
+import com.divudi.core.entity.Department;
 import com.divudi.core.entity.RefundBill;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.WebUserFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.CommonFunctions;
@@ -76,6 +78,8 @@ public class CashierReportController implements Serializable {
     private WebUserFacade webUserFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private PaymentFacade paymentFacade;
     private WebUser currentCashier;
     @Temporal(TemporalType.TIMESTAMP)
     private Date fromDate;
@@ -739,6 +743,9 @@ public class CashierReportController implements Serializable {
         newB.setName(billType.getLabel() + " " + suffix);
         for (Object o : userBillTotalsWithPaymentMethods(webUser, bill, billType)) {
             PaymentMethodValue pmv = (PaymentMethodValue) o;
+            if (pmv.getPaymentMethod() == null) {
+                continue;
+            }
             switch (pmv.getPaymentMethod()) {
                 case Card:
                     newB.setCard(pmv.getAmount());
@@ -787,13 +794,51 @@ public class CashierReportController implements Serializable {
     }
 
     private BillsTotals createRowAgent(BillType billType, String suffix, Bill bill, WebUser webUser) {
-        BillsTotals newB = new BillsTotals();
-        newB.setName(billType.getLabel() + " " + suffix);
-        newB.setCash(calTotalValueOwn(webUser, bill, PaymentMethod.Cash, billType));
-        finalCashTot += newB.getCash();
-
+        BillsTotals newB = calculateBillTotalsByPaymentMethod(billType, suffix, bill, webUser);
+        addPaymentSplit(newB, billType, bill, webUser, null);
         return newB;
 
+    }
+
+    /**
+     * Adds the Payment rows of the Multiple Payment Methods bills to the method
+     * columns of the row and to the final totals (#27367).
+     *
+     * @param department only bills of this department; null for the whole institution
+     */
+    private void addPaymentSplit(BillsTotals row, BillType billType, Bill billClass, WebUser webUser, Department department) {
+        String sql = "select b from Bill b where type(b)=:bill and b.creater=:cret "
+                + " and b.paymentMethod=:payMethod "
+                + " and b.institution=:ins "
+                + " and b.retired=false "
+                + " and b.billType=:billTp and b.createdAt between :fromDate and :toDate ";
+        Map<String, Object> m = new HashMap<>();
+        if (department != null) {
+            sql += " and b.department=:dep ";
+            m.put("dep", department);
+        }
+        m.put("toDate", getToDate());
+        m.put("fromDate", getFromDate());
+        m.put("billTp", billType);
+        m.put("payMethod", PaymentMethod.MultiplePaymentMethods);
+        m.put("bill", billClass.getClass());
+        m.put("cret", webUser);
+        m.put("ins", getSessionController().getInstitution());
+
+        BillsTotals split = new BillsTotals();
+        split.setBills(getBillFacade().findByJpql(sql, m, TemporalType.TIMESTAMP));
+        CommonReport.addPaymentSplit(split, paymentFacade);
+
+        row.setCard(row.getCard() + split.getCard());
+        finalCardTot += split.getCard();
+        row.setCash(row.getCash() + split.getCash());
+        finalCashTot += split.getCash();
+        row.setCheque(row.getCheque() + split.getCheque());
+        finalChequeTot += split.getCheque();
+        row.setCredit(row.getCredit() + split.getCredit());
+        finalCreditTot += split.getCredit();
+        row.setSlip(row.getSlip() + split.getSlip());
+        finalSlipTot += split.getSlip();
     }
 
     private BillsTotals createRowWithoutPro(BillType billType, String suffix, Bill bill, WebUser webUser) {
@@ -908,12 +953,17 @@ public class CashierReportController implements Serializable {
                 }
 
                 BillsTotals newR = createRow(BillType.ChannelAgent, "Refunded", new RefundBill(), webUser);
+                addPaymentSplit(newR, BillType.ChannelAgent, new RefundBill(), webUser, getSessionController().getDepartment());
 
                 if (newR.getCard() != 0 || newR.getCash() != 0 || newR.getCheque() != 0 || newR.getCredit() != 0 || newR.getSlip() != 0) {
                     billls.add(newR);
                 }
 
+                uCard += (newC.getCard() + newR.getCard());
                 uCash += (newC.getCash() + newR.getCash());
+                uCheque += (newC.getCheque() + newR.getCheque());
+                uCredit += (newC.getCredit() + newR.getCredit());
+                uSlip += (newC.getSlip() + newR.getSlip());
 
                 //
                 //Cash In
@@ -1097,12 +1147,17 @@ public class CashierReportController implements Serializable {
                 }
 
                 BillsTotals newR = createRow(BillType.ChannelAgent, "Refunded", new RefundBill(), webUser);
+                addPaymentSplit(newR, BillType.ChannelAgent, new RefundBill(), webUser, getSessionController().getDepartment());
 
                 if (newR.getCard() != 0 || newR.getCash() != 0 || newR.getCheque() != 0 || newR.getCredit() != 0 || newR.getSlip() != 0) {
                     billls.add(newR);
                 }
 
+                uCard += (newC.getCard() + newR.getCard());
                 uCash += (newC.getCash() + newR.getCash());
+                uCheque += (newC.getCheque() + newR.getCheque());
+                uCredit += (newC.getCredit() + newR.getCredit());
+                uSlip += (newC.getSlip() + newR.getSlip());
 
                 //
                 //Cash In
@@ -1477,6 +1532,15 @@ public class CashierReportController implements Serializable {
 
                 }
 
+                //Agent bookings cancelled or refunded by the cashier, as in the detail report (#27367)
+                BillsTotals agentC = createRowAgent(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+                BillsTotals agentR = createRowAgent(BillType.ChannelAgent, "Refunded", new RefundBill(), webUser);
+                uCard += (agentC.getCard() + agentR.getCard());
+                uCash += (agentC.getCash() + agentR.getCash());
+                uCheque += (agentC.getCheque() + agentR.getCheque());
+                uCredit += (agentC.getCredit() + agentR.getCredit());
+                uSlip += (agentC.getSlip() + agentR.getSlip());
+
                 BillsTotals newSum = new BillsTotals();
                 newSum.setName("Total ");
                 newSum.setBold(true);
@@ -1529,6 +1593,15 @@ public class CashierReportController implements Serializable {
                 uSlip += (newB.getSlip() + newC.getSlip() + newR.getSlip());
 
             }
+
+            //Agent bookings cancelled or refunded by the cashier, as in the detail report (#27367)
+            BillsTotals agentC = createRowAgent(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+            BillsTotals agentR = createRowAgent(BillType.ChannelAgent, "Refunded", new RefundBill(), webUser);
+            uCard += (agentC.getCard() + agentR.getCard());
+            uCash += (agentC.getCash() + agentR.getCash());
+            uCheque += (agentC.getCheque() + agentR.getCheque());
+            uCredit += (agentC.getCredit() + agentR.getCredit());
+            uSlip += (agentC.getSlip() + agentR.getSlip());
 
             //Cash IN
             BillsTotals newIn = createRowInOut(BillType.CashIn, "Billed", new BilledBill(), webUser);
@@ -1647,7 +1720,9 @@ public class CashierReportController implements Serializable {
 
                 //channel agent bill cash cancel refund
                 BillsTotals newC = createRow(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+                addPaymentSplit(newC, BillType.ChannelAgent, new CancelledBill(), webUser, getSessionController().getDepartment());
                 BillsTotals newR = createRow(BillType.ChannelAgent, "Refunded", new RefundBill(), webUser);
+                addPaymentSplit(newR, BillType.ChannelAgent, new RefundBill(), webUser, getSessionController().getDepartment());
 
                 uCard += (newC.getCard() + newR.getCard());
                 uCash += (newC.getCash() + newR.getCash());
@@ -1932,39 +2007,6 @@ public class CashierReportController implements Serializable {
         temMap.put("cret", w);
         temMap.put("ins", getSessionController().getInstitution());
         return getBillFacade().findObjectByJpql(sql, temMap, TemporalType.TIMESTAMP);
-    }
-
-    //  New One  userBillTotalsWithPaymentMethods
-    @Deprecated
-    private double calTotalValueOwn(WebUser w, Bill billClass, PaymentMethod pM, BillType billType) {
-////        int day= Calendar.HOUR_OF_DAY(getToDate())- Calendar.DATE(getFromDate()) ;
-//        Date a;
-//        a = Calendar.Date.getToDate()-Date.getFromDate();
-//        int day2;
-//        day2 = Calendar.DAY_OF_YEAR(getToDate());
-//        if(day2>=2){
-//
-//            JsfUtil.addErrorMessage("Please Enter Blow 2 Days");
-//            return 0;
-//        }
-        String sql;
-        Map temMap = new HashMap();
-
-        sql = "select sum(b.netTotal+b.vat) from Bill b where type(b)=:bill and b.creater=:cret and "
-                + " b.paymentMethod= :payMethod  and b.institution=:ins"
-                + " and b.retired=false "
-                + " and b.billType= :billTp and b.createdAt between :fromDate and :toDate ";
-
-        temMap.put("toDate", getToDate());
-        temMap.put("fromDate", getFromDate());
-        temMap.put("billTp", billType);
-        temMap.put("payMethod", pM);
-        temMap.put("bill", billClass.getClass());
-        temMap.put("cret", w);
-        temMap.put("ins", getSessionController().getInstitution());
-
-        return getBillFacade().findDoubleByJpql(sql, temMap, TemporalType.TIMESTAMP);
-
     }
 
     private double calTotalValueForLoggedDepartment(WebUser w, Bill billClass, PaymentMethod pM, BillType billType) {
@@ -2460,8 +2502,13 @@ public class CashierReportController implements Serializable {
                 + " Bill b "
                 + " where b.retired=false "
                 + " and b.institution=:ins "
-                + " and b.billType in :btp "
+                + " and (b.billType in :btp "
+                + " or (b.billType=:agentBtp and type(b) in :payBackClasses and b.paymentMethod!=:agentPm)) "
                 + " and b.createdAt between :fromDate and :toDate";
+        //A cashier whose only bills are Agent bookings cancelled or refunded from the drawer
+        temMap.put("agentBtp", BillType.ChannelAgent);
+        temMap.put("payBackClasses", Arrays.asList(CancelledBill.class, RefundBill.class));
+        temMap.put("agentPm", PaymentMethod.Agent);
         temMap.put("toDate", getToDate());
         temMap.put("fromDate", getFromDate());
         temMap.put("btp", btpList);
