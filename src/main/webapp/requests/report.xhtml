@@ -27,7 +27,7 @@
             <ui:define name="content">
                 <h:outputStylesheet library="css" name="lab.css" ></h:outputStylesheet>
 
-                <h:panelGroup rendered="#{patientReportController.currentPatientReport eq null}"  >
+                <h:panelGroup rendered="#{patientReportController.currentPatientReport eq null and patientReportController.pendingReportNote eq null}"  >
                     <div style="text-align: center; top: 10%; margin-top: 20vh" class="d-flex justify-content-center">
                         <div class="card" style="width: 40vw">
                             <p style="font-size: 50px; font-weight: 700">No Such Report Found</p>
@@ -38,7 +38,7 @@
                     </div>
                 </h:panelGroup>
 
-                <h:panelGroup rendered="#{patientReportController.currentPatientReport ne null and not patientReportController.currentPatientReport.approved}"  >
+                <h:panelGroup rendered="#{patientReportController.pendingReportNote ne null}"  >
                     <na:pending_approval_note />
                 </h:panelGroup>
 

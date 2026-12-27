@@ -29,6 +29,7 @@ import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.InvestigationItem;
 import com.divudi.core.entity.lab.IxCal;
 import com.divudi.core.entity.lab.PatientInvestigation;
+import com.divudi.core.data.lab.PendingReportNote;
 import com.divudi.core.entity.lab.PatientReport;
 import com.divudi.core.entity.lab.PatientReportItemValue;
 import com.divudi.core.entity.lab.TestFlag;
@@ -180,6 +181,11 @@ public class PatientReportController implements Serializable {
     private String organismDuplicateMessage;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
+    /**
+     * Texts of the pending approval note for the report link and customer view
+     * pages. Set only when the report of that page is not approved.
+     */
+    private PendingReportNote pendingReportNote;
     /**
      * Report whose values {@link #loadedValues} holds.
      */
@@ -436,6 +442,9 @@ public class PatientReportController implements Serializable {
 
     public void preparePatientReportByIdForRequests() {
         currentPatientReport = null;
+        currentPtIx = null;
+        pendingReportNote = null;
+        rememberLoadedValues();
         if (encryptedPatientReportId == null) {
             return;
         }
@@ -452,7 +461,15 @@ public class PatientReportController implements Serializable {
             if (new Date().getTime() > decoded[1]) {
                 return; // link expired
             }
-            currentPatientReport = getFacade().find(decoded[0]);
+            PatientReport report = getFacade().find(decoded[0]);
+            if (report == null) {
+                return;
+            }
+            if (!Boolean.TRUE.equals(report.getApproved())) {
+                pendingReportNote = new PendingReportNote(report);
+                return;
+            }
+            currentPatientReport = report;
             rememberLoadedValues();
         }
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
@@ -474,6 +491,29 @@ public class PatientReportController implements Serializable {
         // it is no longer accepted.
         preparePatientReportByIdForRequests();
         setShowBackground(true);
+    }
+
+    /**
+     * Keeps the current report for a customer view page only while it is
+     * approved. If it is not, the page gets the pending approval note.
+     */
+    public void prepareReportForCustomerView() {
+        if (currentPatientReport == null) {
+            return;
+        }
+        pendingReportNote = null;
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                && isPatientReportApprovedInDatabase(currentPatientReport)) {
+            return;
+        }
+        pendingReportNote = new PendingReportNote(currentPatientReport);
+        currentPatientReport = null;
+        currentPtIx = null;
+        rememberLoadedValues();
+    }
+
+    public PendingReportNote getPendingReportNote() {
+        return pendingReportNote;
     }
 
     private String reportLinkToken(PatientReport r) {
