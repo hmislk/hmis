@@ -12,9 +12,9 @@ public final class DeactivationQuestion {
 
     private final Long itemId;
     private final String itemName;
-    private final double stockQty;
+    private final Double stockQty;
 
-    DeactivationQuestion(Long itemId, String itemName, double stockQty) {
+    DeactivationQuestion(Long itemId, String itemName, Double stockQty) {
         this.itemId = itemId;
         this.itemName = itemName;
         this.stockQty = stockQty;
@@ -34,11 +34,16 @@ public final class DeactivationQuestion {
         return itemName;
     }
 
-    public double getStockQty() {
+    public Double getStockQty() {
         return stockQty;
     }
 
     public boolean isStockRemaining() {
-        return Math.abs(stockQty) > 0.000001;
+        return stockQty != null && Math.abs(stockQty) > 0.000001;
+    }
+
+    /** The stock could not be read. This is not the same as no stock. */
+    public boolean isStockUnknown() {
+        return stockQty == null;
     }
 }

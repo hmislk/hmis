@@ -1952,8 +1952,7 @@ public class AmpController implements Serializable {
      */
     public void onToggleStatusClick(String shownItemId, String shownInactive) {
         Amp item = current;
-        if (item == null || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, shownInactive)) {
-            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+        if (!mayChangeStatus(item, shownItemId, shownInactive)) {
             return;
         }
         if (item.isInactive()) {
@@ -1963,14 +1962,37 @@ public class AmpController implements Serializable {
         openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(), stockForDialog(item)));
     }
 
-    /** The stock for the dialog. If the query fails, the dialog opens without a quantity. */
-    double stockForDialog(Item item) {
+    /** The stock for the dialog, or null if it could not be read. */
+    Double stockForDialog(Item item) {
         try {
-            return fetchStockQty(item);
+            return readStockQty(item);
         } catch (RuntimeException e) {
             Logger.getLogger(AmpController.class.getName()).log(Level.WARNING, "The stock for the deactivation dialog could not be read", e);
-            return 0;
+            return null;
         }
+    }
+
+    /** Unlike {@link #fetchStockQty(Item)}, a failed query throws. It does not return 0. */
+    double readStockQty(Item item) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("i", item);
+        List<?> sums = getStockFacade().findLightsByJpqlStrict("select sum(s.stock) from Stock s where s.itemBatch.item=:i", m);
+        Object sum = sums.isEmpty() ? null : sums.get(0);
+        return sum == null ? 0 : ((Number) sum).doubleValue();
+    }
+
+    /** Refuses an old page or dialog, a retired item, and an item that is open for editing. */
+    private boolean mayChangeStatus(Amp item, String shownItemId, String shownInactive) {
+        if (item == null || item.isRetired()
+                || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, shownInactive)) {
+            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+            return false;
+        }
+        if (editable) {
+            JsfUtil.addErrorMessage("The item is open for editing. Save or cancel first. Nothing was done.");
+            return false;
+        }
+        return true;
     }
 
     void openDeactivationDialog(DeactivationQuestion question) {
@@ -1985,8 +2007,7 @@ public class AmpController implements Serializable {
      */
     public void confirmDeactivate(String shownItemId) {
         Amp item = current;
-        if (item == null || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, "false")) {
-            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+        if (!mayChangeStatus(item, shownItemId, "false")) {
             return;
         }
         saveStatus(item, true);

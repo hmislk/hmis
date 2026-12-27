@@ -536,6 +536,9 @@
                             </h:outputText>
                             <h:outputText value=". This is the total of all departments, with the stock that staff hold in transit."/>
                         </h:panelGroup>
+                        <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockUnknown}">
+                            <h:outputText value="The stock could not be read."/>
+                        </h:panelGroup>
                         <f:facet name="footer">
                             <p:commandButton id="btnDeactivateConfirm" value="Yes" icon="fas fa-check"
                                              action="#{ampController.confirmDeactivate(param.shownItemId)}"

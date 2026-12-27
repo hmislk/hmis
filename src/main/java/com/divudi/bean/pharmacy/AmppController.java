@@ -337,8 +337,7 @@ public class AmppController implements Serializable {
      */
     public void onToggleStatusClick(String shownItemId, String shownInactive) {
         Ampp item = current;
-        if (item == null || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, shownInactive)) {
-            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+        if (!mayChangeStatus(item, shownItemId, shownInactive)) {
             return;
         }
         if (item.isInactive()) {
@@ -346,7 +345,21 @@ public class AmppController implements Serializable {
             return;
         }
         openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(),
-                item.getAmp() == null ? 0 : ampController.stockForDialog(item.getAmp())));
+                item.getAmp() == null ? Double.valueOf(0) : ampController.stockForDialog(item.getAmp())));
+    }
+
+    /** Refuses an old page or dialog, a retired item, and an item that is open for editing. */
+    private boolean mayChangeStatus(Ampp item, String shownItemId, String shownInactive) {
+        if (item == null || item.isRetired()
+                || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, shownInactive)) {
+            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+            return false;
+        }
+        if (editable) {
+            JsfUtil.addErrorMessage("The item is open for editing. Save or cancel first. Nothing was done.");
+            return false;
+        }
+        return true;
     }
 
     void openDeactivationDialog(DeactivationQuestion question) {
@@ -361,8 +374,7 @@ public class AmppController implements Serializable {
      */
     public void confirmDeactivate(String shownItemId) {
         Ampp item = current;
-        if (item == null || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, "false")) {
-            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+        if (!mayChangeStatus(item, shownItemId, "false")) {
             return;
         }
         saveStatus(item, true);
@@ -391,8 +403,9 @@ public class AmppController implements Serializable {
                 "Ampp", action, item.getId());
 
         // Update DTO to reflect new status
-        if (selectedAmppDto != null && item.getId().equals(selectedAmppDto.getId())) {
-            selectedAmppDto.setInactive(item.isInactive());
+        AmppDto dto = selectedAmppDto;
+        if (dto != null && item.getId().equals(dto.getId())) {
+            dto.setInactive(item.isInactive());
         }
 
         // Refresh data to reflect changes

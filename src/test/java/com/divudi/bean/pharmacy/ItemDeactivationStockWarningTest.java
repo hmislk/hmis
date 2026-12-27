@@ -32,7 +32,7 @@ class ItemDeactivationStockWarningTest {
         DeactivationQuestion question;
 
         @Override
-        public double fetchStockQty(Item item) {
+        double readStockQty(Item item) {
             asked = item;
             reads++;
             if (duringRead != null) {
@@ -112,7 +112,7 @@ class ItemDeactivationStockWarningTest {
 
         assertEquals(0, controller.toggles);
         assertEquals(1L, question.getItemId());
-        assertEquals(12.5, question.getStockQty());
+        assertEquals(12.5, question.getStockQty(), 0);
         assertTrue(question.isStockRemaining());
 
         controller.confirmDeactivate("1");
@@ -198,14 +198,17 @@ class ItemDeactivationStockWarningTest {
     }
 
     @Test
-    void theDialogOpensWithoutAQuantityWhenTheStockQueryFails() {
+    void theDialogSaysThatTheStockCouldNotBeRead() {
         FakeAmpController controller = new FakeAmpController();
         controller.setCurrent(amp(1L));
         controller.duringRead = () -> {
             throw new IllegalStateException("query failed");
         };
 
-        assertFalse(click(controller).isStockRemaining());
+        DeactivationQuestion question = click(controller);
+
+        assertTrue(question.isStockUnknown());
+        assertFalse(question.isStockRemaining());
     }
 
     @Test
@@ -215,6 +218,28 @@ class ItemDeactivationStockWarningTest {
         controller.duringRead = () -> controller.setCurrent(amp(2L));
 
         assertEquals(1L, click(controller).getItemId());
+    }
+
+    @Test
+    void yesDoesNothingWhileTheItemIsOpenForEditingOrRetired() throws Exception {
+        FakeAmpController controller = new FakeAmpController();
+        controller.setCurrent(amp(1L));
+        controller.setEditable(true);
+        controller.confirmDeactivate("1");
+        controller.setEditable(false);
+        controller.getCurrent().setRetired(true);
+        controller.confirmDeactivate("1");
+        assertEquals(0, controller.toggles);
+
+        Ampp ampp = new Ampp();
+        ampp.setId(2L);
+        FakeAmppController packs = amppController(ampp, controller);
+        packs.setEditable(true);
+        packs.confirmDeactivate("2");
+        packs.setEditable(false);
+        ampp.setRetired(true);
+        packs.confirmDeactivate("2");
+        assertEquals(0, packs.toggles);
     }
 
     @Test
@@ -243,7 +268,7 @@ class ItemDeactivationStockWarningTest {
         controller.onToggleStatusClick("2", "false");
 
         assertSame(amp, ampController.asked);
-        assertEquals(30, controller.question.getStockQty());
+        assertEquals(30, controller.question.getStockQty(), 0);
         assertEquals(0, controller.toggles);
         controller.confirmDeactivate("1");
         assertEquals(0, controller.toggles);
