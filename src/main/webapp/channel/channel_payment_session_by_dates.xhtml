@@ -13,22 +13,27 @@
                     <h:panelGroup rendered="#{!channelStaffPaymentBillController.printPreview}" styleClass="alignTop" >
                         <p:panel>
                             <f:facet name="header">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <h:outputText value="Channeling Staff Payments" />
-                                    <div class="d-flex gap-1">
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fa-solid fa-user-doctor" />
+                                        <h:outputText value="Channeling Staff Payments" />
+                                    </div>
+                                    <div class="d-flex gap-2">
                                         <p:commandButton 
                                             ajax="false" 
-                                            class="ui-button-secondary"
+                                            class="ui-button-info ui-button-outlined"
                                             icon="fa-solid fa-arrow-left"
                                             action="#{bookingControllerViewScope.navigateBackToBookingsFromProfPay()}"
-                                            value="Back to Channel Booking" >
+                                            value="Back to Channel Booking"
+                                            title="Go back to the channel booking page" >
                                         </p:commandButton>
                                         <p:commandButton 
                                             ajax="false"
-                                            class="ui-button-secondary"
+                                            class="ui-button-info ui-button-outlined"
                                             icon="fa-solid fa-arrow-left"
                                             action="#{bookingControllerViewScope.navigateToManageSessionInstanceFromProfPay(channelStaffPaymentBillController.sessionInstance)}"
-                                            value="Back to Session Details" >
+                                            value="Back to Session Details"
+                                            title="Go back to the session" >
                                         </p:commandButton>
                                     </div>
                                 </div>
@@ -59,7 +64,7 @@
                                                     </f:convertDateTime>
                                                 </p:outputLabel>
 
-                                                <h:outputLabel value="Payment Method" ></h:outputLabel>
+                                                <p:outputLabel for="cmbPay" value="Payment Method" />
                                                 <p:outputLabel value=":" />
                                                 <p:selectOneMenu 
                                                     id="cmbPay"
@@ -67,25 +72,27 @@
                                                     <f:selectItems value="#{enumController.paymentMethodsWithoutCredit}"/>
                                                 </p:selectOneMenu>
 
-
                                             </h:panelGrid>
                                             <div class="d-flex  mt-2">
                                                 <div class="d-flex">
                                                     <p:commandButton 
                                                         ajax="false"
                                                         value="List Pending Payment" 
+                                                        title="List the fees that are due"
                                                         icon="fa fa-refresh"
                                                         styleClass="ui-button-warning mx-2 my-1"
                                                         action="#{channelStaffPaymentBillController.calculateSessionDueFees()}"/>
                                                     <p:commandButton 
                                                         ajax="false"
                                                         value="List Done Payments" 
+                                                        title="List the fees that are paid"
                                                         icon="fa fa-list-alt"
                                                         styleClass="ui-button-info mx-2 my-1"
                                                         action="#{channelStaffPaymentBillController.calculateSessionDoneFees()}"/>
                                                     <p:commandButton 
                                                         ajax="false"
                                                         value="List All" 
+                                                        title="List all the fees of this session"
                                                         icon="fa fa-list"
                                                         styleClass="ui-button-primary mx-2 my-1"
                                                         action="#{channelStaffPaymentBillController.calculateSessionAllFees()}"/>
@@ -99,18 +106,13 @@
                                                 </div>
                                             </div>
 
-
                                         </p:panel>
                                     </div>
                                 </div>
 
-
-
-
-
-
                                 <p:dataTable 
-                                    id="tblFee" 
+                                    id="tblFee"
+                                    styleClass="p-datatable-sm" 
                                     value="#{channelStaffPaymentBillController.dueBillFees}"
                                     selection="#{channelStaffPaymentBillController.payingBillFees}" 
                                     rowIndexVar="i" var="bf" rowKey="#{bf.id}"
@@ -216,11 +218,6 @@
 
                                 </p:dataTable>
 
-
-
-
-
-
                                 <p:panel id="pTotals"  >
                                     <f:facet name="header" >
                                         <h:outputLabel value="Payment Details" />
@@ -241,28 +238,21 @@
                                 <div class="w-50" >
 
                                     <p:commandButton id="btnPay"
-                                                     value="Pay Doctor" 
+                                                     value="Pay Doctor"
+                                                     icon="fa-solid fa-check"
+                                                     title="Pay the selected fees to the doctor"
                                                      class="w-25 ui-button-success my-1"
                                                      action="#{channelStaffPaymentBillController.settleSessionPaymentBill()}" 
                                                      ajax="false"
                                                      update="tblFee pTotals gpBillPreview" />
                                 </div>
 
-
-
                             </h:panelGrid>
 
                         </p:panel>
                     </h:panelGroup>
 
-
-
-
-
-
-
                 </h:form>
-
 
                 <h:form>
                     <p:panel id="gpBillPreview" rendered="#{channelStaffPaymentBillController.printPreview}">
@@ -319,14 +309,11 @@
                         <bi:channel_doctor_payment_detailed_section bill="#{channelStaffPaymentBillController.current}" dup="false"
                                                                     rendered="#{channelDoctorVoucherController.enabled}"/>
 
-
                     </p:panel>
                 </h:form>
             </ui:define>
 
-
         </ui:composition>
-
 
     </h:body>
 </html>
