@@ -55,7 +55,13 @@ public class PersonRelationshipController implements Serializable {
         current = new PersonRelationship();
     }
 
+    /**
+     * Loads the relationships of the patient that the page shows. The list shows
+     * the other person of each relationship, so this patient becomes the current
+     * patient too.
+     */
     public void loadRelationshipsForPatient(Patient p) {
+        currentPatient = p;
         if (p == null || p.getPerson() == null) {
             patientRelationships = new ArrayList<>();
             return;
