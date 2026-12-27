@@ -10149,17 +10149,26 @@ public class PharmacyReportController implements Serializable {
 
     public void processGoodInTransistReport() {
         reportTimerController.trackReportExecution(() -> {
-            if ("pending".equals(reportType)) {
-                goodInTransitRows = findPendingGoodInTransitRows();
-            } else if ("accepted".equals(reportType)) {
-                goodInTransitRows = findAcceptedGoodInTransitRows();
-            } else {
-                goodInTransitRows = findIssuedGoodInTransitRows();
-            }
-
+            goodInTransitRows = new ArrayList<>();
             totalRetailValue = 0.0;
             totalPurchaseValue = 0.0;
             totalCostValue = 0.0;
+
+            try {
+                if ("pending".equals(reportType)) {
+                    goodInTransitRows = findPendingGoodInTransitRows();
+                } else if ("accepted".equals(reportType)) {
+                    goodInTransitRows = findAcceptedGoodInTransitRows();
+                } else {
+                    goodInTransitRows = findIssuedGoodInTransitRows();
+                }
+            } catch (Exception e) {
+                Logger.getLogger(PharmacyReportController.class.getName())
+                        .log(Level.SEVERE, "Error generating the Good In Transit report", e);
+                JsfUtil.addErrorMessage("Error generating the Good In Transit report. Please try again.");
+                return;
+            }
+
             for (GoodInTransitDTO row : goodInTransitRows) {
                 totalRetailValue += row.getDisplayRetailValue() != null ? row.getDisplayRetailValue() : 0.0;
                 totalPurchaseValue += row.getDisplayPurchaseValue() != null ? row.getDisplayPurchaseValue() : 0.0;
@@ -10216,8 +10225,8 @@ public class PharmacyReportController implements Serializable {
     @SuppressWarnings("unchecked")
     private List<GoodInTransitDTO> loadGoodInTransitRows(StringBuilder sql, Map<String, Object> parameters) {
         sql.append(" ORDER BY b.id, bi.id");
-        return (List<GoodInTransitDTO>) billItemFacade.findLightsByJpql(
-                sql.toString(), parameters, TemporalType.TIMESTAMP);
+        return (List<GoodInTransitDTO>) billItemFacade.findLightsByJpqlStrict(
+                sql.toString(), parameters, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
     }
 
     /**
@@ -10285,101 +10294,94 @@ public class PharmacyReportController implements Serializable {
      * partly received item is shown with its remaining quantity and values.
      */
     private List<GoodInTransitDTO> findPendingGoodInTransitRows() {
-        try {
-            // Step 1: Get received quantities per issue item ID
-            Map<Long, Double> receivedQuantitiesMap = new HashMap<>();
+        // Step 1: Get received quantities per issue item ID
+        Map<Long, Double> receivedQuantitiesMap = new HashMap<>();
 
-            StringBuilder receiveSql = new StringBuilder();
-            receiveSql.append("SELECT receiveBi.referanceBillItem.id, SUM(receiveBi.pharmaceuticalBillItem.qty) ")
-                    .append("FROM BillItem receiveBi ")
-                    .append("WHERE receiveBi.bill.billTypeAtomic = :receiveType ")
-                    .append("AND receiveBi.bill.retired = false ")
-                    .append("AND receiveBi.retired = false ")
-                    .append("AND receiveBi.referanceBillItem IS NOT NULL ")
-                    .append("AND receiveBi.pharmaceuticalBillItem IS NOT NULL ")
-                    .append("AND receiveBi.bill.createdAt <= :toDate ");
+        StringBuilder receiveSql = new StringBuilder();
+        receiveSql.append("SELECT receiveBi.referanceBillItem.id, SUM(receiveBi.pharmaceuticalBillItem.qty) ")
+                .append("FROM BillItem receiveBi ")
+                .append("WHERE receiveBi.bill.billTypeAtomic = :receiveType ")
+                .append("AND receiveBi.bill.retired = false ")
+                .append("AND receiveBi.retired = false ")
+                .append("AND receiveBi.referanceBillItem IS NOT NULL ")
+                .append("AND receiveBi.pharmaceuticalBillItem IS NOT NULL ")
+                .append("AND receiveBi.bill.createdAt <= :toDate ");
 
-            Map<String, Object> receiveParameters = new HashMap<>();
-            receiveParameters.put("receiveType", BillTypeAtomic.PHARMACY_RECEIVE);
-            receiveParameters.put("toDate", toDate);
+        Map<String, Object> receiveParameters = new HashMap<>();
+        receiveParameters.put("receiveType", BillTypeAtomic.PHARMACY_RECEIVE);
+        receiveParameters.put("toDate", toDate);
 
-            // Apply filters for receive bills
-            if (fromInstitution != null) {
-                receiveSql.append("AND receiveBi.bill.fromInstitution = :fIns ");
-                receiveParameters.put("fIns", fromInstitution);
-            }
-            if (fromSite != null) {
-                receiveSql.append("AND receiveBi.bill.fromDepartment.site = :fSite ");
-                receiveParameters.put("fSite", fromSite);
-            }
-            if (fromDepartment != null) {
-                receiveSql.append("AND receiveBi.bill.fromDepartment = :fDept ");
-                receiveParameters.put("fDept", fromDepartment);
-            }
-            if (toInstitution != null) {
-                receiveSql.append("AND receiveBi.bill.toInstitution = :tIns ");
-                receiveParameters.put("tIns", toInstitution);
-            }
-            if (toSite != null) {
-                receiveSql.append("AND receiveBi.bill.toDepartment.site = :tSite ");
-                receiveParameters.put("tSite", toSite);
-            }
-            if (toDepartment != null) {
-                receiveSql.append("AND receiveBi.bill.toDepartment = :tDept ");
-                receiveParameters.put("tDept", toDepartment);
-            }
-
-            receiveSql.append("GROUP BY receiveBi.referanceBillItem.id");
-
-            List<Object[]> receiveResults = billItemFacade.findObjectsArrayByJpql(
-                    receiveSql.toString(), receiveParameters, TemporalType.TIMESTAMP);
-
-            // Populate the map with received quantities
-            for (Object[] result : receiveResults) {
-                Long issueItemId = (Long) result[0];
-                Object receivedQtyObj = result[1];
-                Double receivedQty = null;
-
-                if (receivedQtyObj instanceof BigDecimal) {
-                    receivedQty = ((BigDecimal) receivedQtyObj).doubleValue();
-                } else if (receivedQtyObj instanceof Double) {
-                    receivedQty = (Double) receivedQtyObj;
-                } else if (receivedQtyObj instanceof Number) {
-                    receivedQty = ((Number) receivedQtyObj).doubleValue();
-                }
-
-                if (issueItemId != null && receivedQty != null) {
-                    receivedQuantitiesMap.put(issueItemId, receivedQty);
-                }
-            }
-
-            // Step 2: Get issue items and keep those with a remaining quantity
-            Map<String, Object> issueParameters = new HashMap<>();
-            StringBuilder issueSql = goodInTransitSelect()
-                    .append("WHERE bi.retired = false ")
-                    .append("AND b.retired = false ")
-                    .append("AND b.cancelled = false ")
-                    .append("AND b.billType = :bt ")
-                    .append("AND b.billedBill IS NULL ")
-                    .append("AND b.createdAt BETWEEN :fromDate AND :toDate ")
-                    .append("AND b.toStaff IS NOT NULL ")
-                    .append("AND b.fromDepartment IS NOT NULL ")
-                    .append("AND bi.pharmaceuticalBillItem IS NOT NULL ");
-            issueParameters.put("bt", BillType.PharmacyTransferIssue);
-            issueParameters.put("fromDate", fromDate);
-            issueParameters.put("toDate", toDate);
-            addGoodInTransitIssueFilters(issueSql, issueParameters);
-
-            return loadGoodInTransitRows(issueSql, issueParameters).stream()
-                    .filter(row -> row.showRemainingValues(
-                            receivedQuantitiesMap.getOrDefault(row.getBillItemId(), 0.0)))
-                    .collect(Collectors.toList());
-
-        } catch (Exception e) {
-            Logger.getLogger(PharmacyReportController.class.getName())
-                    .log(Level.SEVERE, "Error loading pending Good In Transit items", e);
-            return new ArrayList<>();
+        // Apply filters for receive bills
+        if (fromInstitution != null) {
+            receiveSql.append("AND receiveBi.bill.fromInstitution = :fIns ");
+            receiveParameters.put("fIns", fromInstitution);
         }
+        if (fromSite != null) {
+            receiveSql.append("AND receiveBi.bill.fromDepartment.site = :fSite ");
+            receiveParameters.put("fSite", fromSite);
+        }
+        if (fromDepartment != null) {
+            receiveSql.append("AND receiveBi.bill.fromDepartment = :fDept ");
+            receiveParameters.put("fDept", fromDepartment);
+        }
+        if (toInstitution != null) {
+            receiveSql.append("AND receiveBi.bill.toInstitution = :tIns ");
+            receiveParameters.put("tIns", toInstitution);
+        }
+        if (toSite != null) {
+            receiveSql.append("AND receiveBi.bill.toDepartment.site = :tSite ");
+            receiveParameters.put("tSite", toSite);
+        }
+        if (toDepartment != null) {
+            receiveSql.append("AND receiveBi.bill.toDepartment = :tDept ");
+            receiveParameters.put("tDept", toDepartment);
+        }
+
+        receiveSql.append("GROUP BY receiveBi.referanceBillItem.id");
+
+        List<Object[]> receiveResults = billItemFacade.findObjectsArrayByJpql(
+                receiveSql.toString(), receiveParameters, TemporalType.TIMESTAMP);
+
+        // Populate the map with received quantities
+        for (Object[] result : receiveResults) {
+            Long issueItemId = (Long) result[0];
+            Object receivedQtyObj = result[1];
+            Double receivedQty = null;
+
+            if (receivedQtyObj instanceof BigDecimal) {
+                receivedQty = ((BigDecimal) receivedQtyObj).doubleValue();
+            } else if (receivedQtyObj instanceof Double) {
+                receivedQty = (Double) receivedQtyObj;
+            } else if (receivedQtyObj instanceof Number) {
+                receivedQty = ((Number) receivedQtyObj).doubleValue();
+            }
+
+            if (issueItemId != null && receivedQty != null) {
+                receivedQuantitiesMap.put(issueItemId, receivedQty);
+            }
+        }
+
+        // Step 2: Get issue items and keep those with a remaining quantity
+        Map<String, Object> issueParameters = new HashMap<>();
+        StringBuilder issueSql = goodInTransitSelect()
+                .append("WHERE bi.retired = false ")
+                .append("AND b.retired = false ")
+                .append("AND b.cancelled = false ")
+                .append("AND b.billType = :bt ")
+                .append("AND b.billedBill IS NULL ")
+                .append("AND b.createdAt BETWEEN :fromDate AND :toDate ")
+                .append("AND b.toStaff IS NOT NULL ")
+                .append("AND b.fromDepartment IS NOT NULL ")
+                .append("AND bi.pharmaceuticalBillItem IS NOT NULL ");
+        issueParameters.put("bt", BillType.PharmacyTransferIssue);
+        issueParameters.put("fromDate", fromDate);
+        issueParameters.put("toDate", toDate);
+        addGoodInTransitIssueFilters(issueSql, issueParameters);
+
+        return loadGoodInTransitRows(issueSql, issueParameters).stream()
+                .filter(row -> row.showRemainingValues(
+                        receivedQuantitiesMap.getOrDefault(row.getBillItemId(), 0.0)))
+                .collect(Collectors.toList());
     }
 
     private List<DirectPurchaseReportDto> dtoList;
