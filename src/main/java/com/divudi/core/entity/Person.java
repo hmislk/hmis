@@ -248,6 +248,14 @@ public class Person implements Serializable, RetirableEntity  {
     }
 
     public void calDobFromAge() {
+        // Pages also call this directly after an age field was left unchanged
+        if (dob != null) {
+            Period age = ageFromDob();
+            if (age.getYears() == ageYearsComponent && age.getMonths() == ageMonthsComponent
+                    && age.getDays() == ageDaysComponent) {
+                return;
+            }
+        }
         LocalDate currentDate = new LocalDate();
         LocalDate ldDob = currentDate.minusYears(ageYearsComponent).minusMonths(ageMonthsComponent).minusDays(ageDaysComponent);
         this.dob = ldDob.toDate();
@@ -289,18 +297,37 @@ public class Person implements Serializable, RetirableEntity  {
     }
 
     public void setAgeMonthsComponent(int ageMonthsComponent) {
+        boolean unchanged = dob != null && ageMonthsComponent == ageFromDob().getMonths();
         this.ageMonthsComponent = ageMonthsComponent;
-        calDobFromAge();
+        if (!unchanged) {
+            calDobFromAge();
+        }
     }
 
     public void setAgeDaysComponent(int ageDaysComponent) {
+        boolean unchanged = dob != null && ageDaysComponent == ageFromDob().getDays();
         this.ageDaysComponent = ageDaysComponent;
-        calDobFromAge();
+        if (!unchanged) {
+            calDobFromAge();
+        }
     }
 
     public void setAgeYearsComponent(int ageYearsComponent) {
+        boolean unchanged = dob != null && ageYearsComponent == ageFromDob().getYears();
         this.ageYearsComponent = ageYearsComponent;
-        calDobFromAge();
+        if (!unchanged) {
+            calDobFromAge();
+        }
+    }
+
+    /**
+     * The age that calAgeFromDob() would show, without overwriting the age
+     * components. The setters use it to leave the date of birth alone when the
+     * form sends an age back unchanged: birth date to age to birth date does not
+     * always give the same date.
+     */
+    private Period ageFromDob() {
+        return new Period(new LocalDate(dob), LocalDate.now(), PeriodType.yearMonthDay());
     }
 
     public String getNameWithTitle() {
