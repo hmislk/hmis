@@ -6,8 +6,10 @@ import com.divudi.bean.lab.MachineController;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.lab.DepartmentMachine;
+import com.divudi.core.entity.lab.InvestigationItem;
 import com.divudi.core.entity.lab.Machine;
 import com.divudi.core.entity.lab.PatientInvestigation;
+import com.divudi.core.entity.lab.PatientReportItemValue;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
@@ -102,15 +104,28 @@ public class DepartmentAnalyzerCreationTest {
         assertFalse(calls.contains("create"), calls.toString());
     }
 
-    @Test
-    public void messageThatWillBeSavedMakesTheDepartmentAnalyzerOnce() {
+    private PatientInvestigation investigationOfThisMachine() {
         PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM a1c", "A1C");
         pi.getInvestigation().setMachine(machine);
-        try {
-            kit.lims.receiveObservation(body("100"));
-        } catch (RuntimeException e) {
-            // the fake services of the kit may stop later; only the order of the calls matters here
-        }
+        InvestigationItem ii = pi.getInvestigation().getReportItems().get(0);
+        ii.setValueCodeSystem("http://loinc.org");
+        ii.setValueCode("4548-4");
+        return pi;
+    }
+
+    private void assertSaved(Response r) {
+        assertEquals(201, r.getStatus());
+        assertEquals("Results Added Successfully for Sample ID : 100", r.getEntity());
+        assertEquals(1, kit.storedReports.size());
+        PatientReportItemValue v = ResultTestKit.valueOf(kit.storedReports.get(0), "A1C");
+        assertEquals("5.6", v.getStrValue());
+        assertEquals(5.6, v.getDoubleValue(), 0.0001);
+    }
+
+    @Test
+    public void messageThatWillBeSavedMakesTheDepartmentAnalyzerOnce() {
+        investigationOfThisMachine();
+        assertSaved(kit.lims.receiveObservation(body("100")));
         assertEquals(List.of("search", "create"), calls);
         assertEquals(1, existing.size());
     }
@@ -118,13 +133,9 @@ public class DepartmentAnalyzerCreationTest {
     @Test
     public void existingDepartmentAnalyzerIsOnlySearched() {
         existing.add(new DepartmentMachine(kit.department, machine));
-        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM a1c", "A1C");
-        pi.getInvestigation().setMachine(machine);
-        try {
-            kit.lims.receiveObservation(body("100"));
-        } catch (RuntimeException e) {
-            // see above
-        }
+        investigationOfThisMachine();
+        assertSaved(kit.lims.receiveObservation(body("100")));
         assertEquals(List.of("search"), calls);
+        assertEquals(1, existing.size());
     }
 }
