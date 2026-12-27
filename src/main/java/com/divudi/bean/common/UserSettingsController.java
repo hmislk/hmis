@@ -3040,7 +3040,8 @@ public class UserSettingsController implements Serializable {
     // breaking the screen table and its Print/Excel/PDF exports.
     private static final java.util.List<String> INWARD_INVOICE_JOURNAL_COLUMN_KEYS = java.util.Arrays.asList(
             "bhtNo", "patientName", "admitted", "discharged", "finalBillNo", "admissionType",
-            "totalFinalPayment", "totalDeposit", "creditSettlement", "creditCompanyDue", "creditCompanyName");
+            "totalFinalPayment", "totalDeposit", "creditSettlement", "creditCompanyDue", "creditCompanyName",
+            "patientBalance", "refund");
 
     private void setInvoiceJournalColumnVisible(String columnId, boolean visible) {
         ColumnVisibilitySettings settings = getColumnVisibility("inward_invoice_journal");
@@ -3143,6 +3144,22 @@ public class UserSettingsController implements Serializable {
 
     public void setInwardInvoiceJournalCreditCompanyNameVisible(boolean visible) {
         setInvoiceJournalColumnVisible("creditCompanyName", visible);
+    }
+
+    public boolean isInwardInvoiceJournalPatientBalanceVisible() {
+        return isColumnVisible("inward_invoice_journal", "patientBalance");
+    }
+
+    public void setInwardInvoiceJournalPatientBalanceVisible(boolean visible) {
+        setInvoiceJournalColumnVisible("patientBalance", visible);
+    }
+
+    public boolean isInwardInvoiceJournalRefundVisible() {
+        return isColumnVisible("inward_invoice_journal", "refund");
+    }
+
+    public void setInwardInvoiceJournalRefundVisible(boolean visible) {
+        setInvoiceJournalColumnVisible("refund", visible);
     }
 
     // Page: inward_bht_payment_detail (Issue #23515)
