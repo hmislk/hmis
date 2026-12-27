@@ -859,8 +859,9 @@
                                                 id="btnAddNewDoc" 
                                                 rendered="#{webUserController.hasPrivilege('OpdAddNewRefferalDoctor')}"
                                                 value="Add" 
-                                                class="ui-button-warning"
-                                                icon="fa fa-user-md"
+                                                styleClass="ui-button-success"
+                                                icon="fas fa-user-md"
+                                                title="Add a new referring doctor"
                                                 oncomplete="PF('dlg').show();" 
                                                 actionListener="#{doctorController.prepareAdd}" 
                                                 process="btnAddNewDoc" 
@@ -897,7 +898,11 @@
                                                         value="Add New"
                                                         ajax="false"
                                                         process="btnDocSave panDoc" 
-                                                        update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="buttons" oncomplete="dlg.hide();">
+                                                        update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}"
+                                                        styleClass="ui-button-success"
+                                                        icon="fas fa-save"
+                                                        title="Save the new doctor"
+                                                        oncomplete="dlg.hide();">
                                                     </p:commandButton>
                                                 </div>
                                             </p:dialog>
