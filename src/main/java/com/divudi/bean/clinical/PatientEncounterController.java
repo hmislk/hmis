@@ -908,7 +908,12 @@ public class PatientEncounterController implements Serializable {
 
         patientReportController.setCurrentPtIx(currentPtIx);
         patientReportController.createNewReport(currentPtIx);
-        pf.setPatientReport(patientReportController.getCurrentPatientReport());
+        PatientReport report = patientReportController.getCurrentPatientReport();
+        if (report == null || report.getPatientInvestigation() != currentPtIx) {
+            // No report was made. Do not link the report that was open before.
+            throw new IllegalStateException("No report was made for the test");
+        }
+        pf.setPatientReport(report);
     }
 
     public void addEncounterInvestigationResults() {
@@ -924,21 +929,114 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
-        if (encounterInvestigationResult.getId() == null) {
-            clinicalFindingValueFacade.create(encounterInvestigationResult);
-        } else {
-            clinicalFindingValueFacade.edit(encounterInvestigationResult);
+        String refusal = resultReportRefusal(encounterInvestigationResult);
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return;
         }
-        current.getClinicalFindingValues().add(encounterInvestigationResult);
-        getFacade().edit(current);
 
-        getEncounterFindingValues().add(encounterInvestigationResult);
+        final ClinicalFindingValue result = encounterInvestigationResult;
+        // The page can make this entry before the user opens another visit.
+        result.setEncounter(current);
+        result.setPatient(current.getPatient());
+        result.setPerson(current.getPatient().getPerson());
+
+        PatientReport reportOpenBefore = patientReportController.getCurrentPatientReport();
+        PatientInvestigation ptIxOpenBefore = patientReportController.getCurrentPtIx();
+        currentPtIx = null;
+        try {
+            if (result.getId() == null) {
+                clinicalFindingValueFacade.create(result);
+            } else {
+                clinicalFindingValueFacade.edit(result);
+            }
+            createNewResultReport(result);
+            clinicalFindingValueFacade.edit(result);
+            current.getClinicalFindingValues().add(result);
+            getFacade().edit(current);
+        } catch (Exception e) {
+            Logger.getLogger(PatientEncounterController.class.getName())
+                    .log(Level.SEVERE, "Add Test Results failed", e);
+            current.getClinicalFindingValues().removeIf(v -> v == result);
+            retireFailedResult(result);
+            if (patientReportController.getCurrentPatientReport() != reportOpenBefore) {
+                patientReportController.setCurrentPatientReport(reportOpenBefore);
+            }
+            patientReportController.setCurrentPtIx(ptIxOpenBefore);
+            // Keep the entries of the user for the next try.
+            encounterInvestigationResult = null;
+            getEncounterInvestigationResult().setItemValue(result.getItemValue());
+            getEncounterInvestigationResult().setLobValue(result.getLobValue());
+            JsfUtil.addErrorMessage("The report could not be made, so the test result was not added. Please try again.");
+            return;
+        }
+
+        getEncounterFindingValues().add(result);
         setEncounterInvestigationResults(fillEncounterInvestigationResults(current));
-        createNewResultReport(encounterInvestigationResult);
-        clinicalFindingValueFacade.edit(encounterInvestigationResult);
         encounterInvestigationResult = null;
         JsfUtil.addSuccessMessage("Investigation Report added");
 
+    }
+
+    /**
+     * Checks what a report needs before anything is saved.
+     *
+     * @return the message for the user, or null when the report can be made
+     */
+    private String resultReportRefusal(ClinicalFindingValue result) {
+        if (current.getId() == null) {
+            return "Please save the visit first";
+        }
+        Patient patient = current.getPatient();
+        if (patient == null || patient.getId() == null || patient.getPerson() == null) {
+            return "The visit has no saved patient";
+        }
+        if (!(result.getItemValue() instanceof Investigation)) {
+            return "Please select an investigation";
+        }
+        Item reportedAs = result.getItemValue().getReportedAs();
+        if (reportedAs != null && !(reportedAs instanceof Investigation)) {
+            return "The report format of this test is not an investigation. Please correct the test.";
+        }
+        return null;
+    }
+
+    /**
+     * Retires what a failed "Add Test Results" saved, so that no active
+     * investigation stays without a report. Each step is tried even when
+     * another one fails.
+     */
+    private void retireFailedResult(ClinicalFindingValue result) {
+        final String comments = "The report could not be made";
+        final PatientInvestigation failedPtIx = currentPtIx;
+        currentPtIx = null;
+        if (failedPtIx != null && failedPtIx.getId() != null) {
+            try {
+                failedPtIx.setRetired(true);
+                failedPtIx.setRetiredAt(new Date());
+                failedPtIx.setRetirer(sessionController.getLoggedUser());
+                failedPtIx.setRetireComments(comments);
+                getPiFacade().edit(failedPtIx);
+            } catch (Exception e) {
+                Logger.getLogger(PatientEncounterController.class.getName())
+                        .log(Level.SEVERE, "Could not retire the investigation of a failed test result", e);
+            }
+            try {
+                patientReportController.retireReportsOfInvestigation(failedPtIx, comments);
+            } catch (Exception e) {
+                Logger.getLogger(PatientEncounterController.class.getName())
+                        .log(Level.SEVERE, "Could not retire the report of a failed test result", e);
+            }
+        }
+        if (result.getId() != null) {
+            try {
+                result.setRetired(true);
+                clinicalFindingValueFacade.edit(result);
+            } catch (Exception e) {
+                Logger.getLogger(PatientEncounterController.class.getName())
+                        .log(Level.SEVERE, "Could not retire a failed test result", e);
+            }
+        }
     }
 
     public PatientInvestigation createPatientInvestigation(ClinicalFindingValue pf) {

@@ -820,7 +820,7 @@
                                         <p:autoComplete 
                                             id="refIns" 
                                             forceSelection="true" 
-                                            readonly="#{patientReportController.currentPatientReport.approved}"
+                                            readonly="#{patientReportController.currentPatientReport.approved or patientReportController.currentPatientReport.patientInvestigation.billItem.bill eq null}"
                                             value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.referenceInstitution}"
                                             completeMethod="#{institutionController.completeIns}"
                                             var="ri" 
@@ -839,7 +839,7 @@
                                             <p:autoComplete 
                                                 forceSelection="true" 
                                                 id="cmbDoc" 
-                                                readonly="#{patientReportController.currentPatientReport.approved}"
+                                                readonly="#{patientReportController.currentPatientReport.approved or patientReportController.currentPatientReport.patientInvestigation.billItem.bill eq null}"
                                                 value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.referredBy}" 
                                                 completeMethod="#{doctorController.completeDoctor}" var="ix" 
                                                 itemLabel="#{ix.person.nameWithTitle}" 
@@ -907,7 +907,7 @@
                                         <p:calendar 
                                             value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.createdAt}" 
                                             class="w-100" 
-                                            readonly="#{patientReportController.currentPatientReport.approved}"
+                                            readonly="#{patientReportController.currentPatientReport.approved or patientReportController.currentPatientReport.patientInvestigation.billItem.bill eq null}"
                                             inputStyleClass="form-control"
                                             pattern="#{sessionController.applicationPreference.longDateTimeFormat}" >
                                         </p:calendar>
