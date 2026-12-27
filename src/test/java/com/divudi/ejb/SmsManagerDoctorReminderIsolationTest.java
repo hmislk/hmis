@@ -55,13 +55,15 @@ class SmsManagerDoctorReminderIsolationTest {
         TxStore store = new TxStore();
         List<String> sentNumbers = new ArrayList<>();
 
-        SmsManagerEjb ejb = createTransactionalEjb(store, sentNumbers);
+        SmsManagerEjb ejb = createTransactionalEjb(store, sentNumbers, null);
         wireTransactionalTestDependencies(ejb, store, Arrays.asList(s1, s2, s3), "0772222222");
 
         store.runInRequired(() -> ejb.sendSmsToDoctorsBeforeSession());
 
         assertEquals(2, store.committed.size(), "First and third session SMS records must remain committed");
         assertEquals(Arrays.asList("0771111111", "0773333333"), sentNumbers);
+        assertEquals(Arrays.asList(1L, 2L, 3L), store.sessionsThroughProxy,
+                "Each session must go through the EJB proxy");
     }
 
     @Test
@@ -73,20 +75,63 @@ class SmsManagerDoctorReminderIsolationTest {
         TxStore store = new TxStore();
         List<String> sentNumbers = new ArrayList<>();
 
-        SmsManagerEjb ejb = createTransactionalEjb(store, sentNumbers);
+        SmsManagerEjb ejb = createTransactionalEjb(store, sentNumbers, null);
         wireTransactionalTestDependencies(ejb, store, Arrays.asList(s1, s2, s3), "0722222222");
 
         store.runInRequired(() -> ejb.sendSmsToDoctorsBeforeSessionWithChecks());
 
         assertEquals(2, store.committed.size(), "First and third session SMS records must remain committed");
         assertEquals(Arrays.asList("0711111111", "0733333333"), sentNumbers);
+        assertEquals(Arrays.asList(10L, 20L, 30L), store.sessionsThroughProxy,
+                "Each session must go through the EJB proxy");
     }
 
-    private static SmsManagerEjb createTransactionalEjb(TxStore store, List<String> sentNumbers) {
+    @Test
+    void gatewayExceptionSavesTheRowAsFailedAndOtherSessionsGoOn() throws Exception {
+        SessionInstance s1 = createUpcomingSession(1L, "Dr. Alpha", "0771111111");
+        SessionInstance s2 = createUpcomingSession(2L, "Dr. Beta", "0772222222");
+        SessionInstance s3 = createUpcomingSession(3L, "Dr. Gamma", "0773333333");
+
+        TxStore store = new TxStore();
+        List<String> sentNumbers = new ArrayList<>();
+        SmsManagerEjb ejb = createTransactionalEjb(store, sentNumbers, "0772222222");
+        wireTransactionalTestDependencies(ejb, store, Arrays.asList(s1, s2, s3), "none");
+
+        store.runInRequired(() -> ejb.sendSmsToDoctorsBeforeSession());
+
+        assertEquals(Arrays.asList(1L, 2L, 3L), store.sessionsThroughProxy);
+        assertEquals(Arrays.asList("0771111111", "0773333333"), sentNumbers);
+        assertEquals(3, store.committed.size());
+        assertEquals(3, store.edited.size(), "The result of each session must be saved");
+        for (Sms sms : store.edited) {
+            boolean failed = "0772222222".equals(sms.getReceipientNumber());
+            assertEquals(!failed, Boolean.TRUE.equals(sms.getSentSuccessfully()));
+            assertEquals(failed, Boolean.TRUE.equals(sms.getSendingFailed()));
+        }
+    }
+
+    @Test
+    void sessionWithNoTimeDoesNotStopTheRun() throws Exception {
+        SessionInstance s1 = createUpcomingSession(1L, "Dr. Alpha", "0771111111");
+        s1.setSessionTime(null);
+        SessionInstance s2 = createUpcomingSession(2L, "Dr. Beta", "0772222222");
+
+        TxStore store = new TxStore();
+        List<String> sentNumbers = new ArrayList<>();
+        SmsManagerEjb ejb = createTransactionalEjb(store, sentNumbers, null);
+        wireTransactionalTestDependencies(ejb, store, Arrays.asList(s1, s2), "none");
+
+        ejb.sendSmsToDoctorsBeforeSession();
+
+        assertEquals(Collections.singletonList("0772222222"), sentNumbers);
+    }
+
+    private static SmsManagerEjb createTransactionalEjb(TxStore store, List<String> sentNumbers, String gatewayFailsFor) {
         final SmsManagerEjb[] holder = new SmsManagerEjb[1];
         SmsManagerEjb txProxy = new SmsManagerEjb() {
             @Override
             public void sendDoctorReminderForSession(SessionInstance session) {
+                store.sessionsThroughProxy.add(session.getId());
                 store.runInRequiresNew(() -> holder[0].sendDoctorReminderForSession(session));
             }
 
@@ -99,6 +144,9 @@ class SmsManagerDoctorReminderIsolationTest {
         SmsManagerEjb ejb = new SmsManagerEjb() {
             @Override
             public boolean sendSms(Sms sms) {
+                if (sms.getReceipientNumber().equals(gatewayFailsFor)) {
+                    throw new IllegalArgumentException("Simulated gateway fault");
+                }
                 sentNumbers.add(sms.getReceipientNumber());
                 return true;
             }
@@ -135,7 +183,7 @@ class SmsManagerDoctorReminderIsolationTest {
 
             @Override
             public void edit(Sms entity) {
-                // No-op in unit test
+                store.edited.add(entity);
             }
         };
 
@@ -173,6 +221,8 @@ class SmsManagerDoctorReminderIsolationTest {
 
     private static final class TxStore {
         final List<Sms> committed = new ArrayList<>();
+        final List<Sms> edited = new ArrayList<>();
+        final List<Long> sessionsThroughProxy = new ArrayList<>();
         final Deque<TxFrame> stack = new ArrayDeque<>();
 
         void runInRequired(Runnable work) {

@@ -324,8 +324,9 @@ public class SmsManagerEjb {
         if (sessionContext != null) {
             try {
                 return sessionContext.getBusinessObject(SmsManagerEjb.class);
-            } catch (IllegalStateException ignored) {
-                // Non-container test invocations have no EJB business proxy.
+            } catch (IllegalStateException ex) {
+                Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.WARNING,
+                        "No EJB proxy: doctor reminders run without a transaction for each session", ex);
             }
         }
         return this;
@@ -354,7 +355,11 @@ public class SmsManagerEjb {
         }
     }
 
+    /** Null when the date or the time is empty, so one such session does not stop the run. */
     private Date getSessionStartDateTime(SessionInstance session) {
+        if (session.getSessionDate() == null || session.getSessionTime() == null) {
+            return null;
+        }
         Calendar sessionDateTimeCal = Calendar.getInstance();
         sessionDateTimeCal.setTime(session.getSessionDate());
 
@@ -399,7 +404,14 @@ public class SmsManagerEjb {
         // Commit the reminder row before calling the gateway so a later edit failure
         // cannot roll back the audit/deduplication record for an already-sent SMS.
         getDoctorReminderExecutor().createDoctorReminderSmsRecord(e);
-        boolean sent = sendSms(e);
+        boolean sent = false;
+        try {
+            sent = sendSms(e);
+        } catch (Exception ex) {
+            // The row is already committed: save it as failed, so it shows in the SMS Failed List.
+            Logger.getLogger(SmsManagerEjb.class.getName()).log(Level.WARNING,
+                    "Doctor reminder SMS could not be sent for session ID: " + session.getId(), ex);
+        }
         e.setSentSuccessfully(sent);
         if (!sent) {
             e.setSendingFailed(true);
