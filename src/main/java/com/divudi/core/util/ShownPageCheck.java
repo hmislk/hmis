@@ -7,6 +7,7 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import javax.faces.application.FacesMessage;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContext;
 import javax.faces.event.PhaseEvent;
@@ -25,6 +26,8 @@ public final class ShownPageCheck {
     private static final String KEY_OF_PAGE = ShownPageCheck.class.getName() + ".key";
     /** Request attribute with the text, and client id of the area at the top of the page template that shows it. */
     static final String REFUSED_PAGE_MESSAGE = "refusedPageMessage";
+    /** Page attribute: the page was drawn with the error of a refused click. */
+    private static final String PAGE_WITH_REFUSAL = ShownPageCheck.class.getName() + ".refusal";
     /** The forms of the page template. The menu must work on an old page too. */
     private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm"};
 
@@ -49,6 +52,7 @@ public final class ShownPageCheck {
             if (isFullRender(context)) {
                 context.getViewRoot().getAttributes().put(KEY_OF_PAGE, keysOf(open));
             }
+            removeOldRefusal(context);
             return true;
         }
         if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || isTemplateFormSubmitted(context)) {
@@ -76,6 +80,38 @@ public final class ShownPageCheck {
         JsfUtil.addErrorMessage(text);
         context.getExternalContext().getRequestMap().put(REFUSED_PAGE_MESSAGE, text);
         return false;
+    }
+
+    /**
+     * A page that was drawn again after a refused click works for the open
+     * record. The first button click that passes with no error removes the
+     * error at the top, so that nobody reads it as an error of that click.
+     */
+    private static void removeOldRefusal(FacesContext context) {
+        Map<String, Object> attributes = context.getViewRoot().getAttributes();
+        if (isFullRender(context)) {
+            if (context.getExternalContext().getRequestMap().containsKey(REFUSED_PAGE_MESSAGE)) {
+                attributes.put(PAGE_WITH_REFUSAL, true);
+            } else {
+                attributes.remove(PAGE_WITH_REFUSAL);
+            }
+        } else if (attributes.containsKey(PAGE_WITH_REFUSAL) && isButtonClick(context) && !hasError(context)) {
+            context.getPartialViewContext().getRenderIds().add(REFUSED_PAGE_MESSAGE);
+            attributes.remove(PAGE_WITH_REFUSAL);
+        }
+    }
+
+    /** A button sends its own id as a parameter. A list, a tab or a search box sends an event or a query. */
+    private static boolean isButtonClick(FacesContext context) {
+        Map<String, String> parameters = context.getExternalContext().getRequestParameterMap();
+        String source = parameters.get("javax.faces.source");
+        return source != null && parameters.containsKey(source) && !parameters.containsKey("javax.faces.behavior.event");
+    }
+
+    private static boolean hasError(FacesContext context) {
+        FacesMessage.Severity severity = context.getMaximumSeverity();
+        return context.isValidationFailed()
+                || (severity != null && severity.getOrdinal() >= FacesMessage.SEVERITY_ERROR.getOrdinal());
     }
 
     /** Name and PHN of the patient, and the BHT number of an admission. */

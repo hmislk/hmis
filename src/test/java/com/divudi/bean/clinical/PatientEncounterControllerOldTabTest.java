@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
+import javax.faces.application.FacesMessage;
 import javax.faces.component.UIViewRoot;
 import javax.faces.context.PartialViewContextWrapper;
 import javax.faces.event.PhaseEvent;
@@ -139,6 +140,36 @@ class PatientEncounterControllerOldTabTest {
             assertEquals(Arrays.asList("formImage:msg", "refusedPageMessage"), partial.renderIds);
             phase(PhaseId.RENDER_RESPONSE);
         }
+    }
+
+    /** The page was loaded again with the open visit. The error stays until a button click passes. */
+    @Test
+    void firstGoodButtonClickRemovesTheErrorOfTheRefusedClick() {
+        UIViewRoot page = openPage();
+        c.setCurrent(visit(2L));
+        assertRefused(click(page, null));
+        phase(PhaseId.RENDER_RESPONSE);
+        faces.requestMap.clear();
+        faces.validationFailed = false;
+        String button = "formImage:tblView:btn";
+
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, "javax.faces.behavior.event", "tabChange"));
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, button + "_query", "a"));
+        faces.maximumSeverity = FacesMessage.SEVERITY_ERROR;
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, button, button));
+        faces.maximumSeverity = FacesMessage.SEVERITY_INFO;
+        assertEquals(Arrays.asList("x", "refusedPageMessage"), idsAfterClick(page, button, button));
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, button, button));
+    }
+
+    private List<String> idsAfterClick(UIViewRoot page, String parameter, String value) {
+        Partial partial = new Partial("x");
+        faces.requestParameters.clear();
+        faces.requestParameters.put("javax.faces.source", "formImage:tblView:btn");
+        faces.requestParameters.put(parameter, value);
+        assertTrue(submit(page, partial));
+        phase(PhaseId.RENDER_RESPONSE);
+        return partial.renderIds;
     }
 
     @Test

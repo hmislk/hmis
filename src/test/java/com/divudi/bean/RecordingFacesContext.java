@@ -114,9 +114,11 @@ public class RecordingFacesContext extends FacesContext {
         return null;
     }
 
+    public FacesMessage.Severity maximumSeverity;
+
     @Override
     public FacesMessage.Severity getMaximumSeverity() {
-        return null;
+        return maximumSeverity;
     }
 
     @Override
