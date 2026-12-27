@@ -85,39 +85,39 @@
                                      summary="Approved test results"
                                      emptyMessage="No records found">
 
-                            <p:column headerText="No" width="4em">
+                            <p:column headerText="No" width="5%">
                                 <h:outputText value="#{n+1}" />
                             </p:column>
 
-                            <p:column headerText="Sex" width="6em">
+                            <p:column headerText="Sex" width="7%">
                                 <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.sex}" />
                             </p:column>
 
-                            <p:column headerText="Age" width="12em">
+                            <p:column headerText="Age" width="18%">
                                 <h:outputText value="#{patientInvestigationController.ageOfResult(v)}" />
                             </p:column>
 
-                            <p:column headerText="Date of Birth" width="9em">
+                            <p:column headerText="Date of Birth" width="11%">
                                 <h:outputText value="#{patientInvestigationController.patientOfResult(v).person.dob}">
                                     <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
                                 </h:outputText>
                             </p:column>
 
-                            <p:column headerText="Approved At" width="9em">
+                            <p:column headerText="Approved At" width="11%">
                                 <h:outputText value="#{v.patientReport.approveAt}">
                                     <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}" />
                                 </h:outputText>
                             </p:column>
 
-                            <p:column headerText="Investigation" width="15em">
+                            <p:column headerText="Investigation" width="16%">
                                 <h:outputText value="#{v.patientReport.item.name}" />
                             </p:column>
 
-                            <p:column headerText="Test" width="15em">
+                            <p:column headerText="Test" width="16%">
                                 <h:outputText value="#{v.investigationItem.name}" />
                             </p:column>
 
-                            <p:column headerText="Value" width="15em">
+                            <p:column headerText="Value" width="16%">
                                 <h:outputText value="#{v.displayValue}" />
                             </p:column>
 

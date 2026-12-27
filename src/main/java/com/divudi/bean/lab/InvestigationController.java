@@ -2214,7 +2214,8 @@ public class InvestigationController implements Serializable {
             }
             if (object instanceof Investigation) {
                 Investigation o = (Investigation) object;
-                return getStringKey(o.getId());
+                // a new investigation has no id: nothing is selected
+                return o.getId() == null ? null : getStringKey(o.getId());
             } else {
                 throw new IllegalArgumentException("object " + object + " is of type "
                         + object.getClass().getName() + "; expected type: " + InvestigationController.class.getName());

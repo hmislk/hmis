@@ -45,6 +45,16 @@ public class LabResultPagesElTest {
         }
     }
 
+    @Test
+    void anInvestigationWithoutIdIsShownAsNothingSelected() {
+        InvestigationController.InvestigationConverter converter = new InvestigationController.InvestigationConverter();
+        com.divudi.core.entity.lab.Investigation ix = new com.divudi.core.entity.lab.Investigation();
+        assertNull(converter.getAsString(null, null, ix));
+        assertNull(converter.getAsObject(null, null, ""));
+        ix.setId(5L);
+        assertEquals("5", converter.getAsString(null, null, ix));
+    }
+
     private static String read(String file) throws Exception {
         return new String(Files.readAllBytes(Paths.get("src/main/webapp/" + file)), StandardCharsets.UTF_8)
                 .replaceAll("(?s)<!--.*?-->", "");
