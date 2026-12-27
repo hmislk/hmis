@@ -385,7 +385,7 @@ class PatientEditPageCheckTest {
             pages++;
             if (!page.contains("<f:view beforePhase=\"#{patientController.checkPatientOfEditPage}\"")
                     && !page.contains("<f:view beforePhase=\"#{patientController.checkPatientOfEmrEditPage}\"")) {
-                without.add(Paths.get("src/main/webapp").relativize(file).toString());
+                without.add(Paths.get("src/main/webapp").relativize(file).toString().replace('\\', '/'));
             }
         }
         assertEquals(13, pages);
