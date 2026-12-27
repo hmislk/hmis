@@ -15,11 +15,14 @@ import javax.faces.event.PhaseId;
  * ({@code <f:view beforePhase="..."/>}), and that method calls {@link #check}.
  * The page keeps the key of its record in its own saved state. A refused click
  * stops before the values of the page are read.
+ * <p>
+ * Rule: a page with this check has no {@code update="@all"}. A refused partial
+ * request draws only the message, and {@code @all} would draw the whole page.
  */
 public final class ShownPageCheck {
 
     private static final String KEY_OF_PAGE = ShownPageCheck.class.getName() + ".key";
-    /** Name of the text in the request or the flash, and client id of the area at the top of the page template that shows it. */
+    /** Name of the text in the request, and client id of the area at the top of the page template that shows it. */
     static final String REFUSED_PAGE_MESSAGE = "refusedPageMessage";
     /**
      * The forms of the page template. The menu must work on an old page too.
@@ -28,6 +31,8 @@ public final class ShownPageCheck {
      */
     private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm"};
     private static final String UNSAVED = "unsaved ";
+    /** Parameter in the address of the next page after a refused click: the number of the text. */
+    private static final String REFUSED = "refused";
 
     private ShownPageCheck() {
     }
@@ -51,6 +56,21 @@ public final class ShownPageCheck {
             this.newRecord = newRecord;
             this.newRecordIsSaved = newRecordIsSaved;
             this.nextPage = nextPage;
+        }
+
+        /** @return the text for the address of this page, or null when the address has no valid number */
+        public String textOfAddress() {
+            String number = FacesContext.getCurrentInstance().getExternalContext().getRequestParameterMap().get(REFUSED);
+            for (String text : new String[]{savedRecord, newRecord, newRecordIsSaved}) {
+                if (numberOf(text).equals(number)) {
+                    return text;
+                }
+            }
+            return null;
+        }
+
+        private String numberOf(String text) {
+            return text.equals(savedRecord) ? "1" : text.equals(newRecord) ? "2" : "3";
         }
     }
 
@@ -96,14 +116,13 @@ public final class ShownPageCheck {
             partial.getRenderIds().clear();
             partial.getRenderIds().add(REFUSED_PAGE_MESSAGE);
         } else {
-            goTo(context, refusal.nextPage, text);
+            goTo(context, refusal.nextPage + "?" + REFUSED + "=" + refusal.numberOf(text));
         }
         return false;
     }
 
-    private static void goTo(FacesContext context, String page, String text) {
+    private static void goTo(FacesContext context, String page) {
         ExternalContext external = context.getExternalContext();
-        external.getFlash().put(REFUSED_PAGE_MESSAGE, text);
         try {
             external.redirect(external.getRequestContextPath() + "/faces" + page);
         } catch (IOException e) {

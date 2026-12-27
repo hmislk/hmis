@@ -3408,6 +3408,11 @@ public class PatientController implements Serializable, ControllerWithPatient {
     private static final ShownPageCheck.Refusal REFUSAL_EMR = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
             NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/emr/patient_search.xhtml");
 
+    /** Text at the top of the search page after a refused click. The page template reads it. */
+    public String getRefusedPageText() {
+        return REFUSAL_OPD.textOfAddress();
+    }
+
     /** Each page that changes a patient calls this before each phase. See {@link ShownPageCheck}. */
     public void checkPatientOfEditPage(PhaseEvent event) {
         ShownPageCheck.check(event, getCurrent(), getCurrent().getId(), REFUSAL_OPD);

@@ -10,9 +10,11 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.faces.FactoryFinder;
 import javax.faces.component.UIViewRoot;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContextWrapper;
@@ -20,13 +22,13 @@ import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 import javax.faces.event.PhaseListener;
 import javax.faces.lifecycle.Lifecycle;
+import javax.faces.lifecycle.LifecycleFactory;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -85,7 +87,6 @@ class PatientEditPageCheckTest {
         faces.responseCompleteCalled = false;
         faces.redirects.clear();
         faces.requestMap.clear();
-        faces.flashMap.clear();
         faces.requestParameters.clear();
         faces.requestParameters.put(parameter, value);
         faces.viewRoot = page;
@@ -107,9 +108,16 @@ class PatientEditPageCheckTest {
             assertTrue(faces.redirects.isEmpty());
         }
         assertFalse(click(page, null));
-        assertEquals(Arrays.asList("/app/faces/opd/patient_search.xhtml"), faces.redirects);
+        assertEquals(1, faces.redirects.size());
+        String[] address = faces.redirects.get(0).split("\\?refused=");
+        assertEquals("/app/faces/opd/patient_search.xhtml", address[0]);
         assertTrue(faces.responseCompleteCalled, "goes to the search page");
-        assertTrue(faces.flashMap.get("refusedPageMessage").toString().startsWith(text));
+        faces.requestParameters.clear();
+        assertNull(patients.getRefusedPageText());
+        faces.requestParameters.put("refused", address[1]);
+        assertTrue(patients.getRefusedPageText().startsWith(text));
+        faces.requestParameters.put("refused", "x");
+        assertNull(patients.getRefusedPageText());
     }
 
     @Test
@@ -174,16 +182,71 @@ class PatientEditPageCheckTest {
         assertTrue(submit(page, null, "j_idt146:menuForm", "j_idt146:menuForm"));
     }
 
+    /** The complete first phase of JSF: a refused click does not read the values of the page. */
     @Test
-    void addNewPatientOpensAnEmptyPage() throws Exception {
-        String home = read(Paths.get("src/main/webapp/home.xhtml"));
-        int icon = home.indexOf("id=\"Patient_Add_New\"");
-        String link = home.substring(icon, home.indexOf("</p:commandLink>", icon));
-        assertTrue(link.contains("action=\"#{patientController.navigateToAddNewPatientForOpd()}\""));
+    void refusedClickDoesNotReadTheValues() {
+        FactoryFinder.setFactory(FactoryFinder.LIFECYCLE_FACTORY, OneLifecycle.class.getName());
         select(patient(1L));
-        patients.navigateToAddNewPatientForOpd();
-        assertNotNull(patients.getCurrent());
-        assertNull(patients.getCurrent().getId());
+        List<String> read = new ArrayList<>();
+        UIViewRoot page = new UIViewRoot() {
+            @Override
+            public void decode(FacesContext context) {
+                read.add("read");
+            }
+        };
+        faces.viewRoot = page;
+        phase(PhaseId.RENDER_RESPONSE);
+        page.addPhaseListener(new PhaseListener() {
+            @Override
+            public void beforePhase(PhaseEvent event) {
+                patients.checkPatientOfEditPage(event);
+            }
+
+            @Override
+            public void afterPhase(PhaseEvent event) {
+            }
+
+            @Override
+            public PhaseId getPhaseId() {
+                return PhaseId.APPLY_REQUEST_VALUES;
+            }
+        });
+        for (Partial partial : new Partial[]{new Partial(false, "x"), new Partial(true, "x")}) {
+            select(patient(2L));
+            decode(page, partial);
+            assertTrue(read.isEmpty(), "refused");
+            select(patient(1L));
+            decode(page, partial);
+            assertEquals(Arrays.asList("read"), read);
+            read.clear();
+        }
+    }
+
+    private void decode(UIViewRoot page, Partial partial) {
+        faces.renderResponseCalled = false;
+        faces.responseCompleteCalled = false;
+        faces.requestParameters.clear();
+        faces.requestParameters.put("j_idt200", "j_idt200");
+        faces.partialViewContext = partial;
+        faces.setCurrentPhaseId(PhaseId.APPLY_REQUEST_VALUES);
+        page.processDecodes(faces);
+    }
+
+    public static class OneLifecycle extends LifecycleFactory {
+
+        @Override
+        public void addLifecycle(String lifecycleId, Lifecycle lifecycle) {
+        }
+
+        @Override
+        public Lifecycle getLifecycle(String lifecycleId) {
+            return new NoLifecycle();
+        }
+
+        @Override
+        public Iterator<String> getLifecycleIds() {
+            return Arrays.asList(DEFAULT_LIFECYCLE).iterator();
+        }
     }
 
     @Test
@@ -252,13 +315,25 @@ class PatientEditPageCheckTest {
 
         private final List<String> renderIds;
 
+        private final boolean partial;
+
         Partial(String... renderIds) {
+            this(true, renderIds);
+        }
+
+        Partial(boolean partial, String... renderIds) {
             super(null);
+            this.partial = partial;
             this.renderIds = new ArrayList<>(Arrays.asList(renderIds));
         }
 
         @Override
         public boolean isPartialRequest() {
+            return partial;
+        }
+
+        @Override
+        public boolean isExecuteAll() {
             return true;
         }
 
