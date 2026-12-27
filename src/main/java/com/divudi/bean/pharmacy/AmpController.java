@@ -126,6 +126,8 @@ public class AmpController implements Serializable {
     private double retireStockQty;
     private long retireBillItemCount;
     private Long retirePreparedAmpId;
+    private Long pendingDeactivationAmpId;
+    private double deactivationStockQty;
     private Long unretirePreparedAmpId;
 
     // Audit-related injections
@@ -1937,6 +1939,56 @@ public class AmpController implements Serializable {
             auditData.put("issueUnitId", amp.getIssueUnit() != null ? amp.getIssueUnit().getId() : null);
         }
         return auditData;
+    }
+
+    /**
+     * The Activate / Deactivate button. Activation happens at once. For
+     * deactivation the stock is read now and the page opens a dialog that
+     * shows it; nothing changes until {@link #confirmDeactivate()} (#27357).
+     */
+    public void onToggleStatusClick() {
+        pendingDeactivationAmpId = null;
+        deactivationStockQty = 0;
+        if (current == null || current.getId() == null || current.isInactive()) {
+            toggleAmpStatus();
+            return;
+        }
+        deactivationStockQty = fetchStockQty(current);
+        pendingDeactivationAmpId = current.getId();
+        openDeactivationDialog();
+    }
+
+    void openDeactivationDialog() {
+        org.primefaces.PrimeFaces.current().ajax().addCallbackParam("confirmDeactivate", true);
+    }
+
+    /**
+     * Yes on the deactivation dialog. Only ever deactivates, and only the item
+     * the dialog was opened for, so a second click cannot activate it again.
+     */
+    public void confirmDeactivate() {
+        Long pendingId = pendingDeactivationAmpId;
+        pendingDeactivationAmpId = null;
+        if (pendingId == null) {
+            return;
+        }
+        if (current == null || !pendingId.equals(current.getId()) || current.isInactive()) {
+            JsfUtil.addErrorMessage("The selected item changed. Nothing was deactivated.");
+            return;
+        }
+        toggleAmpStatus();
+    }
+
+    public double getDeactivationStockQty() {
+        return deactivationStockQty;
+    }
+
+    public boolean isDeactivationStockWarningNeeded() {
+        return isStockRemaining(deactivationStockQty);
+    }
+
+    static boolean isStockRemaining(double qty) {
+        return Math.abs(qty) > 0.000001;
     }
 
     /**

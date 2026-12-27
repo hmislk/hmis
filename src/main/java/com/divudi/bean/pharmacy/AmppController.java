@@ -75,6 +75,10 @@ public class AmppController implements Serializable {
     // Audit-related injections
     @Inject
     private AuditService auditService;
+    @Inject
+    private AmpController ampController;
+    private Long pendingDeactivationAmppId;
+    private double deactivationStockQty;
     @EJB
     private AuditEventFacade auditEventFacade;
     @Inject
@@ -324,6 +328,54 @@ public class AmppController implements Serializable {
     }
 
     // Toggle Status Methods
+    /**
+     * The Activate / Deactivate button. Activation happens at once. For
+     * deactivation the stock of the AMP (stock is held per AMP, not per pack) is
+     * read now and the page opens a dialog that shows it (#27357).
+     */
+    public void onToggleStatusClick() {
+        pendingDeactivationAmppId = null;
+        deactivationStockQty = 0;
+        if (current == null || current.getId() == null || current.isInactive()) {
+            toggleAmppStatus();
+            return;
+        }
+        if (current.getAmp() != null) {
+            deactivationStockQty = ampController.fetchStockQty(current.getAmp());
+        }
+        pendingDeactivationAmppId = current.getId();
+        openDeactivationDialog();
+    }
+
+    void openDeactivationDialog() {
+        org.primefaces.PrimeFaces.current().ajax().addCallbackParam("confirmDeactivate", true);
+    }
+
+    /**
+     * Yes on the deactivation dialog. Only ever deactivates, and only the item
+     * the dialog was opened for, so a second click cannot activate it again.
+     */
+    public void confirmDeactivate() {
+        Long pendingId = pendingDeactivationAmppId;
+        pendingDeactivationAmppId = null;
+        if (pendingId == null) {
+            return;
+        }
+        if (current == null || !pendingId.equals(current.getId()) || current.isInactive()) {
+            JsfUtil.addErrorMessage("The selected item changed. Nothing was deactivated.");
+            return;
+        }
+        toggleAmppStatus();
+    }
+
+    public double getDeactivationStockQty() {
+        return deactivationStockQty;
+    }
+
+    public boolean isDeactivationStockWarningNeeded() {
+        return AmpController.isStockRemaining(deactivationStockQty);
+    }
+
     public void toggleAmppStatus() {
         if (current == null || current.getId() == null) {
             JsfUtil.addErrorMessage("Please select an AMPP to change status");
