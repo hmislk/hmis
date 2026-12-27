@@ -172,8 +172,8 @@ class InpatientClinicalDataPageCheckTest {
             assertTrue(click(page, check));
             open(b, b);
             assertFalse(click(page, check));
-            assertEquals("[Nothing was saved. This page was opened for another admission. "
-                    + "Open that admission again and enter the values again.]", faces.messages.toString());
+            assertEquals("[Nothing was saved. Another record was opened after this page. "
+                    + "Open the record of this page again and enter the values again.]", faces.messages.toString());
         }
     }
 

@@ -2335,8 +2335,8 @@ public class InpatientClinicalDataController implements Serializable {
         return "/emr/opd_visit";
     }
 
-    private static final String PAGE_OF_ANOTHER_ADMISSION = "Nothing was saved. This page was opened for another admission. "
-            + "Open that admission again and enter the values again.";
+    private static final String PAGE_OF_ANOTHER_ADMISSION = "Nothing was saved. Another record was opened after this page. "
+            + "Open the record of this page again and enter the values again.";
 
     /** The clinical pages of an admission call this before each phase. See {@link ShownPageCheck}. */
     public void checkVisitOfPage(PhaseEvent event) {

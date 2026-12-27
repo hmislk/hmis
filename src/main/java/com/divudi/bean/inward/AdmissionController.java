@@ -628,6 +628,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     }
 
     public String navigateToInpatientClinicalData() {
+        inpatientClinicalDataController.setParentAdmission(current);
         inpatientClinicalDataController.setCurrent(current);
         return inpatientClinicalDataController.navigateToEncounterClinicalData();
     }
@@ -664,11 +665,13 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     }
 
     public String navigateToInpatientInvestigations() {
+        inpatientClinicalDataController.setParentAdmission(current);
         inpatientClinicalDataController.setCurrent(current);
         return inpatientClinicalDataController.navigateToInvestigations();
     }
 
     public String navigateToInpatientImages() {
+        inpatientClinicalDataController.setParentAdmission(current);
         inpatientClinicalDataController.setCurrent(current);
         return inpatientClinicalDataController.navigateToImages();
     }
