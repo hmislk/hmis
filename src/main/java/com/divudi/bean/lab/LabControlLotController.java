@@ -411,9 +411,42 @@ public class LabControlLotController implements Serializable {
         PrimeFaces.current().executeScript("PF('dlgTarget').show()");
     }
 
+    /**
+     * The autocomplete runs this when the request values are read, before JSF
+     * writes the posted values into the window. So the analyzer comes from the
+     * posted value of the analyzer list, as the window of this tab shows it. Only
+     * an analyzer that the page offers is used. Without a posted value (the
+     * analyzer of a change is text), the analyzer of the window is used.
+     */
     public List<String> completeTestCodes(String query) {
-        LabControlTarget draft = getDraftTarget();
-        return labControlService.findTestCodes(draft == null ? null : draft.getDepartmentAnalyzer(), query);
+        DepartmentMachine analyzer;
+        String posted = postedAnalyzerId();
+        if (posted == null) {
+            LabControlTarget draft = getDraftTarget();
+            analyzer = draft == null ? null : draft.getDepartmentAnalyzer();
+        } else {
+            analyzer = offeredAnalyzer(posted);
+        }
+        return labControlService.findTestCodes(analyzer, query);
+    }
+
+    private static String postedAnalyzerId() {
+        for (Map.Entry<String, String> p : FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().entrySet()) {
+            if (p.getKey().equals("cmbAnalyzer_input") || p.getKey().endsWith(":cmbAnalyzer_input")) {
+                return p.getValue() == null ? "" : p.getValue().trim();
+            }
+        }
+        return null;
+    }
+
+    private DepartmentMachine offeredAnalyzer(String id) {
+        for (DepartmentMachine da : departmentAnalyzers) {
+            if (da.getId() != null && String.valueOf(da.getId()).equals(id)) {
+                return da;
+            }
+        }
+        return null;
     }
 
     public void saveTarget() {

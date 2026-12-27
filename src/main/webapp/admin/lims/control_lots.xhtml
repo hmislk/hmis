@@ -432,6 +432,7 @@
                         <div class="control-dialog-fields">
                             <h:panelGroup layout="block" rendered="#{labControlLotController.draftTarget ne null}">
                                 <h:outputText styleClass="d-block mb-2 fw-bold"
+                                              rendered="#{labControlLotController.draftTarget.controlLot ne null}"
                                               value="#{labControlLotController.draftTarget.controlLot.material.name}, lot #{labControlLotController.draftTarget.controlLot.lotNumber}, level #{labControlLotController.draftTarget.controlLot.controlLevel}" />
                                 <h:outputText styleClass="d-block mb-2 text-secondary"
                                               value="A change makes a new target. The old target stays for the earlier results."

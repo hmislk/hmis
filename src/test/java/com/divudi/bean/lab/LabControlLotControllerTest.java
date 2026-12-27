@@ -39,6 +39,7 @@ public class LabControlLotControllerTest {
     private final List<String> calls = new ArrayList<>();
     private final List<String> retireStates = new ArrayList<>();
     private final List<DepartmentMachine> completedFor = new ArrayList<>();
+    private final List<DepartmentMachine> offeredAnalyzers = new ArrayList<>();
     private final Map<Long, LabControlLot> lots = new HashMap<>();
     private final Map<Long, LabControlTarget> targets = new HashMap<>();
     private final DepartmentMachine analyzer = new DepartmentMachine();
@@ -112,7 +113,7 @@ public class LabControlLotControllerTest {
 
         @Override
         public List<DepartmentMachine> findDepartmentAnalyzers() {
-            return new ArrayList<>();
+            return new ArrayList<>(offeredAnalyzers);
         }
 
         @Override
@@ -935,10 +936,32 @@ public class LabControlLotControllerTest {
         assertNull(c.getRetiring());
     }
 
+    /**
+     * The autocomplete runs its method when the request values are read, before
+     * JSF writes the posted values into the window. So only the request
+     * parameters are set here.
+     */
+    private List<DepartmentMachine> completeWithPosted(String key, String postedAnalyzer) {
+        completedFor.clear();
+        faces.requestParameters.put("frmTargetDialog:hidTargetKey", key);
+        if (postedAnalyzer != null) {
+            faces.requestParameters.put("frmTargetDialog:cmbAnalyzer_input", postedAnalyzer);
+        }
+        controller.completeTestCodes("g");
+        return new ArrayList<>(completedFor);
+    }
+
+    private DepartmentMachine offeredAnalyzer(long id) {
+        DepartmentMachine da = new DepartmentMachine();
+        da.setId(id);
+        offeredAnalyzers.add(da);
+        return da;
+    }
+
     @Test
-    public void theCompletionOfAnOldTabUsesItsOwnAnalyzer() {
-        DepartmentMachine other = new DepartmentMachine();
-        other.setId(8L);
+    public void theCompletionOfAnOldTabUsesTheAnalyzerThatItPosts() {
+        DepartmentMachine a = offeredAnalyzer(7L);
+        DepartmentMachine b = offeredAnalyzer(8L);
         post(10L, null);
         controller.openTargets();
         controller.prepareAddTarget();
@@ -946,17 +969,27 @@ public class LabControlLotControllerTest {
         newRequest();
         post(10L, null);
         controller.prepareAddTarget();
-        controller.getDraftTarget().setDepartmentAnalyzer(other);
-        LabControlTarget newer = controller.getDraftTarget();
+        controller.getDraftTarget().setDepartmentAnalyzer(b);
         newRequest();
 
-        // The query posts the key and the analyzer of its own tab.
-        faces.requestParameters.put("frmTargetDialog:hidTargetKey", oldTab);
-        controller.setTargetKey(oldTab);
-        controller.getDraftTarget().setDepartmentAnalyzer(analyzer);
+        assertEquals(Arrays.asList(a), completeWithPosted(oldTab, "7"));
+        // An analyzer that the page did not offer, or no analyzer selected
+        assertEquals(Arrays.asList((DepartmentMachine) null), completeWithPosted(oldTab, "99"));
+        assertEquals(Arrays.asList((DepartmentMachine) null), completeWithPosted(oldTab, ""));
+        assertEquals(Arrays.asList((DepartmentMachine) null), completeWithPosted(oldTab, "abc"));
+    }
+
+    @Test
+    public void theCompletionOfTheOpenWindowUsesTheDraftWhenNothingIsPosted() {
+        DepartmentMachine a = offeredAnalyzer(7L);
+        post(10L, null);
+        controller.openTargets();
+        controller.prepareAddTarget();
+        controller.getDraftTarget().setDepartmentAnalyzer(a);
+        newRequest();
+        faces.requestParameters.put("frmTargetDialog:hidTargetKey", controller.getTargetKey());
         controller.completeTestCodes("g");
-        assertEquals(Arrays.asList(analyzer), completedFor);
-        assertSame(other, newer.getDepartmentAnalyzer());
+        assertEquals(Arrays.asList(a), completedFor);
     }
 
     @Test
