@@ -41,12 +41,18 @@ public final class DisposalIssueReportRules {
      * counts when the disposal issue points to it: that link is saved in the last
      * step, so a cancellation that failed before the end is left out.
      *
+     * The billed bill is read in a subquery. A test of the path itself changes a
+     * LEFT JOIN of the billed bill in the same query to an inner join, and then
+     * the issues are lost.
+     *
      * @param bill alias or path of the bill in the query
      */
     public static String settledCondition(String bill) {
         return "((" + bill + ".billTypeAtomic NOT IN :disposalCancelTypes"
                 + " AND (" + bill + ".billTypeAtomic <> :disposalReturnType"
-                + " OR " + bill + ".completed = true OR " + bill + ".billedBill IS NOT NULL))"
+                + " OR " + bill + ".completed = true"
+                + " OR EXISTS (SELECT disposalReturn.id FROM Bill disposalReturn WHERE disposalReturn = " + bill
+                + " AND disposalReturn.billedBill IS NOT NULL)))"
                 + " OR (" + bill + ".billTypeAtomic IN :disposalCancelTypes"
                 + " AND EXISTS (SELECT disposal.id FROM Bill disposal WHERE disposal.cancelledBill = " + bill
                 + " AND disposal.cancelled = true"

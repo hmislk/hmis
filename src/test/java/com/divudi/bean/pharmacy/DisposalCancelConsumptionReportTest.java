@@ -137,7 +137,9 @@ class DisposalCancelConsumptionReportTest {
         // The complete text is compared: a bracket in another place selects other bills.
         assertEquals("((b.billTypeAtomic NOT IN :disposalCancelTypes"
                 + " AND (b.billTypeAtomic <> :disposalReturnType"
-                + " OR b.completed = true OR b.billedBill IS NOT NULL))"
+                + " OR b.completed = true"
+                + " OR EXISTS (SELECT disposalReturn.id FROM Bill disposalReturn WHERE disposalReturn = b"
+                + " AND disposalReturn.billedBill IS NOT NULL)))"
                 + " OR (b.billTypeAtomic IN :disposalCancelTypes"
                 + " AND EXISTS (SELECT disposal.id FROM Bill disposal WHERE disposal.cancelledBill = b"
                 + " AND disposal.cancelled = true"
