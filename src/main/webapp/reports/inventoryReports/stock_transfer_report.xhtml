@@ -560,7 +560,7 @@
                             </h:panelGroup>
 
                             <!-- Main Summary Table with Expandable Rows -->
-                            <p:dataTable id="tbl1"
+                            <p:dataTable id="tbl1" styleClass="p-datatable-sm"
                                          value="#{pharmacyController.departmentSummaries}"
                                          var="s"
                                          rowKey="#{s.departmentName}_#{s.issuedDeptName}_#{s.receivedDeptName}_#{n}"
@@ -761,7 +761,7 @@
                                     value="#{deptEntry.value}" var="i" 
                                     style="width:100%; margin-bottom:10px;"
                                     tableStyle="border-collapse:collapse;" 
-                                    styleClass="ui-datatable-striped"
+                                    styleClass="ui-datatable-striped p-datatable-sm"
                                     paginator="true"
                                     paginatorPosition="bottom"
                                     rows="5"
@@ -929,7 +929,7 @@
 
                         <h:panelGroup class="mt-5" rendered="#{pharmacyController.reportType eq 'byBill'}">
                             <h5>Transfer Issue By Bill</h5>
-                            <p:dataTable id="tbl3" value="#{pharmacyController.stockTransferBillRows}"
+                            <p:dataTable id="tbl3" styleClass="p-datatable-sm" emptyMessage="No records found" value="#{pharmacyController.stockTransferBillRows}"
                                          var="b"
                                          rowIndexVar="n"
                                          paginator="true"
