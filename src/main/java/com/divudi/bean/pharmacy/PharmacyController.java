@@ -6856,7 +6856,7 @@ public class PharmacyController implements Serializable {
         try {
             @SuppressWarnings("unchecked")
             List<StockTransferBillRowDTO> rows = (List<StockTransferBillRowDTO>) getBillFacade()
-                    .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
+                    .findLightsByJpqlStrict(sql.toString(), parameters, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
 
             for (StockTransferBillRowDTO row : rows) {
                 double costValue = extractPositive(row.getTotalCostValue());
@@ -7153,7 +7153,7 @@ public class PharmacyController implements Serializable {
         try {
             @SuppressWarnings("unchecked")
             List<StockTransferBreakdownRowDTO> rows = (List<StockTransferBreakdownRowDTO>) getBillItemFacade()
-                    .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
+                    .findLightsByJpqlStrict(sql.toString(), parameters, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
 
             if (rows == null || rows.isEmpty()) {
                 return;
@@ -7283,7 +7283,7 @@ public class PharmacyController implements Serializable {
         try {
             @SuppressWarnings("unchecked")
             List<StockTransferSummaryRowDTO> results = (List<StockTransferSummaryRowDTO>) getBillFacade()
-                    .findLightsByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
+                    .findLightsByJpqlStrict(sql.toString(), parameters, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
 
             // Create a map to group by main department (issued department)
             Map<String, PharmacySummery> departmentMap = new LinkedHashMap<>();
@@ -7646,7 +7646,7 @@ public class PharmacyController implements Serializable {
 
             @SuppressWarnings("unchecked")
             List<StockTransferInTransitRowDTO> issueResults = (List<StockTransferInTransitRowDTO>) getBillItemFacade()
-                    .findLightsByJpql(issueSql.toString(), issueParameters, TemporalType.TIMESTAMP);
+                    .findLightsByJpqlStrict(issueSql.toString(), issueParameters, TemporalType.TIMESTAMP, Integer.MAX_VALUE);
 
             Logger.getLogger(PharmacyController.class.getName()).log(Level.INFO,
                     "Issue query returned " + issueResults.size() + " results");
