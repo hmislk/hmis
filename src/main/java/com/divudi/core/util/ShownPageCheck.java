@@ -28,7 +28,11 @@ public final class ShownPageCheck {
     static final String REFUSED_PAGE_MESSAGE = "refusedPageMessage";
     /** Page attribute: the page was drawn with the error of a refused click. */
     private static final String PAGE_WITH_REFUSAL = ShownPageCheck.class.getName() + ".refusal";
-    /** The forms of the page template. The menu must work on an old page too. */
+    /**
+     * The forms of the page template. The menu must work on an old page too.
+     * The menu is a composite component, so the client id of a form has a
+     * prefix, for example {@code j_idt146:menuForm}.
+     */
     private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm"};
 
     private ShownPageCheck() {
@@ -156,8 +160,13 @@ public final class ShownPageCheck {
         Map<String, String> parameters = context.getExternalContext().getRequestParameterMap();
         String source = parameters.get("javax.faces.source");
         for (String form : TEMPLATE_FORMS) {
-            if (parameters.containsKey(form) || (source != null && source.startsWith(form + ":"))) {
+            if (source != null && (":" + source).contains(":" + form + ":")) {
                 return true;
+            }
+            for (String name : parameters.keySet()) {
+                if ((":" + name).endsWith(":" + form)) {
+                    return true;
+                }
             }
         }
         return false;

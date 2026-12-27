@@ -184,8 +184,12 @@ class PatientEncounterControllerOldTabTest {
     void menuWorksInAnOldTab() {
         UIViewRoot page = openPage();
         c.setCurrent(visit(2L));
-        faces.requestParameters.put("menuForm", "menuForm");
+        faces.requestParameters.put("j_idt146:menuForm", "j_idt146:menuForm");
         assertTrue(submit(page, null));
+        assertEquals("[]", faces.messages.toString());
+        faces.requestParameters.clear();
+        faces.requestParameters.put("javax.faces.source", "j_idt146:notificationPushForm:j_idt150");
+        assertTrue(submit(page, new Partial()));
         assertEquals("[]", faces.messages.toString());
     }
 

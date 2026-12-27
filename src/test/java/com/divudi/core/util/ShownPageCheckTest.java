@@ -117,8 +117,9 @@ class ShownPageCheckTest {
             assertEquals("[Nothing was saved. This page was opened for another patient. "
                     + "Open that patient again and enter the values again.]", faces.messages.toString());
         }
-        assertTrue(click(oldPage, "menuForm", patients::checkPatientOfPage));
-        assertTrue(click(oldPage, "notificationPushForm", patients::checkPatientOfPage));
+        assertTrue(click(oldPage, "j_idt146:menuForm", patients::checkPatientOfPage));
+        assertTrue(click(oldPage, "j_idt146:notificationPushForm", patients::checkPatientOfPage));
+        assertFalse(click(oldPage, "formOfmenuForm", patients::checkPatientOfPage));
     }
 
     @Test
