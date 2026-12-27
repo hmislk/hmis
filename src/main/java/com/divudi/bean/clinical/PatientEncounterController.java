@@ -271,6 +271,8 @@ public class PatientEncounterController implements Serializable {
     private ClinicalFindingValue encounterMedicalFitnessCertificate;
     private ClinicalFindingValue encounterMedicalCertificate;
     private ClinicalFindingValue encounterReferral;
+    /** The visit that the entries, the document and the selected rows belong to. */
+    private PatientEncounter visitOfEntries;
     private ClinicalFindingValue encounterPrescreption;
     private ClinicalFindingValue encounterPlanOfAction;
     private ClinicalFindingValue encounterInvestigationResult;
@@ -720,6 +722,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a procedure");
             return;
         }
+        takeOpenVisit(encounterProcedure);
         if (encounterProcedure.getId() == null) {
             clinicalFindingValueFacade.create(encounterProcedure);
         } else {
@@ -751,6 +754,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a plan of action");
             return;
         }
+        takeOpenVisit(encounterPlanOfAction);
         if (encounterPlanOfAction.getId() == null) {
             clinicalFindingValueFacade.create(encounterPlanOfAction);
         } else {
@@ -774,6 +778,9 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
+        if (!isDocumentOfOpenVisit()) {
+            return;
+        }
         if (encounterReferral.getId() == null) {
             clinicalFindingValueFacade.create(encounterReferral);
             JsfUtil.addSuccessMessage("Saved");
@@ -786,6 +793,9 @@ public class PatientEncounterController implements Serializable {
     public void removeEncounterReferral() {
         if (encounterReferral == null) {
             JsfUtil.addErrorMessage("Nothing to save");
+            return;
+        }
+        if (!isDocumentOfOpenVisit()) {
             return;
         }
         encounterReferral.setRetired(true);
@@ -878,6 +888,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
+        takeOpenVisit(encounterInvestigation);
         if (encounterInvestigation.getId() == null) {
             clinicalFindingValueFacade.create(encounterInvestigation);
         } else {
@@ -916,6 +927,8 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
+        // The empty entry can be made before this visit was opened.
+        takeOpenVisit(encounterInvestigationResult);
         if (encounterInvestigationResult.getId() == null) {
             clinicalFindingValueFacade.create(encounterInvestigationResult);
         } else {
@@ -1865,7 +1878,56 @@ public class PatientEncounterController implements Serializable {
         }
     }
 
+    /** The empty entry can be made before the visit is opened, so it takes the open visit when it is saved. */
+    private void takeOpenVisit(ClinicalFindingValue entry) {
+        entry.setEncounter(current);
+        entry.setPatient(current.getPatient());
+        entry.setPerson(current.getPatient() == null ? null : current.getPatient().getPerson());
+    }
+
+    /** Entries that are not saved, the document and the selected rows do not go from one visit to the next. */
+    private void forgetEntriesOfOtherVisit(PatientEncounter visit) {
+        if (isSameVisit(visit, visitOfEntries)) {
+            return;
+        }
+        visitOfEntries = visit;
+        encounterInvestigation = null;
+        encounterProcedure = null;
+        encounterMedicine = null;
+        encounterImage = null;
+        encounterReferral = null;
+        encounterPrescreption = null;
+        patientAllergy = null;
+        patientMedicine = null;
+        patientDiagnosis = null;
+        diagnosis = null;
+        diagnosisComments = "";
+        removingCfv = null;
+        removingClinicalFindingValue = null;
+        encounterPlanOfAction = null;
+        encounterInvestigationResult = null;
+        patientProcedure = null;
+        referralInstitution = null;
+        referralDoctor = null;
+        bmiWeightData = new ArrayList<>();
+        investigationChartData = new ArrayList<>();
+        selectedInvestigationItem = null;
+    }
+
+    private static boolean isSameVisit(PatientEncounter a, PatientEncounter b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
+    }
+
+    private boolean isDocumentOfOpenVisit() {
+        if (isSameVisit(encounterReferral.getEncounter(), current)) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("This document belongs to another visit. Select the document again.");
+        return false;
+    }
+
     public void fillCurrentEncounterLists(PatientEncounter encounter) {
+        forgetEntriesOfOtherVisit(encounter);
         encounterFindingValues = fillCurrentEncounterFindingValues(encounter, null);
         encounterMedicines = fillEncounterMedicines(encounter);
         encounterInvestigations = fillEncounterInvestigations(encounter);
@@ -3321,6 +3383,7 @@ public class PatientEncounterController implements Serializable {
 
     public void setCurrent(PatientEncounter current) {
         this.current = current;
+        forgetEntriesOfOtherVisit(current);
     }
 
     public void delete() {
