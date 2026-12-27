@@ -50,12 +50,14 @@
                                     title="Patient Search"
                                     icon="fas fa-search"
                                     class="ui-button-info ui-button-outlined"
+                                    process="@this"
                                     action="#{patientController.toSearchPatient()}"/>
                                 <p:commandButton
                                     value="Queue"
                                     title="Clinical Queue"
                                     icon="fas fa-list"
                                     class="ui-button-info ui-button-outlined"
+                                    process="@this"
                                     action="#{emrController.navigateToClinicalQueue()}"/>
                                 <p:commandButton
                                     value="OPD Visit"
