@@ -1,5 +1,8 @@
 package com.divudi.core.util;
 
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientEncounter;
+import com.divudi.core.entity.inward.Admission;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +23,8 @@ import javax.faces.event.PhaseId;
 public final class ShownPageCheck {
 
     private static final String KEY_OF_PAGE = ShownPageCheck.class.getName() + ".key";
+    /** Request attribute with the text, and client id of the area at the top of the page template that shows it. */
+    static final String REFUSED_PAGE_MESSAGE = "refusedPageMessage";
     /** The forms of the page template. The menu must work on an old page too. */
     private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm"};
 
@@ -29,8 +34,8 @@ public final class ShownPageCheck {
     /**
      * @param record the record that is open now
      * @param id its id, or null when it is not saved
-     * @param messagesId client id of the message area, which is all that a
-     * refused partial request draws
+     * @param messagesId client id of the message area. A refused partial
+     * request draws only this area and the error at the top of the page
      * @return false when the click was refused
      */
     public static boolean check(PhaseEvent event, Object record, Long id, String message, String messagesId) {
@@ -55,15 +60,54 @@ public final class ShownPageCheck {
         }
         // First, because JSF goes on with the click when this method fails later.
         context.renderResponse();
-        JsfUtil.addErrorMessage(message);
         context.validationFailed();
+        String text = message;
         PartialViewContext partial = context.getPartialViewContext();
         if (partial != null && partial.isPartialRequest()) {
             // The page keeps its content. Only the message is drawn, so that no part of the open record shows in it.
             partial.getRenderIds().clear();
             partial.getRenderIds().add(messagesId);
+            partial.getRenderIds().add(REFUSED_PAGE_MESSAGE);
+        } else {
+            // The page is drawn again with the open record. The user must see that the patient changed.
+            String name = nameOf(open);
+            text = name.isEmpty() ? message : message + " This page now shows " + name + ".";
         }
+        JsfUtil.addErrorMessage(text);
+        context.getExternalContext().getRequestMap().put(REFUSED_PAGE_MESSAGE, text);
         return false;
+    }
+
+    /** Name and PHN of the patient, and the BHT number of an admission. */
+    private static String nameOf(Shown... open) {
+        Patient patient = null;
+        String bhtNo = null;
+        for (Shown shown : open) {
+            if (patient == null && shown.record instanceof Patient) {
+                patient = (Patient) shown.record;
+            }
+            if (patient == null && shown.record instanceof PatientEncounter) {
+                patient = ((PatientEncounter) shown.record).getPatient();
+            }
+            if (shown.record instanceof Admission) {
+                bhtNo = ((Admission) shown.record).getBhtNo();
+            }
+        }
+        List<String> parts = new ArrayList<>();
+        if (patient != null && patient.getPerson() != null) {
+            addPart(parts, "", patient.getPerson().getNameWithTitle());
+        }
+        if (patient != null) {
+            addPart(parts, "PHN ", patient.getPhn());
+        }
+        addPart(parts, "BHT ", bhtNo);
+        return String.join(", ", parts);
+    }
+
+    private static void addPart(List<String> parts, String label, String value) {
+        if (value != null && !value.trim().isEmpty()) {
+            parts.add(label + value.trim());
+        }
     }
 
     /** After a partial update the page still shows its first record, so only a full render changes the key. */

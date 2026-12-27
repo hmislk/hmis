@@ -136,7 +136,7 @@ class PatientEncounterControllerOldTabTest {
         for (int i = 0; i < 2; i++) {
             Partial partial = new Partial("formImage:tblView:panel", "formImage:tblView");
             assertRefused(click(page, partial));
-            assertEquals(Arrays.asList("formImage:msg"), partial.renderIds);
+            assertEquals(Arrays.asList("formImage:msg", "refusedPageMessage"), partial.renderIds);
             phase(PhaseId.RENDER_RESPONSE);
         }
     }

@@ -6,6 +6,7 @@ import com.divudi.bean.clinical.PatientEncounterController;
 import com.divudi.bean.common.PatientController;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
+import com.divudi.core.entity.Person;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -236,6 +237,31 @@ class ShownPageCheckTest {
         visits.setCurrent(visit(10L, patient(1L)));
         openPage(visits::checkVisitOfPage);
         assertFalse(click(page, "formImage", visits::checkVisitOfPage));
+    }
+
+    /** A refused click that loads the page draws the open record, so the message names its patient. */
+    @Test
+    void refusedFullRequestNamesThePatientThatThePageNowShows() {
+        visits.setCurrent(visit(10L, patient(1L)));
+        UIViewRoot page = openPage(visits::checkVisitOfPage);
+        Patient other = patient(2L);
+        other.setPerson(new Person());
+        other.getPerson().setName("Test Two");
+        other.setPhn("T-0002");
+        visits.setCurrent(visit(20L, other));
+        assertFalse(click(page, "formImage", visits::checkVisitOfPage));
+        String text = "Nothing was saved. This page was opened for another visit. "
+                + "Open that visit again and enter the values again. This page now shows Test Two, PHN T-0002.";
+        assertEquals("[" + text + "]", faces.messages.toString());
+        assertEquals(text, faces.getExternalContext().getRequestMap().get("refusedPageMessage"));
+    }
+
+    @Test
+    void templateShowsTheRefusalAtTheTopOfThePage() throws Exception {
+        String template = read("src/main/webapp/resources/template/template.xhtml");
+        int area = template.indexOf("<h:panelGroup id=\"refusedPageMessage\"");
+        assertTrue(area > 0 && area < template.indexOf("<ui:insert name=\"content\""));
+        assertTrue(template.contains("value=\"#{requestScope.refusedPageMessage}\""));
     }
 
     @Test

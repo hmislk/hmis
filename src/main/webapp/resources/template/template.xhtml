@@ -176,6 +176,14 @@
                         </h:panelGroup>
                         <ez:user_icon_bar rendered="false"/>
                         <ui:include src="/resources/template/maintenance_banner.xhtml" />
+                        <!-- Error of a refused click on an old page. It stays until the next page. See ShownPageCheck. -->
+                        <h:panelGroup id="refusedPageMessage" layout="block" styleClass="sticky-top">
+                            <h:panelGroup layout="block" styleClass="alert alert-danger py-2 px-3 m-0"
+                                          rendered="#{not empty requestScope.refusedPageMessage}">
+                                <i class="fa fa-triangle-exclamation mx-1"></i>
+                                <strong><h:outputText value="#{requestScope.refusedPageMessage}" /></strong>
+                            </h:panelGroup>
+                        </h:panelGroup>
                         <h:panelGroup rendered="#{sessionController.passwordRequirementsFulfilled and not twoFactorAuthController.setupRequiredNow}" >
                             <ui:insert name="content" class="m-0 p-0 borderless" >
                             </ui:insert>
