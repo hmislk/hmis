@@ -96,6 +96,21 @@ public class AnalyzerMessageBodyTest {
     }
 
     @Test
+    public void hl7InsideJsonHasTheSameHashRulesAsHl7() {
+        AnalyzerMessageBody.Prepared a = AnalyzerMessageBody.forJson(inJson(hl7("20260101120000", "C1", "^Image^BMP^Base64^QUJD")));
+        AnalyzerMessageBody.Prepared b = AnalyzerMessageBody.forJson(inJson(hl7("20260101120500", "C2", "^Image^BMP^Base64^QUJD")));
+        assertEquals(a.hash, b.hash);
+        assertNotEquals(a.storedBody, b.storedBody);
+        assertNotEquals(a.hash, AnalyzerMessageBody.forJson(inJson(hl7("20260101120000", "C1", "^Image^BMP^Base64^QUJE"))).hash);
+    }
+
+    private static String inJson(String text) {
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        o.addProperty("message", text);
+        return o.toString();
+    }
+
+    @Test
     public void hl7EdFieldAndImageValueAreReplacedAndOtherSegmentsStay() {
         String raw = hl7("20260101120000", "C1", "JVBERi0xLjQ=");
         AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forHl7(raw);

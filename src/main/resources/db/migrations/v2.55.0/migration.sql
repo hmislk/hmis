@@ -6,8 +6,9 @@
 --   * the table is created only when it is missing (in the old form: ID and the six old columns);
 --   * each missing column and each missing index is added one by one;
 --   * MESSAGE is changed to LONGTEXT utf8mb4 only when it is not that already;
---   * no data is changed, with one exception: when RECEIVEDAT is added to a table that has rows (a run
---     after a rollback), these rows get the time of this run, so that the clean-up job finds them later.
+--   * no data is changed, with one exception: a row with no RECEIVEDAT (it was there before the column,
+--     for example after a rollback) gets the time of this run, so that the clean-up job finds it later.
+--     A run that stopped after the column was added is completed by the next run.
 --
 -- UNIVERSAL: detects the actual table-name case via INFORMATION_SCHEMA so this works on both
 -- case-sensitive (Linux, lower_case_table_names=0) and case-insensitive (Windows/Azure) MySQL.
@@ -98,9 +99,9 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Step 2b: rows that were there before the column (see the top of this file)
-SET @sql = IF(@am_table IS NULL OR @exists > 0,
-    'SELECT "SKIPPED: no row needs a received time" AS status',
+-- Step 2b: rows with no received time (see the top of this file)
+SET @sql = IF(@am_table IS NULL,
+    'SELECT "SKIPPED: ANALYZERMESSAGE table not found" AS status',
     CONCAT('UPDATE ', @am_table, ' SET RECEIVEDAT = NOW() WHERE RECEIVEDAT IS NULL')
 );
 PREPARE stmt FROM @sql;

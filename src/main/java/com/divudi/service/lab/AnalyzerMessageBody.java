@@ -65,7 +65,7 @@ public final class AnalyzerMessageBody {
     private static final Set<String> KEYS_STRING = new HashSet<>(Arrays.asList("username", "user", "password", "passwd", "pwd", "pass", "login"));
     /** ... and these also when the value is a number. */
     private static final Set<String> KEYS_NUMBER = new HashSet<>(Arrays.asList("username", "password", "passwd", "pwd"));
-    /** Whole words of free text that are followed by : or = and a value. */
+    /** Whole words of free text that are followed by : or = and a value. Not pwd: it is also a platelet value ("PWD: 15.2"). */
     private static final String[] WORDS = {"password", "passwd", "apikey", "api-key", "access_token"};
     private static final String[] SCHEMES = {"basic", "bearer", "digest", "negotiate", "ntlm"};
     /** What is read after a word, at most. */
@@ -159,7 +159,13 @@ public final class AnalyzerMessageBody {
         if (e.isJsonPrimitive() && e.getAsJsonPrimitive().isString()) {
             String v = e.getAsString();
             // a string can hold a header of another format or a login form, a long one too
-            String clean = needsLines(v) ? process(v, Kind.TEXT).stored : scrubLogin(v);
+            String clean;
+            if (needsLines(v)) {
+                Lines l = process(v, Kind.TEXT);
+                clean = forHash ? l.hash : l.stored;
+            } else {
+                clean = scrubLogin(v);
+            }
             if (isImage(v) && !forHash) {
                 return new JsonPrimitive(imageMarker(clean));
             }
@@ -303,7 +309,7 @@ public final class AnalyzerMessageBody {
     /**
      * Replaces the value of the login words of free text: an Authorization
      * value (a scheme and one token), and the value after password, passwd,
-     * pwd, api-key, apikey or access_token (whole words, then : or =). One pass:
+     * api-key, apikey or access_token (whole words, then : or =). One pass:
      * after a hit the scan goes on behind the value, and what is read after a
      * word is limited. The same string is returned when nothing changes.
      */
@@ -337,7 +343,7 @@ public final class AnalyzerMessageBody {
                 while (v > j && e < n && isTokenChar(s.charAt(e))) {
                     e++;
                 }
-                if (v == j || !(isToken(s, v, e) || isBasicLogin(s, j, v, e))) {
+                if (v == j || !isLoginOfScheme(s, j, v, e)) {
                     continue;
                 }
             } else {
@@ -418,6 +424,18 @@ public final class AnalyzerMessageBody {
         return j;
     }
 
+    /**
+     * True when the text after a scheme is login data. The word Basic is also
+     * in clinical text ("Basic metabolic panel"), so its value must look like a
+     * token. After each other scheme every value is login data.
+     */
+    private static boolean isLoginOfScheme(String s, int scheme, int v, int e) {
+        if (!s.regionMatches(true, scheme, "basic", 0, 5)) {
+            return e > v;
+        }
+        return isToken(s, v, e) || isBasicLogin(s, v, e);
+    }
+
     /** A token: 8 or more characters, with a digit, an upper-case letter inside, or "=". */
     private static boolean isToken(String s, int v, int e) {
         boolean strong = false;
@@ -428,9 +446,9 @@ public final class AnalyzerMessageBody {
         return e - v >= 8 && strong;
     }
 
-    /** True for a short value of the scheme Basic that is Base64 of a text with a colon (name:password). */
-    private static boolean isBasicLogin(String s, int scheme, int v, int e) {
-        if (!s.regionMatches(true, scheme, "basic", 0, 5) || e - v < 4 || e - v > LOOK) {
+    /** True for a short value that is Base64 of a text with a colon (name:password). */
+    private static boolean isBasicLogin(String s, int v, int e) {
+        if (e - v < 4 || e - v > LOOK) {
             return false;
         }
         try {

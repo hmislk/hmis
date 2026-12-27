@@ -254,6 +254,21 @@ public class AnalyzerMessageBodyLoginDataTest {
     }
 
     @Test
+    public void eachValueAfterASchemeThatIsNotBasicGoes() {
+        String value = "abcdefgh";
+        for (String scheme : new String[]{"Bearer", "bearer", "Digest", "Negotiate", "NTLM"}) {
+            String text = "Authorization: " + scheme + " " + value;
+            for (Prepared p : new Prepared[]{AnalyzerMessageBody.forText("C|1|I|ok\r" + text + "\rL|1|N\r"),
+                AnalyzerMessageBody.forAstm("H|\\^&|||X\rC|1|I|" + text + "\rL|1|N\r"),
+                AnalyzerMessageBody.forHl7("MSH|^~\\&|A|B|C|D|t||ORU|1\rNTE|1||" + text + "\r"),
+                AnalyzerMessageBody.forJson("{\"comment\":\"" + text + " K 5.6\"}")}) {
+                clean(p, value);
+            }
+        }
+        assertTrue(AnalyzerMessageBody.forJson("{\"comment\":\"Authorization: Bearer ab K 5.6\"}").storedBody.endsWith(" K 5.6\"}"));
+    }
+
+    @Test
     public void aShortBasicLoginGoesAndABasicTestNameStays() {
         String shortLogin = java.util.Base64.getEncoder().encodeToString("u:p".getBytes(java.nio.charset.StandardCharsets.US_ASCII));
         Prepared p = AnalyzerMessageBody.forJson("{\"comment\":\"Authorization: Basic " + shortLogin + " K 5.6\"}");
