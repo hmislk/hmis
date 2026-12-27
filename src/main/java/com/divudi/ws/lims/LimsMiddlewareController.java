@@ -274,7 +274,8 @@ public class LimsMiddlewareController {
             departmentAnalyzer = departmentMachineController.findDepartmentMachine(departmentAnalyzerId);
         }
         if (departmentAnalyzer == null) {
-            departmentAnalyzer = departmentMachineController.findDepartmentMachine(department, analyzer, true, wu);
+            // Search only. A missing department analyzer is made below, when the message will be saved.
+            departmentAnalyzer = departmentMachineController.findDepartmentMachine(department, analyzer, false, wu);
         }
 
         // Find the patient sample
@@ -324,6 +325,13 @@ public class LimsMiddlewareController {
                     }
                 }
             }
+        }
+
+        if (!targets.isEmpty() && departmentAnalyzer == null) {
+            // Every refusal before this point (sample, components, investigations, no target) leaves no row.
+            // The search above and this call are separate transactions of the facade (this class has none),
+            // so findOrCreate takes its machine lock before it reads and sees the row of a message that came first.
+            departmentAnalyzer = departmentMachineController.findDepartmentMachine(department, analyzer, true, wu);
         }
 
         final DepartmentMachine departmentAnalyzerForReport = departmentAnalyzer;

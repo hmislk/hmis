@@ -36,6 +36,7 @@ public class DepartmentMachineFindTest {
     private final List<String> calls = new ArrayList<>();
     private final Map<String, Object> params = new HashMap<>();
     private final List<Object> persisted = new ArrayList<>();
+    private final List<Integer> maxResults = new ArrayList<>();
     private String jpql;
     private List<DepartmentMachine> rows = new ArrayList<>();
 
@@ -69,6 +70,7 @@ public class DepartmentMachineFindTest {
                     return proxy;
                 case "setMaxResults":
                     calls.add("maxResults");
+                    maxResults.add((Integer) args[0]);
                     return proxy;
                 case "setLockMode":
                     calls.add("queryLock");
@@ -125,7 +127,7 @@ public class DepartmentMachineFindTest {
         String q = jpql.replaceAll("\\s+", " ");
         assertTrue(q.contains("dm.retired=false"), q);
         assertTrue(q.endsWith("order by dm.id"), q);
-        assertTrue(calls.contains("maxResults"));
+        assertEquals(List.of(1), maxResults);
         assertSame(department, params.get("dep"));
         assertSame(machine, params.get("ma"));
     }
