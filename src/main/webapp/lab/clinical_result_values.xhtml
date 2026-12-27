@@ -12,7 +12,11 @@
 
             <ui:define name="content">
 
-                <h:form>
+                <h:panelGroup layout="block" styleClass="alert alert-warning m-2" rendered="#{!webUserController.hasPrivilege('LabAnalyticsTestResults')}">
+                    <h:outputText value="You have no privilege for this page." />
+                </h:panelGroup>
+
+                <h:form rendered="#{webUserController.hasPrivilege('LabAnalyticsTestResults')}">
                     <p:defaultCommand target="btnFill" />
 
                     <p:panel header="Investigation Results" styleClass="w-100">

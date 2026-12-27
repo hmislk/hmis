@@ -1,5 +1,6 @@
 package com.divudi.bean.lab;
 
+import com.divudi.bean.PagePrivilegeStubs;
 import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.InvestigationItemType;
 import com.divudi.core.entity.Bill;
@@ -19,6 +20,7 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.persistence.TemporalType;
 import org.joda.time.LocalDate;
 import org.junit.jupiter.api.AfterEach;
@@ -44,6 +46,7 @@ public class PatientInvestigationControllerResultPagesTest {
     void setUp() throws Exception {
         faces.install();
         controller = new PatientInvestigationController();
+        controller.webUserController = PagePrivilegeStubs.loggedInWith(Set.of("LabAnalyticsTestResults", "LabAnalyticsTestResultsSingle"));
         set(controller, "patientReportItemValueFacade", new PatientReportItemValueFacade() {
             @Override
             public List<PatientReportItemValue> findByJpql(String jpql, Map<String, Object> m, TemporalType tt) {
@@ -101,6 +104,21 @@ public class PatientInvestigationControllerResultPagesTest {
         v.setPatientReport(r);
         v.setPatient(p);
         return v;
+    }
+
+    @Test
+    void eachPageNeedsItsOwnPrivilege() {
+        controller.setCurrentInvestigationItem(item(7L, InvestigationItemType.Value));
+        controller.setFromDate(day(2026, 1, 1));
+        controller.setToDate(day(2026, 1, 31));
+        controller.webUserController = PagePrivilegeStubs.loggedInWith(Set.of("LabAnalyticsTestResults"));
+        controller.listPatientReportItemValuesForASingleSelectedTest();
+        assertTrue(controller.getSelectedTestResults().isEmpty());
+        controller.webUserController = PagePrivilegeStubs.loggedInWith(Set.of("LabAnalyticsTestResultsSingle"));
+        controller.fillPatientReportItemValues();
+        assertTrue(controller.getPatientReportItemValues().isEmpty());
+        assertTrue(queries.isEmpty());
+        assertEquals(Arrays.asList("You have no privilege for this page.", "You have no privilege for this page."), faces.messages);
     }
 
     @Test

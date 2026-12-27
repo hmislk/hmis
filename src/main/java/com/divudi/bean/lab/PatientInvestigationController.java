@@ -842,6 +842,10 @@ public class PatientInvestigationController implements Serializable {
     }
 
     public void fillPatientReportItemValues(Long fromId, Long toId, Date fromDate, Date toDate) {
+        patientReportItemValues = new ArrayList<>();
+        if (!mayUseResultPage("LabAnalyticsTestResults")) {
+            return;
+        }
         patientReportItemValues = findApprovedResults(fromId, toId, fromDate, toDate, null);
     }
 
@@ -851,6 +855,9 @@ public class PatientInvestigationController implements Serializable {
      */
     public void listPatientReportItemValuesForASingleSelectedTest() {
         selectedTestResults = new ArrayList<>();
+        if (!mayUseResultPage("LabAnalyticsTestResultsSingle")) {
+            return;
+        }
         if (currentInvestigationItem == null || currentInvestigationItem.getId() == null) {
             JsfUtil.addErrorMessage("Please select a test");
             return;
@@ -861,6 +868,14 @@ public class PatientInvestigationController implements Serializable {
             return;
         }
         selectedTestResults = findApprovedResults(null, null, fromDate, toDate, currentInvestigationItem.getId());
+    }
+
+    private boolean mayUseResultPage(String privilege) {
+        if (webUserController.hasPrivilege(privilege)) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You have no privilege for this page.");
+        return false;
     }
 
     private List<PatientReportItemValue> findApprovedResults(Long fromId, Long toId, Date fromDate, Date toDate, Long investigationItemId) {
