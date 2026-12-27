@@ -2340,6 +2340,20 @@
    "new": "same as after the step before",
    "reason": "A message that is sent again now goes into the report that is not approved yet, and does not make a second report. The state is the same as after the step before. The answer text is the same, so installed middleware still works.",
    "issue": 27235
+  },
+  {
+   "case": "special-results-null-element",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[2].strValue",
+   "new": "13.2",
+   "reason": "After a fault on one result, the later results of the message are now saved. The answer of the address is the same error as before, so installed middleware still works.",
+   "issue": 27316
+  },
+  {
+   "case": "special-results-null-element",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0].values[2].doubleValue",
+   "new": 13.2,
+   "reason": "After a fault on one result, the later results of the message are now saved. The answer of the address is the same error as before, so installed middleware still works.",
+   "issue": 27316
   }
  ]
 }
