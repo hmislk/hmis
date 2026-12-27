@@ -270,6 +270,11 @@ class ShownPageCheckTest {
             {"emr/opd_visit", "patientEncounterController.checkVisitOfPage"},
             {"emr/patient_profile", "patientController.checkPatientOfPage"},
             {"emr/opd_visit_view", "pastPatientEncounterController.checkVisitOfPage"},
+            {"optician/opd_visit", "patientEncounterController.checkVisitOfPage"},
+            {"optician/opd_visit_view", "pastPatientEncounterController.checkVisitOfPage"},
+            {"optician/product_catalog", "patientController.checkPatientOfPage"},
+            {"optician/patient_profile", "patientController.checkPatientOfPage"},
+            {"optician/repair_management", "patientController.checkPatientOfPage"},
             {"clinical/clinical_new_opd_visit", "patientEncounterController.checkVisitOfOldPage"}};
         for (String[] page : pages) {
             String text = read("src/main/webapp/" + page[0] + ".xhtml");
