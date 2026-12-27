@@ -46,6 +46,7 @@ import com.divudi.core.data.UploadType;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
+import com.divudi.core.entity.Item;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Person;
@@ -79,6 +80,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
 import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
+import javax.faces.event.AbortProcessingException;
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.script.ScriptEngine;
@@ -289,9 +291,12 @@ public class PatientReportController implements Serializable {
         }
 
         Patient pt = patientFacade.findWithoutCache(currentPatientReport.getPatientInvestigation().getPatient().getId());
+        if (refuseWhenSexIsMissing(pt)) {
+            return;
+        }
 
         currentPatientReport.setPatientName(pt.getPerson().getNameWithTitle());
-        currentPatientReport.setPatientAge(pt.getAgeOnBilledDate(currentPatientReport.getPatientInvestigation().getBillItem().getBill().getCreatedAt()));
+        currentPatientReport.setPatientAge(pt.getAgeOnBilledDate(dateForAge(currentPatientReport.getPatientInvestigation())));
         currentPatientReport.setPatientGender(pt.getPerson().getSex().getLabel());
         getFacade().edit(currentPatientReport);
 
@@ -757,6 +762,9 @@ public class PatientReportController implements Serializable {
         PatientReport r = getFacade().findFirstByJpql(sql, m);
 
         if (r == null) {
+            if (refuseWhenSexIsMissing(pi)) {
+                return "";
+            }
 //            if (ix.getReportType()==InvestigationReportType.Microbiology ) {
             if (ix.getReportType() == InvestigationReportType.Microbiology) {
                 r = createNewMicrobiologyReport(pi, ix);
@@ -1137,18 +1145,15 @@ public class PatientReportController implements Serializable {
         if (pr.getPatientInvestigation() == null) {
             return modifiedJs;
         }
-        if (pr.getPatientInvestigation().getBillItem() == null) {
-            return modifiedJs;
-        }
-        if (pr.getPatientInvestigation().getBillItem().getBill() == null) {
-            return modifiedJs;
-        }
-        if (pr.getPatientInvestigation().getBillItem().getBill().getPatient() == null) {
+        // A test with no bill has its patient only on the investigation.
+        Bill bill = billOf(pr.getPatientInvestigation());
+        Patient patient = bill != null ? bill.getPatient() : pr.getPatientInvestigation().getPatient();
+        if (patient == null) {
             return modifiedJs;
         }
 
-        String sex = pr.getPatientInvestigation().getBillItem().getBill().getPatient().getPerson().getSex() == Sex.Male ? "male" : "female";
-        int ageInYears = pr.getPatientInvestigation().getBillItem().getBill().getPatient().getPerson().getAgeYearsComponent();
+        String sex = patient.getPerson().getSex() == Sex.Male ? "male" : "female";
+        int ageInYears = patient.getPerson().getAgeYearsComponent();
 
         Pattern pattern = Pattern.compile("\\{\\{[^}]+\\}\\}");
         Matcher matcher = pattern.matcher(modifiedJs);
@@ -2157,7 +2162,10 @@ public class PatientReportController implements Serializable {
         boolean allowNewReport = false;
         PatientReport pr = null;
 
-        if (patientInvestigation.getBillItem().getItem().isMultipleReportsAllowed()) {
+        // A test with no bill item has the item only as its investigation.
+        Item billedItem = patientInvestigation.getBillItem() == null ? null : patientInvestigation.getBillItem().getItem();
+        Item item = billedItem != null ? billedItem : patientInvestigation.getInvestigation();
+        if (item.isMultipleReportsAllowed()) {
             allowNewReport = true;
         } else {
             Map params = new HashMap<>();
@@ -2467,7 +2475,10 @@ public class PatientReportController implements Serializable {
             labTestHistoryController.addApprovalHistory(currentPtIx, currentPatientReport);
         }
 
-        if (CommonFunctions.isValidEmail(currentPtIx.getBillItem().getBill().getPatient().getPerson().getEmail())) {
+        // With no bill there is no bill e-mail and no bill SMS.
+        boolean hasBill = billOf(currentPtIx) != null;
+
+        if (hasBill && CommonFunctions.isValidEmail(currentPtIx.getBillItem().getBill().getPatient().getPerson().getEmail())) {
             AppEmail e;
             e = new AppEmail();
 
@@ -2500,7 +2511,7 @@ public class PatientReportController implements Serializable {
             }
         }
 
-        if (currentPtIx.getBillItem().getBill().getPatient().getPatientPhoneNumber() != null) {
+        if (hasBill && currentPtIx.getBillItem().getBill().getPatient().getPatientPhoneNumber() != null) {
             Patient tmp = currentPtIx.getBillItem().getBill().getPatient();
             tmp.getPerson().setSmsNumber(String.valueOf(tmp.getPatientPhoneNumber()));
         }
@@ -2537,7 +2548,7 @@ public class PatientReportController implements Serializable {
             }
 
             if (configOptionApplicationController.getBooleanValueByKey("Allow the collection center to be notified via SMS when the report is approved.", false)) {
-                if (currentPtIx.getBillItem().getBill().getCollectingCentre() != null) {
+                if (hasBill && currentPtIx.getBillItem().getBill().getCollectingCentre() != null) {
 
                     if (!currentPtIx.getBillItem().getBill().getCollectingCentre().getPhone().trim().equals("")) {
                         Sms e = new Sms();
@@ -2625,6 +2636,11 @@ public class PatientReportController implements Serializable {
         }
         if (currentPatientReport.getApproved() == false) {
             JsfUtil.addErrorMessage("First Approve report");
+            return;
+        }
+
+        if (billOf(currentPtIx) == null) {
+            JsfUtil.addErrorMessage("This report has no bill. The SMS was not sent.");
             return;
         }
 
@@ -3151,6 +3167,78 @@ public class PatientReportController implements Serializable {
     @EJB
     PatientFacade patientFacade;
 
+    /**
+     * The bill of an investigation. It is null for a test that is added in an
+     * EMR visit, because that test has no bill item.
+     */
+    private static Bill billOf(PatientInvestigation pi) {
+        return pi == null || pi.getBillItem() == null ? null : pi.getBillItem().getBill();
+    }
+
+    /**
+     * The date for the patient age on a report: the created date of the bill.
+     * With no bill, it is the encounter date, then the created date of the
+     * investigation, then now.
+     */
+    private static Date dateForAge(PatientInvestigation pi) {
+        Bill bill = billOf(pi);
+        if (bill != null) {
+            return bill.getCreatedAt();
+        }
+        if (pi.getEncounter() != null && pi.getEncounter().getEncounterDate() != null) {
+            return pi.getEncounter().getEncounterDate();
+        }
+        return pi.getCreatedAt() != null ? pi.getCreatedAt() : new Date();
+    }
+
+    /**
+     * A report needs the sex of the patient. Call this before a report is made.
+     *
+     * @return true, with a message for the user, when the patient has no sex
+     */
+    public boolean refuseWhenSexIsMissing(PatientInvestigation pi) {
+        if (pi == null || pi.getPatient() == null) {
+            return false;
+        }
+        return refuseWhenSexIsMissing(patientFacade.findWithoutCache(pi.getPatient().getId()));
+    }
+
+    private boolean refuseWhenSexIsMissing(Patient pt) {
+        if (pt == null || pt.getPerson() == null || pt.getPerson().getSex() != null) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("Patient Gender is Invalid or Missing");
+        return true;
+    }
+
+    /**
+     * For the methods that pages call as an action listener. The exception makes
+     * JSF skip the action of the button, so that the page does not open the
+     * report that was open before, which can be of another patient.
+     */
+    private void stopActionWhenSexIsMissing(PatientInvestigation pi) {
+        if (refuseWhenSexIsMissing(pi)) {
+            throw new AbortProcessingException("The patient has no sex. No report was made.");
+        }
+    }
+
+    /**
+     * Retires the reports of an investigation that could not be completed.
+     */
+    public void retireReportsOfInvestigation(PatientInvestigation pi, String comments) {
+        List<PatientReport> reports = patientReports(pi);
+        if (reports == null) {
+            return;
+        }
+        for (PatientReport r : reports) {
+            r.setRetired(Boolean.TRUE);
+            r.setRetiredAt(new Date());
+            r.setRetirer(getSessionController().getLoggedUser());
+            r.setRetireComments(comments);
+            getFacade().edit(r);
+        }
+    }
+
     public PatientReport createNewPatientReportForRequests(PatientInvestigation pi, Investigation ix) {
         PatientReport r = null;
         if (pi != null && ix != null) {
@@ -3235,7 +3323,7 @@ public class PatientReportController implements Serializable {
             Patient pt = patientFacade.findWithoutCache(pi.getPatient().getId());
 
             r.setPatientName(pt.getPerson().getNameWithTitle());
-            r.setPatientAge(pt.getAgeOnBilledDate(pi.getBillItem().getBill().getCreatedAt()));
+            r.setPatientAge(pt.getAgeOnBilledDate(dateForAge(pi)));
             r.setPatientGender(pt.getPerson().getSex().getLabel());
             r.setReportType(ReportType.GENARATE);
             r.setSampleIDs(sampleIds);
@@ -3339,7 +3427,7 @@ public class PatientReportController implements Serializable {
             Patient pt = patientFacade.findWithoutCache(pi.getPatient().getId());
 
             r.setPatientName(pt.getPerson().getNameWithTitle());
-            r.setPatientAge(pt.getAgeOnBilledDate(pi.getBillItem().getBill().getCreatedAt()));
+            r.setPatientAge(pt.getAgeOnBilledDate(dateForAge(pi)));
             r.setPatientGender(pt.getPerson().getSex().getLabel());
             r.setCreatedAt(Calendar.getInstance(TimeZone.getTimeZone("IST")).getTime());
             r.setCreater(getSessionController().getLoggedUser());
@@ -3354,10 +3442,19 @@ public class PatientReportController implements Serializable {
                     r.setReportFormat(nrf);
                 }
             }
+            boolean noBill = billOf(pi) == null;
+            if (noBill) {
+                // The visit page opens this report from the database, so the
+                // row must hold the investigation from the start.
+                r.setPatientInvestigation(pi);
+            }
             getFacade().create(r);
             r.setPatientInvestigation(pi);
             getPrBean().addPatientReportItemValuesForTemplateReport(r);
 //            getEjbFacade().edit(r);
+            if (noBill) {
+                getFacade().edit(r);
+            }
             setCurrentPatientReport(r);
             pi.getPatientReports().add(r);
             getCommonReportItemController().setCategory(ix.getReportFormat());
@@ -3374,7 +3471,7 @@ public class PatientReportController implements Serializable {
             Patient pt = patientFacade.findWithoutCache(pi.getPatient().getId());
 
             r.setPatientName(pt.getPerson().getNameWithTitle());
-            r.setPatientAge(pt.getAgeOnBilledDate(pi.getBillItem().getBill().getCreatedAt()));
+            r.setPatientAge(pt.getAgeOnBilledDate(dateForAge(pi)));
             r.setPatientGender(pt.getPerson().getSex().getLabel());
             r.setCreatedAt(Calendar.getInstance(TimeZone.getTimeZone("IST")).getTime());
             r.setReportType(ReportType.GENARATE);
@@ -3386,12 +3483,21 @@ public class PatientReportController implements Serializable {
                 ReportFormat nrf = reportFormatController.getValidReportFormat();
                 r.setReportFormat(nrf);
             }
+            boolean noBill = billOf(pi) == null;
+            if (noBill) {
+                // The visit page opens this report from the database, so the
+                // row must hold the investigation from the start.
+                r.setPatientInvestigation(pi);
+            }
             getFacade().create(r);
             r.setPatientInvestigation(pi);
             // Only create the non-antibiotic values (memos, etc.) on navigation.
             // The antibiotic sensitivity list is added manually per group via "Add Group".
             getPrBean().addMicrobiologyNonAntibioticReportItemValuesForReport(r);
 
+            if (noBill) {
+                getFacade().edit(r);
+            }
             setCurrentPatientReport(r);
             pi.getPatientReports().add(r);
 
@@ -3475,6 +3581,31 @@ public class PatientReportController implements Serializable {
         }
         loadedValuesReportId = currentPatientReport.getId();
         loadedValues = currentValueSignatures();
+    }
+
+    /**
+     * Keeps the report that is open now, with its values as they were loaded.
+     * To set the report again would take unsaved values as the loaded ones, and
+     * the next save would then refuse them as a change of another user.
+     *
+     * @return the action that opens this report again as it was
+     */
+    public Runnable keepOpenReport() {
+        final PatientReport report = currentPatientReport;
+        final PatientInvestigation ptIx = currentPtIx;
+        final Investigation investigation = currentReportInvestigation;
+        final Long valuesReportId = loadedValuesReportId;
+        final Map<Long, String> values = loadedValues;
+        return () -> {
+            currentPatientReport = report;
+            currentPtIx = ptIx;
+            currentReportInvestigation = investigation;
+            loadedValuesReportId = valuesReportId;
+            loadedValues = values;
+            if (report != null && report.getItem() != null) {
+                getCommonReportItemController().setCategory(report.getItem().getReportFormat());
+            }
+        };
     }
 
     /**
@@ -3850,6 +3981,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Already Created Report for this Investigation");
             return null;
         }
+        if (refuseWhenSexIsMissing(pi)) {
+            return null;
+        }
 
         currentReportInvestigation = ix;
         currentPtIx = pi;
@@ -3907,6 +4041,9 @@ public class PatientReportController implements Serializable {
         }
         if (ix.getReportedAs() != null) {
             ix = (Investigation) pi.getInvestigation().getReportedAs();
+        }
+        if (refuseWhenSexIsMissing(pi)) {
+            return null;
         }
 
         currentReportInvestigation = ix;
@@ -3978,6 +4115,7 @@ public class PatientReportController implements Serializable {
         if (ix.getReportedAs() != null) {
             ix = (Investigation) pi.getInvestigation().getReportedAs();
         }
+        stopActionWhenSexIsMissing(pi);
 
         currentReportInvestigation = ix;
         currentPtIx = pi;
@@ -3992,6 +4130,7 @@ public class PatientReportController implements Serializable {
     }
 
     public String enterNewReportFormat(PatientInvestigation pi, Investigation ix) {
+        stopActionWhenSexIsMissing(pi);
         currentReportInvestigation = ix;
         currentPtIx = pi;
 
@@ -4001,6 +4140,9 @@ public class PatientReportController implements Serializable {
     }
 
     public String enterNewAlternativeReportFormat(PatientInvestigation pi) {
+        if (refuseWhenSexIsMissing(pi)) {
+            return "";
+        }
         currentPtIx = pi;
         String sampleId = null;
 
