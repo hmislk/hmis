@@ -176,9 +176,10 @@
                         </h:panelGroup>
                         <ez:user_icon_bar rendered="false"/>
                         <ui:include src="/resources/template/maintenance_banner.xhtml" />
-                        <!-- Error of a refused click on an old page. It stays until the next page. See ShownPageCheck. -->
-                        <h:panelGroup id="refusedPageMessage" layout="block" styleClass="sticky-top">
-                            <h:panelGroup layout="block" styleClass="alert alert-danger py-2 px-3 m-0"
+                        <!-- Error of a refused click on an old page. See ShownPageCheck. The menus of PrimeFaces start at z-index 1000 and stay above it. -->
+                        <h:panelGroup id="refusedPageMessage" layout="block" style="position: sticky; top: 0; z-index: 900;">
+                            <!-- The space at the right is for the notification bell, which has a fixed place. -->
+                            <h:panelGroup layout="block" styleClass="alert alert-danger py-2 px-3 m-0" style="padding-right: 10rem !important;"
                                           rendered="#{not empty requestScope.refusedPageMessage}">
                                 <i class="fa fa-triangle-exclamation mx-1"></i>
                                 <strong><h:outputText value="#{requestScope.refusedPageMessage}" /></strong>
