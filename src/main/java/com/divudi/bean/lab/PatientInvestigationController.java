@@ -936,7 +936,7 @@ public class PatientInvestigationController implements Serializable {
     public Long ageInDaysOfResult(PatientReportItemValue v) {
         Patient p = patientOfResult(v);
         Date date = dateForAgeOfResult(v);
-        if (p == null || date == null || p.getPerson().getDob() == null) {
+        if (p == null || date == null || p.getPerson() == null || p.getPerson().getDob() == null) {
             return null;
         }
         // This call sets the number of days that the getter returns.
