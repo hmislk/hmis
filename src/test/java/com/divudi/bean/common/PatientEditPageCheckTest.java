@@ -1,7 +1,9 @@
 package com.divudi.bean.common;
 
 import com.divudi.bean.RecordingFacesContext;
+import com.divudi.bean.inward.AdmissionController;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.inward.Admission;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -262,6 +264,61 @@ class PatientEditPageCheckTest {
         assertSame(patients.getCurrent(), shown.get(insurance));
         insurance.addInsurance();
         assertTrue(faces.messages.toString().contains("Save the patient first."), faces.messages.toString());
+    }
+
+    /** The Inpatient Dashboard button works only for the admission of the patient of the page. */
+    @Test
+    void inpatientDashboardIsOfThePatientOfThePage() throws Exception {
+        List<Patient> saved = new ArrayList<>();
+        PatientController controller = new PatientController() {
+            @Override
+            public boolean saveSelected(Patient p) {
+                saved.add(p);
+                return true;
+            }
+        };
+        Admission admission = new Admission();
+        admission.setId(10L);
+        admission.setPatient(patient(1L));
+        controller.admissionController = new AdmissionController() {
+            @Override
+            public Admission getCurrent() {
+                return admission;
+            }
+
+            @Override
+            public String navigateToAdmissionProfilePage() {
+                return "admission";
+            }
+        };
+        Field current = PatientController.class.getDeclaredField("current");
+        current.setAccessible(true);
+
+        for (Patient other : new Patient[]{patient(2L), new Patient()}) {
+            current.set(controller, other);
+            faces.messages.clear();
+            assertFalse(controller.isAdmissionOfCurrentPatient());
+            assertNull(controller.checkBeforeSaveAndGoToAdmission());
+            assertNull(controller.saveAndNavigateToAdmissionProfile());
+            assertTrue(saved.isEmpty(), "nothing is saved");
+            assertTrue(faces.messages.toString().contains("Nothing was saved."), faces.messages.toString());
+        }
+
+        Patient same = patient(1L);
+        current.set(controller, same);
+        assertTrue(controller.isAdmissionOfCurrentPatient());
+        assertEquals("admission", controller.checkBeforeSaveAndGoToAdmission());
+        assertEquals(Arrays.asList(same), saved);
+
+        admission.setId(null);
+        assertFalse(controller.isAdmissionOfCurrentPatient(), "an admission that is not saved");
+
+        for (String page : new String[]{"opd/patient.xhtml", "opd/patient_edit.xhtml"}) {
+            String text = read(Paths.get("src/main/webapp", page));
+            int button = text.indexOf("\"Inpatient Dashboard\"");
+            assertTrue(text.substring(text.lastIndexOf("<p:commandButton", button), text.indexOf(">", button))
+                    .contains("rendered=\"#{patientController.admissionOfCurrentPatient}\""), page);
+        }
     }
 
     /** Each form of these pages sets autocomplete off. */

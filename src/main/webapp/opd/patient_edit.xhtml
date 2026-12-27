@@ -52,7 +52,7 @@
                                 
                                             <p:commandButton
                                                 value="Inpatient Dashboard"
-                                                rendered="#{admissionController.current ne null and admissionController.current.id ne null}"
+                                                rendered="#{patientController.admissionOfCurrentPatient}"
                                                 action="#{patientController.checkBeforeSaveAndGoToAdmission()}"
                                                 ajax="false"
                                                 icon="fa fa-hospital-o"

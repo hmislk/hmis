@@ -283,6 +283,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
     private List<Patient> searchedPatients;
     private List<Person> searchedPersons;
 
+    private static final String NOT_THE_ADMISSION_OF_THIS_PATIENT
+            = "Nothing was saved. The open admission is not of this patient.";
+
     private Integer ageYearComponant;
     private Integer ageMonthComponant;
     private Integer ageDateComponant;
@@ -3858,7 +3861,20 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
     }
 
+    /** @return true when the open admission is saved and is of the current patient */
+    public boolean isAdmissionOfCurrentPatient() {
+        Admission admission = admissionController.getCurrent();
+        return admission != null && admission.getId() != null
+                && admission.getPatient() != null
+                && current != null && current.getId() != null
+                && current.getId().equals(admission.getPatient().getId());
+    }
+
     public String checkBeforeSaveAndGoToAdmission() {
+        if (!isAdmissionOfCurrentPatient()) {
+            JsfUtil.addErrorMessage(NOT_THE_ADMISSION_OF_THIS_PATIENT);
+            return null;
+        }
         if (current != null && current.getId() != null && current.isBlacklisted()) {
             PrimeFaces.current().executeScript("PF('dlgBlacklistSaveAdmissionWarning').show();");
             return null;
@@ -3889,6 +3905,10 @@ public class PatientController implements Serializable, ControllerWithPatient {
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return "";
+        }
+        if (!isAdmissionOfCurrentPatient()) {
+            JsfUtil.addErrorMessage(NOT_THE_ADMISSION_OF_THIS_PATIENT);
+            return null;
         }
         boolean savedSuccessfully = saveSelected(current);
         if (!savedSuccessfully) {

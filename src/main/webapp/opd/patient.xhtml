@@ -42,7 +42,7 @@
                                             icon="fa fa-hospital-o"
                                             ajax="false"
                                             value="Inpatient Dashboard"
-                                            rendered="#{admissionController.current ne null and admissionController.current.id ne null}"
+                                            rendered="#{patientController.admissionOfCurrentPatient}"
                                             action="#{admissionController.navigateToAdmissionProfilePage()}"
                                             styleClass="ui-button-info ui-button-outlined"
                                             title="Inpatient Dashboard">
