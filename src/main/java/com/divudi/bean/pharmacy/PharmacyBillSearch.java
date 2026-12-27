@@ -1140,15 +1140,16 @@ public class PharmacyBillSearch implements Serializable {
         }
         // Cancelling from the approved bill: build the cancellation from the original
         // and save the original first, so that an interruption still shows the
-        // cancellation in the requesting department's list (#27356).
-        Bill shownBill = bill;
+        // cancellation in the requesting department's list (#27356). The page keeps
+        // its own bill, also when a save fails.
+        Bill billToCancel = bill;
         if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST
                 && paired != null
                 && paired.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
-            bill = paired;
-            paired = shownBill;
+            billToCancel = paired;
+            paired = bill;
         }
-        CancelledBill cb = pharmacyCreateCancelBill();
+        CancelledBill cb = pharmacyCreateCancelBill(billToCancel);
         cb.setBillTypeAtomic(BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
         // pharmacyCreateCancelBill() builds the record with Bill.copy(), which does
         // not carry deptId/insId, and nothing here generated one - so every
@@ -1183,9 +1184,9 @@ public class PharmacyBillSearch implements Serializable {
         // provider-dependent - every other pharmacyCreateCancelBill() caller in
         // this class calls create() first.
         billFacade.create(cb);
-        bill.setCancelled(true);
-        bill.setCancelledBill(cb);
-        billFacade.edit(bill);
+        billToCancel.setCancelled(true);
+        billToCancel.setCancelledBill(cb);
+        billFacade.edit(billToCancel);
         // Mark the paired approved/pre bill cancelled too so the issuing department sees
         // Cancelled and cannot issue against it (#26726).
         if (paired != null && !paired.isCancelled()) {
@@ -1193,7 +1194,6 @@ public class PharmacyBillSearch implements Serializable {
             paired.setCancelledBill(cb);
             billFacade.edit(paired);
         }
-        bill = shownBill;
         // Session-scoped: clear so this comment is not reused for the next cancellation.
         comment = null;
         JsfUtil.addSuccessMessage("Transfer Request Cancelled Successfully");
@@ -2512,14 +2512,18 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     private CancelledBill pharmacyCreateCancelBill() {
+        return pharmacyCreateCancelBill(getBill());
+    }
+
+    private CancelledBill pharmacyCreateCancelBill(Bill originalBill) {
         CancelledBill cb = new CancelledBill();
 
-        cb.setBilledBill(getBill());
-        cb.copy(getBill());
-        cb.setReferenceBill(getBill().getReferenceBill());
-        cb.invertAndAssignValuesFromOtherBill(getBill());
+        cb.setBilledBill(originalBill);
+        cb.copy(originalBill);
+        cb.setReferenceBill(originalBill.getReferenceBill());
+        cb.invertAndAssignValuesFromOtherBill(originalBill);
 
-        cb.setPaymentScheme(getBill().getPaymentScheme());
+        cb.setPaymentScheme(originalBill.getPaymentScheme());
         //cb.setPaymentMethod(paymentMethod);
         cb.setBalance(0.0);
         cb.setCreatedAt(new Date());

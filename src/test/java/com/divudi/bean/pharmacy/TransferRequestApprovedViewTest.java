@@ -31,6 +31,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -78,6 +79,7 @@ class TransferRequestApprovedViewTest {
     private final Map<Long, Bill> store = new HashMap<>();
     private final List<Long> saved = new ArrayList<>();
     private PharmacyBillSearch search;
+    private Runnable duringSave = () -> { };
 
     @BeforeEach
     void setUp() throws Exception {
@@ -97,6 +99,7 @@ class TransferRequestApprovedViewTest {
 
             @Override
             public void edit(Bill entity) {
+                duringSave.run();
                 saved.add(entity.getId());
             }
         });
@@ -255,6 +258,29 @@ class TransferRequestApprovedViewTest {
         assertBothCancelledTogether(original, approved);
         assertSame(original, original.getCancelledBill().getBilledBill());
         assertSame(original, search.getBill());
+    }
+
+    @Test
+    void aFailedSaveKeepsTheApprovedBillOnThePage() {
+        BilledBill approved = approve(original());
+        duringSave = () -> {
+            throw new IllegalStateException("The save failed");
+        };
+
+        assertThrows(IllegalStateException.class, () -> cancel(approved));
+
+        assertSame(approved, search.getBill());
+    }
+
+    @Test
+    void aBillThatIsOpenedDuringTheSaveStaysOpen() throws Exception {
+        BilledBill approved = approve(original());
+        BilledBill openedLater = bill(20L, BillTypeAtomic.PHARMACY_TRANSFER_REQUEST);
+        duringSave = () -> search.setBill(openedLater);
+
+        cancel(approved);
+
+        assertSame(openedLater, search.getBill());
     }
 
     private void assertBothCancelledTogether(Bill original, Bill approved) {
