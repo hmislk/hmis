@@ -53,8 +53,10 @@ public class AnalyzerMessageRecorder {
             messageId = analyzerMessageService.saveReceived(draft);
         } catch (Throwable t) {
             logFailure("save", t);
-            if (draft.body != null) {
-                // one more try with no body: the hash and the size stay
+            if (draft.body != null && isBodyDataError(t)) {
+                // one more try with no body: the hash and the size stay.
+                // Only for a data error: a missing table, a lost connection or a lock timeout
+                // would make the result wait a second time for nothing.
                 draft.errorText = "Body could not be stored; size " + draft.body.length();
                 draft.body = null;
                 firstError = draft.errorText;
@@ -65,6 +67,35 @@ public class AnalyzerMessageRecorder {
                 }
             }
         }
+    }
+
+    /**
+     * True when the failure is about the data of the body (too long, a character
+     * that the column cannot hold, a packet that is too large). The text of the
+     * failure is only read here, never stored.
+     */
+    static boolean isBodyDataError(Throwable t) {
+        int depth = 0;
+        while (t != null && depth++ < 20) {
+            if (t instanceof AnalyzerMessageSaveException) {
+                return ((AnalyzerMessageSaveException) t).isBodyDataError();
+            }
+            if (t instanceof java.sql.SQLException) {
+                java.sql.SQLException e = (java.sql.SQLException) t;
+                String state = e.getSQLState();
+                int code = e.getErrorCode();
+                if ((state != null && state.startsWith("22")) || code == 1406 || code == 1366 || code == 1265
+                        || code == 1292 || code == 1118 || code == 1153 || code == 1301) {
+                    return true;
+                }
+            }
+            String name = t.getClass().getName();
+            if (name.endsWith("DataTruncation") || name.contains("PacketTooBig")) {
+                return true;
+            }
+            t = t.getCause() == t ? null : t.getCause();
+        }
+        return false;
     }
 
     /** A JSON message (test_results, observation). */
@@ -198,7 +229,7 @@ public class AnalyzerMessageRecorder {
             return fault ? AnalyzerMessageStatus.FAILED : AnalyzerMessageStatus.PROCESSED;
         }
         if (saved > 0) {
-            return saved >= total ? AnalyzerMessageStatus.PROCESSED : AnalyzerMessageStatus.PARTIAL;
+            return saved >= total && !fault ? AnalyzerMessageStatus.PROCESSED : AnalyzerMessageStatus.PARTIAL;
         }
         return AnalyzerMessageStatus.FAILED;
     }

@@ -90,9 +90,16 @@ public class AnalyzerMessageService {
                 LOGGER.log(Level.WARNING, "Duplicate search of an analyzer message failed: {0}", e.getClass().getName());
             }
         }
-        analyzerMessageFacade.create(m);
-        // the id is needed by the caller before the commit
-        analyzerMessageFacade.flush();
+        try {
+            analyzerMessageFacade.create(m);
+            // the id is needed by the caller before the commit
+            analyzerMessageFacade.flush();
+        } catch (AnalyzerMessageSaveException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            // the text of a database error can have a part of the message: only the class names leave the method
+            throw new AnalyzerMessageSaveException("save", e);
+        }
         return m.getId();
     }
 
@@ -117,7 +124,13 @@ public class AnalyzerMessageService {
             m.setResultCount(resultCount);
         }
         m.setSavedCount(savedCount);
-        analyzerMessageFacade.edit(m);
+        try {
+            analyzerMessageFacade.edit(m);
+        } catch (AnalyzerMessageSaveException e) {
+            throw e;
+        } catch (RuntimeException e) {
+            throw new AnalyzerMessageSaveException("finish", e);
+        }
     }
 
     /**

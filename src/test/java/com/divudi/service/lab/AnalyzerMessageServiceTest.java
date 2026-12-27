@@ -267,4 +267,30 @@ public class AnalyzerMessageServiceTest {
     private static Date monthsAgo(int months) {
         return AnalyzerMessageService.cutoffOf(new Date(), months);
     }
+
+    @Test
+    public void aFailedSaveLeavesTheMethodWithoutTheTextOfTheDatabaseError() {
+        String marker = "MARKERVALUE123";
+        java.sql.SQLException sql = new java.sql.SQLException("Data too long for column MESSAGE bind => [" + marker + "]", "22001", 1406);
+        kit.createFault = new RuntimeException("Internal Exception: " + sql.getMessage(), sql);
+        AnalyzerMessageSaveException e = assertThrows(AnalyzerMessageSaveException.class, () -> save(draft("h1", false)));
+        assertFalse(e.getMessage().contains(marker), e.getMessage());
+        assertNull(e.getCause(), "a cause would write its text to the log");
+        assertTrue(e.isBodyDataError());
+        assertNotNull(AnalyzerMessageSaveException.class.getAnnotation(javax.ejb.ApplicationException.class));
+
+        kit.createFault = new RuntimeException("Table gone " + marker, new java.sql.SQLException("Table gone " + marker, "42S02", 1146));
+        AnalyzerMessageSaveException other = assertThrows(AnalyzerMessageSaveException.class, () -> save(draft("h2", false)));
+        assertFalse(other.getMessage().contains(marker));
+        assertFalse(other.isBodyDataError());
+    }
+
+    @Test
+    public void aFailedFinishLeavesTheMethodWithoutTheTextOfTheError() {
+        Long id = save(draft("h1", false));
+        kit.failEdit = true;
+        AnalyzerMessageSaveException e = assertThrows(AnalyzerMessageSaveException.class,
+                () -> kit.service.finish(id, AnalyzerMessageStatus.PROCESSED, null, 1, 1));
+        assertNull(e.getCause());
+    }
 }

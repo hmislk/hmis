@@ -26,6 +26,9 @@ public final class MessageStoreKit {
     public boolean failEdit;
     public boolean failCreateWithBody;
     public boolean failSearch;
+    public int createCalls;
+    /** Thrown by create when set (instead of the default fault). */
+    public RuntimeException createFault;
     public int clearCalls;
     public final DepartmentMachine departmentMachine = new DepartmentMachine();
     public final Machine machine = new Machine();
@@ -35,7 +38,15 @@ public final class MessageStoreKit {
     public final AnalyzerMessageFacade facade = new AnalyzerMessageFacade() {
         @Override
         public void create(AnalyzerMessage entity) {
-            if (failCreate || (failCreateWithBody && entity.getMessage() != null)) {
+            createCalls++;
+            if (createFault != null) {
+                throw createFault;
+            }
+            if (failCreateWithBody && entity.getMessage() != null) {
+                // a data error: SQL state 22001, error 1406
+                throw new RuntimeException(new java.sql.SQLException("Data too long", "22001", 1406));
+            }
+            if (failCreate) {
                 throw new IllegalStateException("table is not there");
             }
             entity.setId(nextId++);

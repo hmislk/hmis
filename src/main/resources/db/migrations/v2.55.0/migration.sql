@@ -51,6 +51,34 @@ SET @am_table = (
     WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZERMESSAGE' LIMIT 1
 );
 
+-- Step 1b: the ID column must be AUTO_INCREMENT (an old table made by hand can lack it).
+-- It is repaired when ID is the primary key. Otherwise the script writes a STOP message and leaves the
+-- ID column as it is: fix it by hand (make ID the primary key with AUTO_INCREMENT), then run this script again.
+SET @id_extra = (
+    SELECT EXTRA FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZERMESSAGE' AND UPPER(COLUMN_NAME) = 'ID' LIMIT 1
+);
+SET @id_key = (
+    SELECT COLUMN_KEY FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZERMESSAGE' AND UPPER(COLUMN_NAME) = 'ID' LIMIT 1
+);
+SET @sql = IF(@am_table IS NULL,
+    'SELECT "SKIPPED: ANALYZERMESSAGE table not found" AS status',
+    IF(@id_key IS NULL,
+        'SELECT "STOP: ANALYZERMESSAGE has no ID column. Fix the table by hand, then run this script again." AS status',
+        IF(LOWER(@id_extra) LIKE '%auto_increment%',
+            'SELECT "SKIPPED: column ID is already AUTO_INCREMENT" AS status',
+            IF(@id_key = 'PRI',
+                CONCAT('ALTER TABLE ', @am_table, ' MODIFY COLUMN ID BIGINT NOT NULL AUTO_INCREMENT'),
+                'SELECT "STOP: column ID of ANALYZERMESSAGE is not AUTO_INCREMENT and is not the primary key. Fix it by hand, then run this script again." AS status'
+            )
+        )
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 -- Step 2: column RECEIVEDAT
 SET @exists = (
     SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS

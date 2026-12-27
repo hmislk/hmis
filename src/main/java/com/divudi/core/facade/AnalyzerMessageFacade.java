@@ -1,6 +1,7 @@
 package com.divudi.core.facade;
 
 import com.divudi.core.entity.lab.AnalyzerMessage;
+import com.divudi.service.lab.AnalyzerMessageSaveException;
 import java.util.Date;
 import java.util.List;
 import javax.ejb.Stateless;
@@ -25,6 +26,36 @@ public class AnalyzerMessageFacade extends AbstractFacade<AnalyzerMessage> {
         super(AnalyzerMessage.class);
     }
 
+    // The three methods below are calls to this EJB, so the container can write the error of the database to
+    // the server log before the caller sees it. The text of that error can have a part of the message: only
+    // the class names leave these methods.
+    @Override
+    public void create(AnalyzerMessage entity) {
+        try {
+            super.create(entity);
+        } catch (RuntimeException e) {
+            throw new AnalyzerMessageSaveException("save", e);
+        }
+    }
+
+    @Override
+    public void flush() {
+        try {
+            super.flush();
+        } catch (RuntimeException e) {
+            throw new AnalyzerMessageSaveException("save", e);
+        }
+    }
+
+    @Override
+    public void edit(AnalyzerMessage entity) {
+        try {
+            super.edit(entity);
+        } catch (RuntimeException e) {
+            throw new AnalyzerMessageSaveException("finish", e);
+        }
+    }
+
     /**
      * The id of the first message of the query. For a message that is a duplicate
      * itself, the id of its first message. In its own transaction, so a fault of
@@ -32,7 +63,13 @@ public class AnalyzerMessageFacade extends AbstractFacade<AnalyzerMessage> {
      */
     @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
     public Long findEarlierId(String jpql, java.util.Map<String, Object> parameters) {
-        AnalyzerMessage e = findFirstByJpql(jpql, parameters, TemporalType.TIMESTAMP);
+        AnalyzerMessage e;
+        try {
+            e = findFirstByJpql(jpql, parameters, TemporalType.TIMESTAMP);
+        } catch (RuntimeException ex) {
+            // the text of a database error can have the values of the query (the analyzer text of a message)
+            throw new AnalyzerMessageSaveException("duplicate search", ex);
+        }
         if (e == null) {
             return null;
         }

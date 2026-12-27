@@ -135,12 +135,14 @@ public class AnalyzerMessageBodyTest {
 
     @Test
     public void bodyOverTheLimitIsStoredAsHashAndSizeButTheHashIsOfTheWholeText() {
-        String big = "x".repeat(1_000_001);
+        // lines of 100 characters: one longer line would be taken as an image
+        String line = "R|1|^A|" + "x".repeat(92) + "\r";
+        String big = line.repeat(10_001);
         AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forText(big);
-        assertEquals("[message sha256=" + AnalyzerMessageBody.sha256(big) + " size=1000001]", p.storedBody);
-        assertEquals(AnalyzerMessageBody.sha256(big), p.hash);
-        assertEquals(1_000_000, AnalyzerMessageBody.forText("x".repeat(1_000_000)).storedBody.length());
-        assertTrue(AnalyzerMessageBody.forHl7("MSH|^~\\&|a|b|c|d|t||ORU|1|P|2.5\rNTE|1||" + big).storedBody.startsWith("[message sha256="));
+        assertEquals("[message sha256=" + AnalyzerMessageBody.sha256(big) + " size=" + big.length() + "]", p.storedBody);
+        assertEquals(64, p.hash.length());
+        assertEquals(1_000_000, AnalyzerMessageBody.forText(line.repeat(10_000)).storedBody.length());
+        assertTrue(AnalyzerMessageBody.forHl7("MSH|^~\\&|a|b|c|d|t||ORU|1|P|2.5\r" + ("NTE|1||" + "x".repeat(92) + "\r").repeat(10_001)).storedBody.startsWith("[message sha256="));
         assertTrue(AnalyzerMessageBody.forAstm(big).storedBody.startsWith("[message sha256="));
         assertTrue(AnalyzerMessageBody.forMachineText("M", big).storedBody.startsWith("[message sha256="));
         assertTrue(AnalyzerMessageBody.forJson("{\"a\":\"" + "y".repeat(3000) + "\",\"b\":[" + "1,".repeat(500_000) + "1]}").storedBody.startsWith("[message sha256="));
@@ -161,5 +163,112 @@ public class AnalyzerMessageBodyTest {
         // a normal message is not changed
         String normal = "MSH|^~\\&|a|b|c|d|t||OUL^R22|C1|P|2.5\rSPM|1|100\rOBX|1|NM|NA||136|u|||||F\r";
         assertEquals("MSH|^~\\&|a|b|c|d|t||OUL^R22|C1|P|2.5\rSPM|1|100\rOBX|1|NM|NA||136|u|||||F", AnalyzerMessageBody.forHl7(normal).storedBody);
+    }
+
+    // ---- header security fields, other formats, images (review of #27342)
+
+    private static void assertNoMarker(AnalyzerMessageBody.Prepared p, String marker) {
+        assertFalse(p.storedBody.contains(marker), "stored text has " + marker);
+    }
+
+    @Test
+    public void hl7SecurityFieldMsh8IsBlankInTheStoredTextAndInTheHash() {
+        String a = "MSH|^~\\&|App|Fac|oHIMS|HOSP|20260101120000|SECRETONE|OUL^R22|C1|P|2.5\rSPM|1|100\rOBX|1|NM|NA||136|u\r";
+        String b = a.replace("SECRETONE", "SECRETTWO").replace("C1", "C2").replace("20260101120000", "20260101120500");
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forHl7(a);
+        assertNoMarker(p, "SECRETONE");
+        assertTrue(p.storedBody.startsWith("MSH|^~\\&|App|Fac|oHIMS|HOSP|20260101120000||OUL^R22|C1|P|2.5\r"), p.storedBody);
+        assertEquals(p.hash, AnalyzerMessageBody.forHl7(b).hash, "the security field is not in the hash");
+        assertEquals(p.hash, AnalyzerMessageBody.forHl7("MSH|^~\\&|App|Fac|oHIMS|HOSP|20260101120000||OUL^R22|C1|P|2.5\rSPM|1|100\rOBX|1|NM|NA||136|u\r").hash);
+    }
+
+    @Test
+    public void hl7WithOtherSeparatorsAndAMllpFrameIsCleanedToo() {
+        String a = "\u000bMSH#^~\\&#App#Fac#oHIMS#HOSP#t#SECRETONE#OUL^R22#C9#P#2.5\rSPM#1#100\rOBX#1#ED#IMG##^Image^BMP^Base64^QUJD\rQUJE#F\r\u001c\r";
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forHl7(a);
+        assertNoMarker(p, "SECRETONE");
+        assertNoMarker(p, "QUJD");
+        assertNoMarker(p, "QUJE");
+        assertEquals("C9", p.messageId);
+        assertTrue(p.storedBody.startsWith("\u000bMSH#^~\\&#App#Fac#oHIMS#HOSP#t##OUL^R22#C9"), p.storedBody);
+        assertEquals(p.hash, AnalyzerMessageBody.forHl7(a.replace("SECRETONE", "SECRETTWO")).hash);
+    }
+
+    @Test
+    public void astmSecurityFieldH4IsBlankInTheStoredTextAndInTheHash() {
+        String a = "H|\\^&|CTRL1|SECRETONE|Sysmex^XN|||||||P||20260101120000\rR|1|^WBC|7.5\rL|1|N\r";
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forAstm(a);
+        assertNoMarker(p, "SECRETONE");
+        assertTrue(p.storedBody.startsWith("H|\\^&|CTRL1||Sysmex^XN|"), p.storedBody);
+        assertEquals(p.hash, AnalyzerMessageBody.forAstm(a.replace("SECRETONE", "SECRETTWO")).hash);
+        assertEquals("Sysmex^XN", p.analyzerText);
+    }
+
+    @Test
+    public void astmFramedTextWithAnotherDelimiterIsCleanedToo() {
+        String a = "\u00021H;\\^&;CTRL1;SECRETONE;Sysmex^XN;;;;;;;P;;20260101120000\r\u00022R;1;^WBC;7.5\r\u0003\r\n";
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forAstm(a);
+        assertNoMarker(p, "SECRETONE");
+        assertTrue(p.storedBody.contains("\u00022R;1;^WBC;7.5"), p.storedBody);
+        assertEquals(p.hash, AnalyzerMessageBody.forAstm(a.replace("SECRETONE", "SECRETTWO")).hash);
+    }
+
+    @Test
+    public void astmControlIdIsNotInTheHashLikeTheHl7ControlId() {
+        String a = "H|\\^&|CTRL1||Sysmex^XN|||||||P||20260101120000\rR|1|^WBC|7.5\r";
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forAstm(a);
+        assertEquals(p.hash, AnalyzerMessageBody.forAstm(a.replace("CTRL1", "CTRL2")).hash);
+        assertEquals("CTRL1", p.messageId);
+        assertNotEquals(p.hash, AnalyzerMessageBody.forAstm(a.replace("7.5", "7.6")).hash);
+    }
+
+    @Test
+    public void textOfTheSysmexAddressIsCleanedLikeAstmAndLikeJson() {
+        AnalyzerMessageBody.Prepared a = AnalyzerMessageBody.forText("H|\\^&|C|SECRETONE|XN\rR|1|^^^^WBC|7.5\r");
+        assertNoMarker(a, "SECRETONE");
+        assertEquals(a.hash, AnalyzerMessageBody.forText("H|\\^&|C|SECRETTWO|XN\rR|1|^^^^WBC|7.5\r").hash);
+        AnalyzerMessageBody.Prepared auth = AnalyzerMessageBody.forText("authorization: Basic QWxhZGRpbjpvcGVu\r\nR|1|^^^^WBC|7.5\r\n");
+        assertNoMarker(auth, "QWxhZGRpbjpvcGVu");
+        assertTrue(auth.storedBody.contains("R|1|^^^^WBC|7.5"));
+        AnalyzerMessageBody.Prepared json = AnalyzerMessageBody.forText("{\"username\":\"u1x\",\"pass\":\"p1x\",\"apiKey\":\"k1x\",\"Token\":\"t1x\",\"data\":\"x\"}");
+        for (String m : new String[]{"u1x", "p1x", "k1x", "t1x"}) {
+            assertNoMarker(json, m);
+        }
+        assertTrue(json.storedBody.contains("\"data\":\"x\""));
+    }
+
+    @Test
+    public void moreLoginKeysAreRemovedFromJsonAndAHeaderInsideAStringIsCleaned() {
+        String json = "{\"a\":{\"pass\":\"p1x\",\"api_key\":\"k1x\",\"Access-Token\":\"t1x\",\"secret\":\"s1x\",\"Authorization\":\"Basic b1x\"},"
+                + "\"m\":\"MSH|^~\\\\&|A|B|C|D|t|SECRETONE|ORU|1\\rOBX|1|NM|NA||136\",\"keep\":\"v\"}";
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forJson(json);
+        for (String m : new String[]{"p1x", "k1x", "t1x", "s1x", "b1x", "SECRETONE"}) {
+            assertNoMarker(p, m);
+        }
+        assertTrue(p.storedBody.contains("\"keep\":\"v\""));
+        assertEquals(p.hash, AnalyzerMessageBody.forJson(json.replace("SECRETONE", "SECRETTWO").replace("p1x", "other")).hash);
+    }
+
+    @Test
+    public void mwapiByteListWithAHeaderIsCleanedAndANormalOneIsNotChanged() {
+        String header = "H|\\^&|C|SECRETONE|XN";
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forMachineText("SysMex", AnalyzerMessageBody.encodeBytes(header));
+        String shown = AnalyzerMessageBody.decodeBytes(p.storedBody);
+        assertNotNull(shown);
+        assertFalse(shown.contains("SECRETONE"));
+        assertEquals(p.hash, AnalyzerMessageBody.forMachineText("SysMex", AnalyzerMessageBody.encodeBytes(header.replace("SECRETONE", "SECRETTWO"))).hash);
+        assertEquals("2 65 66 3", AnalyzerMessageBody.forMachineText("SysMex", "2 65 66 3").storedBody);
+        assertEquals("not bytes", AnalyzerMessageBody.forMachineText("SysMex", "not bytes").storedBody);
+    }
+
+    @Test
+    public void imagesInAstmAndInTheSysmexTextAreStoredAsHashAndSize() {
+        String image = "^Image^BMP^Base64^QUJDQUJD";
+        String astm = "H|\\^&|||X\rR|1|^IMG|" + image + "\rL|1|N\r";
+        for (AnalyzerMessageBody.Prepared p : new AnalyzerMessageBody.Prepared[]{AnalyzerMessageBody.forAstm(astm), AnalyzerMessageBody.forText(astm)}) {
+            assertNoMarker(p, "QUJD");
+            assertTrue(p.storedBody.contains("R|1|^IMG|[image sha256=" + AnalyzerMessageBody.sha256(image) + " size=" + image.length() + "]\r"), p.storedBody);
+        }
+        assertNotEquals(AnalyzerMessageBody.forAstm(astm).hash, AnalyzerMessageBody.forAstm(astm.replace("QUJDQUJD", "QUJDQUJE")).hash);
     }
 }
