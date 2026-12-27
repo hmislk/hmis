@@ -15,12 +15,16 @@ import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.Iterator;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.faces.component.UIComponent;
+import javax.faces.component.UIForm;
+import javax.faces.component.UIPanel;
 import javax.faces.component.UIViewRoot;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContextWrapper;
@@ -107,6 +111,27 @@ class ShownPageCheckTest {
         faces.viewRoot = page;
         phase(PhaseId.APPLY_REQUEST_VALUES, check);
         return !faces.renderResponseCalled;
+    }
+
+    @Test
+    void formsSetAutocompleteOff() {
+        set(PatientController.class, patients, "current", patient(1L));
+        UIForm form = new UIForm();
+        UIForm formOfFacet = new UIForm();
+        faces.viewRoot = new UIViewRoot() {
+            @Override
+            public Iterator<UIComponent> getFacetsAndChildren() {
+                return Arrays.<UIComponent>asList(new UIPanel() {
+                    @Override
+                    public Iterator<UIComponent> getFacetsAndChildren() {
+                        return Arrays.<UIComponent>asList(formOfFacet).iterator();
+                    }
+                }, form).iterator();
+            }
+        };
+        phase(PhaseId.RENDER_RESPONSE, patients::checkPatientOfPage);
+        assertEquals("off", form.getPassThroughAttributes().get("autocomplete"));
+        assertEquals("off", formOfFacet.getPassThroughAttributes().get("autocomplete"));
     }
 
     @Test

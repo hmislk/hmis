@@ -8,6 +8,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import javax.faces.application.FacesMessage;
+import javax.faces.component.UIComponent;
+import javax.faces.component.UIForm;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContext;
 import javax.faces.event.PhaseEvent;
@@ -37,6 +39,14 @@ public final class ShownPageCheck {
     private ShownPageCheck() {
     }
 
+    /** Each form of a page with this check sets autocomplete off. */
+    private static void setAutocompleteOff(UIComponent component) {
+        if (component instanceof UIForm) {
+            component.getPassThroughAttributes().put("autocomplete", "off");
+        }
+        component.getFacetsAndChildren().forEachRemaining(ShownPageCheck::setAutocompleteOff);
+    }
+
     /**
      * @param record the record that is open now
      * @param id its id, or null when it is not saved
@@ -54,6 +64,7 @@ public final class ShownPageCheck {
         if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
             if (isFullRender(context)) {
                 context.getViewRoot().getAttributes().put(KEY_OF_PAGE, keysOf(open));
+                setAutocompleteOff(context.getViewRoot());
             }
             removeOldRefusal(context);
             return true;
