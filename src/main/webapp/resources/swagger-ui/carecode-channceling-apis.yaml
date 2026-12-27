@@ -194,7 +194,7 @@ paths:
       tags:
       - Get Session Details
       summary: Get Doctor Session Details
-      description: Return Doctor Session list according to search criteria.
+      description: Return Doctor Session list according to search criteria. A session with a missing value (for example start time) is left out of the list.
       requestBody:
         content:
           application/json:
@@ -467,13 +467,13 @@ components:
           description: Hospital ID
         page:
           type: integer
-          description: "Page number, required if docNo is not given"
+          description: "Not used by this call. The answer is not paged."
         offset:
           type: integer
-          description: "Offset, required if docNo is not given"
+          description: "Not used by this call. The answer is not paged."
         docNo:
           type: string
-          description: "Doctor number, optional"
+          description: "Doctor number, optional. Without it, the call returns the sessions of all doctors of the hospital."
         bookingChannel:
           type: string
           description: Code of the Third Party registered in CareCode System.

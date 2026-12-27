@@ -443,6 +443,14 @@
                                     <ez:collectingCentrePaymentCancel id="collectingCentrePaymentCancel" bundle="#{myBundle}"
                                                                       rendered="#{myBundle.bundleType eq 'CollectingCentrePaymentCancel'}"/>
 
+                                    <!-- Channel Paid Bookings, Cancellations and Refunds -->
+                                    <ez:channel_billed id="channelBilled" bundle="#{myBundle}"
+                                                       rendered="#{myBundle.bundleType eq 'ChannelBookingsWithPayment'}"/>
+                                    <ez:channel_bills_cancellation id="channelBillsCancellation" bundle="#{myBundle}"
+                                                                   rendered="#{myBundle.bundleType eq 'ChannelBookingsCancellation'}"/>
+                                    <ez:channel_bills_refund id="channelBillsRefund" bundle="#{myBundle}"
+                                                             rendered="#{myBundle.bundleType eq 'ChannelBookingsRefunds'}"/>
+
                                     <!-- OPD Credits -->
                                     <!-- DEPRECATED: Replaced by unified Outpatient Credit Settling section
                                     <ez:opdCredit id="opdCredit" bundle="#{myBundle}" rendered="#{myBundle.bundleType eq 'OpdCredit'}"/>

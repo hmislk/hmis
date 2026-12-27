@@ -349,6 +349,7 @@ GET /api/institutions/1
 {
   "name": "City Medical Center - Updated",
   "code": "CMC001",
+  "institutionCode": "CMC",
   "institutionType": "Hospital",
   "address": "789 City Avenue, Galle - New Wing",
   "phone": "+94912345680",
@@ -371,6 +372,7 @@ GET /api/institutions/1
     "id": 3,
     "name": "City Medical Center - Updated",
     "code": "CMC001",
+    "institutionCode": "CMC",
     "institutionType": "Hospital",
     "address": "789 City Avenue, Galle - New Wing",
     "phone": "+94912345680",
@@ -393,6 +395,7 @@ GET /api/institutions/1
 **Validation Rules**:
 - `id`: Optional in request body (populated automatically from the path `{id}`); if provided, it must match `{id}`
 - `name`: Optional, but cannot be empty if provided
+- `institutionCode`: Optional. The code used in bill numbers. If absent, the stored value does not change. If provided, it is trimmed and cannot be empty (HTTP 400). Only NEW bill numbers use the new value; existing bill numbers do not change. The response always returns `institutionCode` (it falls back to `code` when no value is stored).
 - `institutionType`: Optional, must be valid InstitutionType enum if provided
 - All fields are optional - only provided fields will be updated
 - Cannot update parent institution using this endpoint (use relationship endpoint)
@@ -592,6 +595,7 @@ GET /api/departments/101
 {
   "name": "Emergency Pharmacy - 24/7",
   "code": "PHARM02",
+  "departmentCode": "PH2",
   "departmentType": "Pharmacy",
   "description": "Round-the-clock emergency pharmacy services",
   "printingName": "Emergency Pharmacy - Central Hospital (24/7)",
@@ -614,6 +618,7 @@ GET /api/departments/101
     "id": 102,
     "name": "Emergency Pharmacy - 24/7",
     "code": "PHARM02",
+    "departmentCode": "PH2",
     "departmentType": "Pharmacy",
     "institutionId": 1,
     "institutionName": "Central Hospital",
@@ -641,6 +646,7 @@ GET /api/departments/101
 - `id`: Optional in request body (populated automatically from the path `{id}`); if provided, it must match `{id}`
 - All fields are optional - only provided fields will be updated
 - `name`: Cannot be empty if provided
+- `departmentCode`: Optional. The code used in bill numbers. If absent, the stored value does not change. If provided, it is trimmed and cannot be empty (HTTP 400). Only NEW bill numbers use the new value; existing bill numbers do not change. The response always returns `departmentCode` (it falls back to `code` when no value is stored).
 - `departmentType`: Must be valid DepartmentType enum if provided
 - Cannot update relationships (institution, site, super department) using this endpoint (use relationship endpoint)
 

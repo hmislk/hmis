@@ -36,7 +36,7 @@
                         <f:facet  name="header" >
                             <div class="row d-flex align-items-center lab-pr-header">
                                 <div class="col-1">
-                                    <h4 class="mt-2 font-bold">Patient Report</h4>
+                                    <h:outputText value="Patient Report" styleClass="fw-bold" />
                                 </div>
                                 <div class="col-3 d-flex justify-content-end">
                                     <h:panelGrid columns="2" styleClass="lab-pr-format" >
@@ -344,8 +344,12 @@
                                                             converterMessage="Entered value not valid. Please recheck."
                                                             rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" 
                                                             disabled="#{patientReportController.currentPatientReport.approved}">
-                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
+                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update="txtValDblText :#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:inputText>
+                                                        <h:panelGroup id="txtValDblText" rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" >
+                                                            <!-- Result with no number, for example "&lt;2.3": read only, a typed number replaces it -->
+                                                            <h:outputText value="#{pvv.textWithoutNumber}" styleClass="mx-2" title="Text result, no number" />
+                                                        </h:panelGroup>
 
                                                         <p:inputTextarea 
                                                             class="mx-2 w-100" 

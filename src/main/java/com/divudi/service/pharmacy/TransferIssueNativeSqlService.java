@@ -596,6 +596,58 @@ public class TransferIssueNativeSqlService {
         return new ArrayList<>(ids);
     }
 
+    /**
+     * Checks live (non-cached, locking inside settle) whether the transfer request or its
+     * paired pre/approved copy has been cancelled or retired (#26726).
+     */
+    private void assertRequestNotCancelledLocked(long requestBillId) {
+        @SuppressWarnings("unchecked")
+        List<Object[]> reqRows = em.createNativeQuery(
+                "SELECT CASE WHEN (cancelled = 1 OR retired = 1) THEN 1 ELSE 0 END, referenceBill_ID"
+                + " FROM " + billTable() + " WHERE ID = ? FOR UPDATE")
+                .setParameter(1, requestBillId)
+                .getResultList();
+        if (reqRows == null || reqRows.isEmpty()) {
+            throw new TransferIssueConflictException(
+                    "Transfer request not found (id " + requestBillId + "). Please reload and retry.");
+        }
+        Object[] row = reqRows.get(0);
+        if (isSqlFlagTrue(row[0])) {
+            throw new TransferIssueConflictException(
+                    "This transfer request has been cancelled and cannot be issued.");
+        }
+        if (row[1] != null) {
+            long pairedId = ((Number) row[1]).longValue();
+            if (isBillCancelledOrRetiredNative(pairedId)) {
+                throw new TransferIssueConflictException(
+                        "This transfer request has been cancelled and cannot be issued.");
+            }
+        }
+    }
+
+    private boolean isBillCancelledOrRetiredNative(long billId) {
+        @SuppressWarnings("unchecked")
+        List<Object> flags = em.createNativeQuery(
+                "SELECT CASE WHEN (cancelled = 1 OR retired = 1) THEN 1 ELSE 0 END"
+                + " FROM " + billTable() + " WHERE ID = ?")
+                .setParameter(1, billId)
+                .getResultList();
+        return flags != null && !flags.isEmpty() && isSqlFlagTrue(flags.get(0));
+    }
+
+    static boolean isSqlFlagTrue(Object flag) {
+        if (flag == null) {
+            return false;
+        }
+        if (flag instanceof Boolean) {
+            return (Boolean) flag;
+        }
+        if (flag instanceof Number) {
+            return ((Number) flag).intValue() != 0;
+        }
+        return Boolean.parseBoolean(flag.toString());
+    }
+
     private TransferIssuePrintDto settleLocked(
             Bill bill,
             List<TransferIssueItemRowDto> items,
@@ -617,6 +669,14 @@ public class TransferIssueNativeSqlService {
         if (itemsToProcess.isEmpty()) {
             LOGGER.log(Level.WARNING, "[TINativeSettle] No items with positive qty — rejecting before persist");
             throw new TransferIssueConflictException("Nothing to issue — all quantities are zero or no stock allocated.");
+        }
+
+        // Guard before persisting or moving stock: lock the request row and refuse if cancelled (#26726).
+        Bill requestRef = bill.getBackwardReferenceBill() != null
+                ? bill.getBackwardReferenceBill()
+                : bill.getReferenceBill();
+        if (requestRef != null && requestRef.getId() != null) {
+            assertRequestNotCancelledLocked(requestRef.getId());
         }
 
         // Step 1: Persist or upgrade bill header via JPA.
@@ -1071,6 +1131,9 @@ public class TransferIssueNativeSqlService {
         // (PHARMACY_TRANSFER_REQUEST_PRE), but Transfer Issues point at the *approved*
         // bill created at Approve time (pre-bill.forwardReferenceBill) - eager-load one
         // hop further so the guard can detect a downstream issue from the pre-bill's view.
+        if (bill.getReferenceBill() != null) {
+            bill.getReferenceBill().isCancelled();
+        }
         Bill approvedBill = bill.getForwardReferenceBill();
         if (approvedBill != null && approvedBill.getForwardReferenceBills() != null) {
             approvedBill.getForwardReferenceBills().size();

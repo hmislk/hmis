@@ -95,12 +95,11 @@ public class InwardTechnicianChargesReportController implements Serializable {
             institution = sessionController.getInstitution();
             scopeInitialized = true;
         }
+        Date today = new Date();
         if (fromDate == null) {
-            fromDate = CommonFunctions.getStartOfDay(new Date());
+            fromDate = CommonFunctions.getStartOfDay(today);
         }
-        if (toDate == null) {
-            toDate = CommonFunctions.getEndOfDay(new Date());
-        }
+        toDate = CommonFunctions.getEndOfDay(toDate == null ? today : toDate);
         dateBasis = DATE_BASIS_ADMISSION;
         admissionType = null;
         paymentMethod = null;
@@ -188,14 +187,17 @@ public class InwardTechnicianChargesReportController implements Serializable {
                 + "JOIN bf.staff st "
                 + "LEFT JOIN st.person per "
                 + "LEFT JOIN bf.fee fe "
+                + "LEFT JOIN bf.speciality fsp "
+                + "LEFT JOIN st.speciality ssp "
                 + "WHERE bf.retired = false "
                 + "AND b.retired = false "
                 + "AND b.billType IN :billTypes "
                 // Service bills (InwardBill) carry hospital fees too; only staff fees can be technician fees.
                 + "AND (b.billType <> :inwardBillType OR fe.feeType = :staffFeeType) "
                 + "AND bf.staff IS NOT NULL "
-                // Technician fee: the saved fee category only (one rule everywhere).
-                + "AND bf.professionalFeeCategory = :technicianType "
+                + "AND (bf.professionalFeeCategory = :technicianType "
+                + "OR (b.billType = :inwardBillType AND ("
+                + professionalFeeClassificationService.legacyServiceTechnicianCondition(params) + "))) "
                 + professionalFeeClassificationService.excludeCollectedByDoctor("bf");
 
         jpql = appendScopePredicate(jpql, params);
@@ -467,7 +469,7 @@ public class InwardTechnicianChargesReportController implements Serializable {
     }
 
     public Date getFromDate() {
-        return fromDate;
+        return fromDate == null ? CommonFunctions.getStartOfDay(new Date()) : fromDate;
     }
 
     public void setFromDate(Date fromDate) {
@@ -475,11 +477,11 @@ public class InwardTechnicianChargesReportController implements Serializable {
     }
 
     public Date getToDate() {
-        return toDate;
+        return toDate == null ? CommonFunctions.getEndOfDay(new Date()) : toDate;
     }
 
     public void setToDate(Date toDate) {
-        this.toDate = toDate;
+        this.toDate = toDate == null ? null : CommonFunctions.getEndOfDay(toDate);
     }
 
     public String getDateBasis() {

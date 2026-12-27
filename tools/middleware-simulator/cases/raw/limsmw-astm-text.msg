@@ -1,0 +1,1 @@
+H|\^&|||TEST^1|||||||P||{{nowyyyyMMddHHmmss}}O|1||^^{{sampleId}}^M|^^^^WBC|R|1|^^^^WBC^1|5.56|10*3/uL||N||||||{{resultDateTime}}L|1|N

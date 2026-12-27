@@ -1,0 +1,1 @@
+MSH|^~\&|BA400|Biosystems|Host|Host provider|{{nowyyyyMMddHHmmss}}||QBP^Q11^QBP_Q11|{{messageControlId}}|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-27^IHEQPD|WOS^Work Order Step^IHE_LABTF|{{queryTag}}|{{sampleId}}RCP|I||R

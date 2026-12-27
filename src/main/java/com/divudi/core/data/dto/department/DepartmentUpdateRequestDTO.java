@@ -34,6 +34,8 @@ public class DepartmentUpdateRequestDTO implements Serializable {
     // Bed-board SVG fields (issue #21592). Optional; additive only.
     private String svgParentView; // Optional - update if provided
     private String svgChildView; // Optional - update if provided
+    // Code used in new bill numbers (issue #26747). Optional; additive only.
+    private String departmentCode; // Optional - update if provided
 
     public DepartmentUpdateRequestDTO() {
     }
@@ -194,6 +196,14 @@ public class DepartmentUpdateRequestDTO implements Serializable {
 
     public void setSvgChildView(String svgChildView) {
         this.svgChildView = svgChildView;
+    }
+
+    public String getDepartmentCode() {
+        return departmentCode;
+    }
+
+    public void setDepartmentCode(String departmentCode) {
+        this.departmentCode = departmentCode;
     }
 
     @Override

@@ -317,13 +317,10 @@ public class InwardServiceBillWriter {
 
         for (BillFee bf : billFees) {
             inwardBean.prepareBillFee(bf, billItem, bill, wu);
-            // A staff fee on a service bill is filed under the same category rule as the
-            // professional fee page (speciality default, else staff type), so the Technician
-            // Charges Report can read the saved category (#26321).
             if (bf.getProfessionalFeeCategory() == null && bf.getStaff() != null
                     && bf.getFee() != null && bf.getFee().getFeeType() == FeeType.Staff) {
                 bf.setProfessionalFeeCategory(
-                        professionalFeeClassificationService.defaultCategoryFor(bf.getStaff(), bf.getSpeciality()));
+                        professionalFeeClassificationService.defaultServiceFeeCategoryFor(bf.getStaff(), bf.getSpeciality()));
             }
             InwardServiceBillSums.appendOnce(billItem.getBillFees(), bf);
         }

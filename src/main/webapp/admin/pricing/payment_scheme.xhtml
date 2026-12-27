@@ -130,7 +130,7 @@
                                                 <h:outputText value="Flat Rate" rendered="#{flatRateRangeController.flatRateAvailable}"/>
                                                 <h:panelGroup layout="block" class="my-1" rendered="#{flatRateRangeController.flatRateAvailable}">
                                                     <p:selectBooleanCheckbox id="chkFlatRate" value="#{paymentSchemeController.current.flatRate}" />
-                                                    <h:outputText class="d-block text-muted small" value="The discount rate depends on the gross total of the bill. Save the scheme, then select it again to enter the ranges. If you remove the tick and save, the ranges are removed." />
+                                                    <h:outputText class="d-block text-muted small" value="The discount rate depends on the bill total. Save the scheme, then select it again to enter the ranges. If you remove the tick and save, the ranges are removed." />
                                                 </h:panelGroup>
 
                                             </p:panelGrid>

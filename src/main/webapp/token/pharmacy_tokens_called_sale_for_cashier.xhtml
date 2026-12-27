@@ -183,6 +183,9 @@
     </h:head>
     <h:body >
 
+        <!-- Keeps the "dep" URL parameter for this tab (used only without login). -->
+        <f:event type="preRenderView" listener="#{tokenController.captureBoardDepartmentRequest()}"/>
+
         <h:form>
 
             <!-- Sizes come from Application Options and are re-read on every poll, so a change shows on the TV without a reload. -->
@@ -228,7 +231,7 @@
 
             <div class="container-fluid" style="margin-top: #{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show Header', true) ? '180px' : '10px'}">
 
-                <ui:repeat var="token" value="#{tokenController.currentTokensSaleForCashier}" >
+                <ui:repeat var="token" value="#{tokenController.boardCalledTokens}" >
                     <div class="card dynamic-border shadow mb-2 p-2">
                         <div class="row d-flex align-items-center" >
                             <!--                            <div class="col-3">
@@ -291,7 +294,7 @@
                 </ui:repeat>
 
                 <h:panelGroup layout="block" rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Sale for Cashier Token Display - Show In-Progress Tokens', true)}">
-                <ui:repeat var="inprogressToken" value="#{tokenController.inprogressTokensSaleForCashier}">
+                <ui:repeat var="inprogressToken" value="#{tokenController.boardInprogressTokens}">
                     <div class="card shadow my-1" style="border: solid #012e4b 1px">
                         <div class="row d-flex align-items-center" >
                             <!--                            <div class="col-3">

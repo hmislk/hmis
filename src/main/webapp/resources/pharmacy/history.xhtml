@@ -12,6 +12,7 @@
     <cc:interface>
         <cc:attribute name="closeActionListener" method-signature="void actionListener()" required="false"/>
         <cc:attribute name="updateOnClose" type="java.lang.String" required="false" default=""/>
+        <cc:attribute name="hideValues" type="java.lang.Boolean" required="false" default="false"/>
     </cc:interface>
 
     <!-- IMPLEMENTATION -->
@@ -324,7 +325,7 @@
                                                     Qty
                                                 </f:facet>
                                             </p:column>
-                                            <p:column class="w-25" style="text-align: right;">
+                                            <p:column rendered="#{not cc.attrs.hideValues}" class="w-25" style="text-align: right;">
                                                 <f:facet name="header">
                                                     Value
                                                 </f:facet>
@@ -343,7 +344,7 @@
                                                 <f:convertNumber integerOnly="true" />
                                             </h:outputLabel> 
                                         </p:column>
-                                        <p:column style="text-align: right;">
+                                        <p:column rendered="#{not cc.attrs.hideValues}" style="text-align: right;">
                                             <h:outputLabel value="#{dep.saleValue}">  
                                                 <f:convertNumber pattern="#,##0.00" />
                                             </h:outputLabel> 
@@ -358,7 +359,7 @@
                                                         </h:outputLabel>
                                                     </f:facet>
                                                 </p:column>
-                                                <p:column style="text-align: right;" footerText="#{ins.institutionValue}">
+                                                <p:column rendered="#{not cc.attrs.hideValues}" style="text-align: right;" footerText="#{ins.institutionValue}">
                                                     <f:facet name="footer">
                                                         <h:outputLabel value="#{ins.institutionValue}">
                                                             <f:convertNumber  pattern="#,##0.00" />
@@ -382,7 +383,7 @@
                                                     </h:outputLabel>
                                                 </f:facet>
                                             </p:column>
-                                            <p:column style="text-align: right;">
+                                            <p:column rendered="#{not cc.attrs.hideValues}" style="text-align: right;">
                                                 <f:facet name="footer">
                                                     <h:outputLabel  value="#{pharmacyController.grantBhtValue}">
                                                         <f:convertNumber  pattern="#,##0.00" />
@@ -597,7 +598,7 @@
                                         </h:outputLabel>
                                     </p:column>
                                     <p:column headerText="Qty" class="text-end">#{g.quantity}</p:column>
-                                    <p:column headerText="Value" class="text-end">
+                                    <p:column rendered="#{not cc.attrs.hideValues}" headerText="Value" class="text-end">
                                         <h:outputText value="#{g.netTotal}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
@@ -633,7 +634,7 @@
                                         </h:outputLabel>
                                     </p:column>
                                     <p:column headerText="Qty" class="text-end">#{g.quantityReturned}</p:column>
-                                    <p:column headerText="Value" class="text-end">
+                                    <p:column rendered="#{not cc.attrs.hideValues}" headerText="Value" class="text-end">
                                         <h:outputText value="#{g.returnValue}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
@@ -1007,7 +1008,7 @@
                                                 Qty
                                             </f:facet>
                                         </p:column>
-                                        <p:column >
+                                        <p:column rendered="#{not cc.attrs.hideValues}" >
                                             <f:facet name="header">
                                                 Value
                                             </f:facet>
@@ -1026,7 +1027,7 @@
                                             <f:convertNumber integerOnly="true" />
                                         </h:outputLabel> 
                                     </p:column>
-                                    <p:column style="text-align: right;">
+                                    <p:column rendered="#{not cc.attrs.hideValues}" style="text-align: right;">
                                         <h:outputLabel value="#{dep.saleValue}">  
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputLabel> 
@@ -1041,7 +1042,7 @@
                                                     </h:outputLabel>
                                                 </f:facet>
                                             </p:column>
-                                            <p:column style="text-align: right;" footerText="#{ins.institutionValue}">
+                                            <p:column rendered="#{not cc.attrs.hideValues}" style="text-align: right;" footerText="#{ins.institutionValue}">
                                                 <f:facet name="footer">
                                                     <h:outputLabel value="#{ins.institutionValue}">
                                                         <f:convertNumber  pattern="#,##0.00" />
@@ -1065,7 +1066,7 @@
                                                 </h:outputLabel>
                                             </f:facet>
                                         </p:column>
-                                        <p:column style="text-align: right;">
+                                        <p:column rendered="#{not cc.attrs.hideValues}" style="text-align: right;">
                                             <f:facet name="footer">
                                                 <h:outputLabel  value="#{pharmacyController.grantBhtValue}">
                                                     <f:convertNumber  pattern="#,##0.00" />
@@ -1308,14 +1309,22 @@
                                             <th rowspan="2">Supplier</th>
                                             <th rowspan="2">Item</th>
                                             <th colspan="2" class="text-center">Quantities</th>
-                                            <th colspan="3" class="text-center">Rates &amp; Value</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th colspan="3" class="text-center">Rates &amp; Value</th>
+                                            </ui:fragment>
                                         </tr>
                                         <tr>
                                             <th class="text-end">Qty</th>
                                             <th class="text-end">Free Qty</th>
-                                            <th class="text-end">Unit Purchase Rate</th>
-                                            <th class="text-end">Unit Cost Rate</th>
-                                            <th class="text-end">Sale Rate</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Unit Purchase Rate</th>
+                                            </ui:fragment>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Unit Cost Rate</th>
+                                            </ui:fragment>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Sale Rate</th>
+                                            </ui:fragment>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -1351,21 +1360,27 @@
                                                         <f:convertNumber integerOnly="true" />
                                                     </h:outputText>
                                                 </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd2.purchaseRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd2.totalCostRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd2.retailSaleRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd2.purchaseRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd2.totalCostRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd2.retailSaleRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
                                             </tr>
                                         </ui:repeat>
                                     </tbody>
@@ -1456,13 +1471,19 @@
                                             <th rowspan="2">Supplier</th>
                                             <th rowspan="2">Item</th>
                                             <th colspan="2" class="text-center">Quantities</th>
-                                            <th colspan="2" class="text-center">Rates &amp; Value</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th colspan="2" class="text-center">Rates &amp; Value</th>
+                                            </ui:fragment>
                                         </tr>
                                         <tr>
                                             <th class="text-end">Qty Returned</th>
                                             <th class="text-end">Free Qty Returned</th>
-                                            <th class="text-end">Return Rate</th>
-                                            <th class="text-end">Return Value</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Return Rate</th>
+                                            </ui:fragment>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Return Value</th>
+                                            </ui:fragment>
                                         </tr>
                                     </thead>
                                     <tbody>
@@ -1506,16 +1527,20 @@
                                                         <f:convertNumber integerOnly="true" />
                                                     </h:outputText>
                                                 </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd2.purchaseRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd2.returnValue}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd2.purchaseRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd2.returnValue}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
                                             </tr>
                                         </ui:repeat>
                                     </tbody>
@@ -1667,14 +1692,24 @@
                                             <th rowspan="2">Supplier</th>
                                             <th rowspan="2">Billed By</th>
                                             <th rowspan="2">Billed At</th>
-                                            <th colspan="3" class="text-center">Rates</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th colspan="3" class="text-center">Rates</th>
+                                            </ui:fragment>
                                             <th colspan="2" class="text-center">Quantities</th>
-                                            <th rowspan="2" class="text-end">Cost Value</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th rowspan="2" class="text-end">Cost Value</th>
+                                            </ui:fragment>
                                         </tr>
                                         <tr>
-                                            <th class="text-end">Purchase Rate</th>
-                                            <th class="text-end">Cost Rate</th>
-                                            <th class="text-end">Sale Rate</th>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Purchase Rate</th>
+                                            </ui:fragment>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Cost Rate</th>
+                                            </ui:fragment>
+                                            <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                <th class="text-end">Sale Rate</th>
+                                            </ui:fragment>
                                             <th class="text-end">Purchase Qty</th>
                                             <th class="text-end">Free Qty</th>
                                         </tr>
@@ -1699,21 +1734,27 @@
                                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.shortDateFormat}" />
                                                     </h:outputText>
                                                 </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd3.purchaseRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd3.costRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{dd3.retailRate}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd3.purchaseRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd3.costRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{dd3.retailRate}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
                                                 <td class="text-end">
                                                     <h:outputText value="#{dd3.qty}">
                                                         <f:convertNumber integerOnly="true" />
@@ -1724,11 +1765,13 @@
                                                         <f:convertNumber integerOnly="true" />
                                                     </h:outputText>
                                                 </td>
-                                                <td class="text-end">
-                                                    <h:outputText value="#{-dd3.billNetTotal}">
-                                                        <f:convertNumber pattern="#,##0.00" />
-                                                    </h:outputText>
-                                                </td>
+                                                <ui:fragment rendered="#{not cc.attrs.hideValues}">
+                                                    <td class="text-end">
+                                                        <h:outputText value="#{-dd3.billNetTotal}">
+                                                            <f:convertNumber pattern="#,##0.00" />
+                                                        </h:outputText>
+                                                    </td>
+                                                </ui:fragment>
                                             </tr>
                                         </ui:repeat>
                                     </tbody>

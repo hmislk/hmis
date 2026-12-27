@@ -43,10 +43,13 @@ class OtpServicePatientCodeTest {
     private OtpPatientSettings settings;
     private String binding;
     private String verifyBinding;
+    /** What the fake gateway does: 0 accepts, 1 refuses, 2 gives no answer. */
+    private int gatewayMode;
 
     @BeforeEach
     void setUp() throws Exception {
         clock = 1_700_000_000_000L;
+        gatewayMode = 0;
         binding = "points=1500";
         verifyBinding = "points=1500";
         rows.clear();
@@ -75,7 +78,8 @@ class OtpServicePatientCodeTest {
             @Override
             public boolean sendSms(Sms sms) {
                 sentTexts.add(sms.getSendingMessage());
-                return true;
+                sms.setDeliveryNotKnown(gatewayMode == 2);
+                return gatewayMode == 0;
             }
         });
         inject("configOptionApplicationController", new ConfigOptionApplicationController() {
@@ -109,6 +113,55 @@ class OtpServicePatientCodeTest {
     private String lastCode() {
         String text = sentTexts.get(sentTexts.size() - 1);
         return text.substring(0, 6);
+    }
+
+    @Test
+    void noGatewayAnswerKeepsTheCodeValidUntilItsNormalEndTime() {
+        gatewayMode = 2;
+        OtpIssueResult r = send();
+        assertEquals(OtpIssueResult.Status.SENT_NOT_CONFIRMED, r.getStatus());
+        assertTrue(r.isCodeActive());
+        assertEquals(clock + 300_000L, r.getExpiresAt().getTime());
+        assertNull(rows.get(0).getInvalidatedAt());
+        // the SMS arrives late: the code still works, once
+        String code = lastCode();
+        clock += 200_000L;
+        assertTrue(verify(code).isVerified());
+        assertEquals(OtpVerifyResult.Status.NO_ACTIVE_CODE, verify(code).getStatus());
+    }
+
+    @Test
+    void noGatewayAnswerCodeStillExpiresAtTheNormalEndTime() {
+        gatewayMode = 2;
+        send();
+        String code = lastCode();
+        clock += 300_000L + 1;
+        assertFalse(verify(code).isVerified());
+    }
+
+    @Test
+    void noGatewayAnswerStillCountsTowardTheResendWait() {
+        gatewayMode = 2;
+        send();
+        assertEquals(OtpIssueResult.Status.RATE_LIMITED, send().getStatus());
+    }
+
+    @Test
+    void refusedSmsIsNotSentAndTheCodeDoesNotWork() {
+        gatewayMode = 1;
+        OtpIssueResult r = send();
+        assertEquals(OtpIssueResult.Status.SEND_FAILED, r.getStatus());
+        assertFalse(r.isCodeActive());
+        assertNotNull(rows.get(0).getInvalidatedAt());
+        assertFalse(verify(lastCode()).isVerified());
+    }
+
+    @Test
+    void acceptedSmsBehavesAsBefore() {
+        OtpIssueResult r = send();
+        assertEquals(OtpIssueResult.Status.SENT, r.getStatus());
+        assertTrue(r.isSent());
+        assertNull(rows.get(0).getInvalidatedAt());
     }
 
     @Test

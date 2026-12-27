@@ -29,7 +29,10 @@ import javax.inject.Inject;
 
 /**
  * Flat rate discount schemes (#26591). The discount rate of such a scheme depends
- * on the gross total of the whole bill and not on the item or the item category.
+ * on a total of the bill and not on the item or the item category. That total is
+ * the gross of the whole bill, or, with the option
+ * {@link #RANGE_BY_DISCOUNTABLE_TOTAL_KEY}, the gross of the discountable items
+ * only (#27138).
  * One range gives one percentage to every discountable item (not a progressive
  * scale).
  *
@@ -48,6 +51,9 @@ import javax.inject.Inject;
 public class FlatRateDiscountService {
 
     public static final String FLAT_RATE_ENABLED_KEY = "Discount Schemes - Flat Rate Enabled";
+
+    public static final String RANGE_BY_DISCOUNTABLE_TOTAL_KEY
+            = "Discount Schemes - Flat Rate Range by Discountable Items Total";
 
     /**
      * The stored {@code toPrice} of a range that has no upper limit.
@@ -112,6 +118,14 @@ public class FlatRateDiscountService {
     }
 
     /**
+     * True when only the gross of the discountable items picks the range. False,
+     * the default, when the gross of the whole bill picks it.
+     */
+    public boolean isRangeByDiscountableTotal() {
+        return configOptionApplicationController.getBooleanValueByKey(RANGE_BY_DISCOUNTABLE_TOTAL_KEY, false);
+    }
+
+    /**
      * The saved ranges of the scheme for the payment method, lowest range first.
      * This does not check the option or the Flat Rate flag, so that the ranges
      * can also be looked up before they are saved or changed.
@@ -152,12 +166,12 @@ public class FlatRateDiscountService {
      * The range that gives the rate of a bill, or null when the bill gets no
      * discount.
      *
-     * @param wholeBillGross gross of every line of the bill, also the lines of
-     * items that are not discountable
+     * @param rangeTotal gross of every line of the bill, or of the lines of
+     * discountable items only when {@link #isRangeByDiscountableTotal()}
      */
     public PaymentSchemeDiscount fetchFlatRate(PaymentScheme scheme, PaymentMethod paymentMethod,
-            double wholeBillGross) {
-        return selectRange(fetchFlatRateRanges(scheme, paymentMethod), wholeBillGross);
+            double rangeTotal) {
+        return selectRange(fetchFlatRateRanges(scheme, paymentMethod), rangeTotal);
     }
 
     /**
@@ -402,14 +416,15 @@ public class FlatRateDiscountService {
      * values.
      */
     public void applyToRetailLines(Collection<BillItem> lines, PaymentScheme scheme, PaymentMethod paymentMethod) {
-        double whole = 0.0;
+        boolean discountableOnly = isRangeByDiscountableTotal();
+        double rangeTotal = 0.0;
         for (BillItem line : lines) {
-            if (line.isRetired()) {
+            if (line.isRetired() || (discountableOnly && !isDiscountable(line))) {
                 continue;
             }
-            whole += Math.abs(line.getGrossValue());
+            rangeTotal += Math.abs(line.getGrossValue());
         }
-        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, whole);
+        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, rangeTotal);
         for (BillItem line : lines) {
             if (line.isRetired()) {
                 continue;
@@ -455,13 +470,17 @@ public class FlatRateDiscountService {
         if (lines == null) {
             return;
         }
-        double whole = 0.0;
+        boolean discountableOnly = isRangeByDiscountableTotal();
+        double rangeTotal = 0.0;
         List<Boolean> allowed = new ArrayList<>();
         for (BillItemData line : lines) {
-            allowed.add(discountableLine.test(line));
-            whole += Math.abs(line.getGrossValue());
+            boolean discountable = discountableLine.test(line);
+            allowed.add(discountable);
+            if (!discountableOnly || discountable) {
+                rangeTotal += Math.abs(line.getGrossValue());
+            }
         }
-        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, whole);
+        PaymentSchemeDiscount range = fetchFlatRate(scheme, paymentMethod, rangeTotal);
         for (int i = 0; i < lines.size(); i++) {
             BillItemData line = lines.get(i);
             double percent = allowed.get(i) && range != null ? range.getDiscountPercent() : 0.0;

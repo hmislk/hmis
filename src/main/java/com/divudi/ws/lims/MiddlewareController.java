@@ -14,6 +14,7 @@ import javax.ws.rs.POST;
 import javax.ws.rs.Path;
 import javax.ws.rs.Produces;
 import javax.ws.rs.core.MediaType;
+import javax.servlet.http.HttpServletRequest;
 import javax.ws.rs.core.Response;
 import com.google.gson.Gson;
 import org.carecode.lims.libraries.PatientDataBundle;
@@ -38,6 +39,8 @@ public class MiddlewareController {
     WebUserFacade webUserFacade;
     @EJB
     private ApiUserAuthenticationService apiUserAuthenticationService;
+    @Inject
+    private HttpServletRequest servletRequest;
     @EJB
     PatientSampleFacade patientSampleFacade;
 
@@ -182,8 +185,11 @@ public class MiddlewareController {
                 if (requestSendingUser == null) {
                     return Response.status(Response.Status.UNAUTHORIZED).build();
                 }
+                // New reports carry the sender as creator, with the department and the institution of the sender
+                limsMiddlewareController.rememberSender(requestSendingUser);
 
                 AnalyzerDetails analyzerDetails = dataBundle.getMiddlewareSettings().getAnalyzerDetails();
+                limsMiddlewareController.setResultSource(analyzerDetails.getAnalyzerName());
                 System.out.println("analyzerDetails = " + analyzerDetails);
                 Analyzer analyzer = Analyzer.valueOf(analyzerDetails.getAnalyzerName().replace(" ", "_")); // Ensuring enum compatibility
                 System.out.println("analyzer = " + analyzer);
@@ -230,7 +236,8 @@ public class MiddlewareController {
     }
 
     public WebUser findRequestSendingUser(String temUserName, String temPassword) {
-        return apiUserAuthenticationService.authenticateMachine(temUserName, temPassword);
+        return apiUserAuthenticationService.authenticateMachine(temUserName, temPassword,
+                ApiUserAuthenticationService.clientIpOf(servletRequest));
     }
 
     public Response processBioRadD10(DataBundle dataBundle) {
@@ -244,23 +251,54 @@ public class MiddlewareController {
     }
 
     public Response processDimensionClinicalChemistrySystem(DataBundle dataBundle) {
-        // Process data specific to Dimension Clinical Chemistry System
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Dimension Clinical Chemistry System processed successfully.\"}").build();
     }
 
     public Response processGalleryIndiko(DataBundle dataBundle) {
-        // Process data specific to Gallery Indiko
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Gallery Indiko processed successfully.\"}").build();
     }
 
     public Response processCelltacMEK(DataBundle dataBundle) {
-        // Process data specific to Celltac MEK
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"Celltac MEK processed successfully.\"}").build();
     }
 
     public Response processBA400(DataBundle dataBundle) {
-        // Process data specific to BA400
+        saveResultsOfDataBundle(dataBundle);
         return Response.ok("{\"status\":\"BA400 processed successfully.\"}").build();
+    }
+
+    /**
+     * Saves each result of the bundle in the way of {@link #processResultsCommon}
+     * (one transaction for each result). The answer of the address stays the
+     * same whatever the outcome: a result that is not saved is written to the
+     * server log (by addResultToReport), and only a fault of the server (an exception) gives an error.
+     * After a fault the later results are still tried; then the first fault is thrown.
+     */
+    private void saveResultsOfDataBundle(DataBundle dataBundle) {
+        if (dataBundle.getResultsRecords() == null) {
+            return;
+        }
+        RuntimeException firstFault = null;
+        for (ResultsRecord rr : dataBundle.getResultsRecords()) {
+            if (rr == null) {
+                continue;
+            }
+            try {
+                // A result that is not saved is written to the server log by addResultToReport
+                limsMiddlewareController.addResultToReport(rr.getSampleId(), rr.getTestCode(),
+                        rr.getResultValueString(), rr.getResultUnits(), "");
+            } catch (RuntimeException e) {
+                if (firstFault == null) {
+                    firstFault = e;
+                }
+            }
+        }
+        if (firstFault != null) {
+            throw firstFault;
+        }
     }
 
 //    public Response processIndikoPlus(DataBundle dataBundle) {
@@ -281,34 +319,45 @@ public class MiddlewareController {
         System.out.println("processResultsCommon");
         List<ResultsRecord> observationDetails = new ArrayList<>();
         System.out.println("observationDetails = " + observationDetails);
+        RuntimeException firstFault = null;
 
         for (ResultsRecord rr : dataBundle.getResultsRecords()) {
-            System.out.println("dataBundle = " + dataBundle);
-            String sampleId = rr.getSampleId();
-            System.out.println("sampleId = " + sampleId);
-            String testStr = rr.getTestCode();
-            System.out.println("testStr = " + testStr);
+            try {
+                System.out.println("dataBundle = " + dataBundle);
+                String sampleId = rr.getSampleId();
+                System.out.println("sampleId = " + sampleId);
+                String testStr = rr.getTestCode();
+                System.out.println("testStr = " + testStr);
 
-            String result = rr.getResultValueString();
+                String result = rr.getResultValueString();
 
-            System.out.println("Initial result = " + result);
+                System.out.println("Initial result = " + result);
 
-            System.out.println("Final result = " + result);
+                System.out.println("Final result = " + result);
 
-            String unit = rr.getResultUnits();
-            String error = "";
+                String unit = rr.getResultUnits();
+                String error = "";
 
-            boolean thisOk = limsMiddlewareController.addResultToReport(sampleId, testStr, result, unit, error);
+                boolean thisOk = limsMiddlewareController.addResultToReport(sampleId, testStr, result, unit, error);
 
-            // Set the result status in the ResultsRecord object
-            if (thisOk) {
-                rr.setStatus("Success"); // Assuming ResultsRecord has a setStatus method
-            } else {
-                rr.setStatus("Failure"); // Assuming ResultsRecord has a setStatus method
+                // Set the result status in the ResultsRecord object
+                if (thisOk) {
+                    rr.setStatus("Success"); // Assuming ResultsRecord has a setStatus method
+                } else {
+                    rr.setStatus("Failure"); // Assuming ResultsRecord has a setStatus method
+                }
+
+                // Add the result record to the observation details
+                observationDetails.add(rr);
+            } catch (RuntimeException e) {
+                // the later results are still tried; the first fault is thrown after the loop
+                if (firstFault == null) {
+                    firstFault = e;
+                }
             }
-
-            // Add the result record to the observation details
-            observationDetails.add(rr);
+        }
+        if (firstFault != null) {
+            throw firstFault;
         }
 
         // Create the response data as a map

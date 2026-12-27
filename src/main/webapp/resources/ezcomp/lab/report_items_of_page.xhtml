@@ -76,7 +76,13 @@
                         <h:outputLabel 
                             value="#{prv.displayValue}" 
                             style="z-index: 1000;"
+                            rendered="#{empty prv.textWithoutNumber}"
                             escape="false" >
+                        </h:outputLabel>
+                        <h:outputLabel 
+                            value="#{prv.textWithoutNumber}" 
+                            style="z-index: 1000;"
+                            rendered="#{not empty prv.textWithoutNumber}" >
                         </h:outputLabel>
                     </h:panelGroup>
 

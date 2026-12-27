@@ -4,7 +4,18 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.divudi.core.data.dto.TransferIssueItemRowDto;
+import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BilledBill;
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
+import java.math.BigDecimal;
+import java.util.Collections;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.persistence.EntityManager;
+import javax.persistence.Query;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * Remaining-quantity rules of the native Transfer Issue page (#26371).
@@ -54,5 +65,67 @@ class TransferIssueNativeSqlServiceRemainingTest {
         assertFalse(TransferIssueNativeSqlService.isOverIssued(10.0, 10.0));
         assertFalse(TransferIssueNativeSqlService.isOverIssued(10.0, 10.0005));
         assertTrue(TransferIssueNativeSqlService.isOverIssued(10.0, 10.5));
+    }
+
+    @Test
+    void sqlFlagTrueHandlesDriverRepresentations() {
+        assertTrue(TransferIssueNativeSqlService.isSqlFlagTrue(Boolean.TRUE));
+        assertTrue(TransferIssueNativeSqlService.isSqlFlagTrue(1));
+        assertTrue(TransferIssueNativeSqlService.isSqlFlagTrue(1L));
+        assertFalse(TransferIssueNativeSqlService.isSqlFlagTrue(0));
+        assertFalse(TransferIssueNativeSqlService.isSqlFlagTrue(Boolean.FALSE));
+        assertFalse(TransferIssueNativeSqlService.isSqlFlagTrue(null));
+    }
+
+    @Test
+    void settleRejectsCancelledRequestBeforePersistingOrMovingStock() throws Exception {
+        AtomicInteger persistCalls = new AtomicInteger();
+        Query cancelQuery = (Query) Proxy.newProxyInstance(
+                Query.class.getClassLoader(),
+                new Class<?>[]{Query.class},
+                (proxy, method, args) -> {
+                    if ("setParameter".equals(method.getName())) {
+                        return proxy;
+                    }
+                    if ("getResultList".equals(method.getName())) {
+                        return Collections.singletonList(new Object[]{1, 10L});
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
+        EntityManager em = (EntityManager) Proxy.newProxyInstance(
+                EntityManager.class.getClassLoader(),
+                new Class<?>[]{EntityManager.class},
+                (proxy, method, args) -> {
+                    if ("createNativeQuery".equals(method.getName())) {
+                        return cancelQuery;
+                    }
+                    if ("persist".equals(method.getName()) || "merge".equals(method.getName())) {
+                        persistCalls.incrementAndGet();
+                    }
+                    throw new UnsupportedOperationException(method.getName());
+                });
+
+        TransferIssueNativeSqlService service = new TransferIssueNativeSqlService();
+        Field emField = TransferIssueNativeSqlService.class.getDeclaredField("em");
+        emField.setAccessible(true);
+        emField.set(service, em);
+        Field tBillField = TransferIssueNativeSqlService.class.getDeclaredField("tBill");
+        tBillField.setAccessible(true);
+        tBillField.set(service, "bill");
+
+        Bill req = new BilledBill();
+        req.setId(20L);
+        BilledBill issue = new BilledBill();
+        issue.setBackwardReferenceBill(req);
+
+        TransferIssueItemRowDto row = new TransferIssueItemRowDto();
+        row.setDeptStockId(5L);
+        row.setIssuingQty(BigDecimal.ONE);
+
+        TransferIssueConflictException ex = assertThrows(
+                TransferIssueConflictException.class,
+                () -> service.settle(issue, Collections.singletonList(row), 1L, 1L, null));
+        assertTrue(ex.getMessage().contains("cancelled"));
+        assertEquals(0, persistCalls.get());
     }
 }

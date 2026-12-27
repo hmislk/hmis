@@ -206,9 +206,12 @@ public class TransferIssueNativeSqlController implements Serializable {
             return null;
         }
 
-        requestedBill = billFacade.find(requestedBillId);
+        requestedBill = billFacade.findWithoutCache(requestedBillId);
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("Request bill not found.");
+            return null;
+        }
+        if (refuseIfRequestCancelled(requestedBill)) {
             return null;
         }
 
@@ -354,6 +357,9 @@ public class TransferIssueNativeSqlController implements Serializable {
         }
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("No request bill selected.");
+            return;
+        }
+        if (refuseIfRequestCancelled(requestedBill)) {
             return;
         }
         BilledBill draft = new BilledBill();
@@ -551,6 +557,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Draft already finalized.");
             return;
         }
+        if (refuseIfRequestCancelled(resolveTargetRequest(fresh))) {
+            return;
+        }
         if (!validateNoOverIssue(issueItems)) {
             return;
         }
@@ -744,6 +753,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("No request bill selected.");
             return;
         }
+        if (refuseIfRequestCancelled(requestedBill)) {
+            return;
+        }
 
         if (!validateNoOverIssue(issueItems)) {
             return;
@@ -808,8 +820,31 @@ public class TransferIssueNativeSqlController implements Serializable {
      * on failure, so no number is drawn and nothing is saved. No locks are held, so a
      * race between this check and the save can still fail in the service.
      */
+    private Bill resolveTargetRequest(Bill draftBill) {
+        if (draftBill != null) {
+            if (draftBill.getBackwardReferenceBill() != null) {
+                return draftBill.getBackwardReferenceBill();
+            }
+            if (draftBill.getReferenceBill() != null) {
+                return draftBill.getReferenceBill();
+            }
+        }
+        return requestedBill;
+    }
+
+    private boolean refuseIfRequestCancelled(Bill req) {
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(billFacade, req)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+            return true;
+        }
+        return false;
+    }
+
     private boolean liveChecksPass(List<TransferIssueItemRowDto> items) {
         boolean ok = true;
+        if (refuseIfRequestCancelled(resolveTargetRequest(issuedBill))) {
+            ok = false;
+        }
         for (String msg : transferIssueNativeSqlService.checkRemainingQtyLive(items)) {
             JsfUtil.addErrorMessage(msg);
             ok = false;

@@ -92,9 +92,9 @@
                                 <h:outputText styleClass="mx-2" value="#{sessionController.department.name}" />
                             </h:panelGrid>
 
-                            <div class="mt-4 mb-3" rendered="#{sessionController.loggedUser != null}">
+                            <h:panelGroup layout="block" styleClass="mt-4 mb-3" rendered="#{sessionController.loggedUser != null}">
                                 <h:outputText styleClass="h4 fw-bold text-primary" value="Available Department Types for Pharmacy Transactions" />
-                            </div>
+                            </h:panelGroup>
                             <p:dataList value="#{sessionController.availableDepartmentTypesForPharmacyTransactions}" var="deptType" rendered="#{sessionController.loggedUser != null}">
                                 <p:chip label="#{deptType.shortLabel}" styleClass="me-2 mb-2"/>
                             </p:dataList>

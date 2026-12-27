@@ -64,6 +64,7 @@ import com.divudi.core.facade.VmpFacade;
 import com.divudi.core.facade.VmppFacade;
 import com.divudi.core.facade.VtmFacade;
 import com.divudi.core.facade.VirtualProductIngredientFacade;
+import com.divudi.bean.common.WebUserController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.CommonFunctions;
 import java.io.File;
@@ -378,6 +379,9 @@ public class PharmacyItemExcelManager implements Serializable {
     InwardBeanController inwardBeanController;
 
     public void resetFinalBillPaidValue() {
+        if (!requireAdmin()) {
+            return;
+        }
         String sql = "Select b From BilledBill b "
                 + " where b.retired=false"
                 + " and b.billType=:btp"
@@ -394,6 +398,9 @@ public class PharmacyItemExcelManager implements Serializable {
     }
 
     public void restCreditUsedAmount() {
+        if (!requireAdmin()) {
+            return;
+        }
         String sql = "Select p from PatientEncounter p "
                 + " where p.retired=false "
                 + " and p.creditUsedAmount=0 "
@@ -460,6 +467,9 @@ public class PharmacyItemExcelManager implements Serializable {
 //
 //    }
     public void resetMarginAndDiscountAndNetTotal() {
+        if (!requireAdmin()) {
+            return;
+        }
         String sql = "Select b from Bill b "
                 + " where b.retired=false "
                 + " and b.billType=:btp ";
@@ -669,7 +679,25 @@ public class PharmacyItemExcelManager implements Serializable {
         return getStockFacade().findDoubleByJpql(sql, m);
     }
 
+    @Inject
+    WebUserController webUserController;
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege or the privilege its page uses (Reports). Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        if (webUserController != null && webUserController.isLoggedAdminOr("Reports")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void removeStoreItem() {
+        if (!requireAdmin()) {
+            return;
+        }
         for (Item storeItem : getItemController().fetchStoreItem()) {
 
             Item pharmacyItem = fetchPharmacyItem(storeItem);
@@ -694,6 +722,9 @@ public class PharmacyItemExcelManager implements Serializable {
     }
 
     public void updateCancelGRN() {
+        if (!requireAdmin()) {
+            return;
+        }
 //        CancelledBill b=new CancelledBill();
 //        b.getNetTotal();
 //        b.getGrnNetTotal();
@@ -738,6 +769,9 @@ public class PharmacyItemExcelManager implements Serializable {
     }
 
     public void updateBillDeptID() {
+        if (!requireAdmin()) {
+            return;
+        }
         BillType[] btps = {BillType.AgentPaymentReceiveBill, BillType.CashRecieveBill, BillType.GrnPaymentPre, BillType.PettyCash};
         List<BillType> btpList = Arrays.asList(btps);
         String sql = "select s from Bill s"

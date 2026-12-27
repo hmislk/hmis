@@ -29,6 +29,9 @@ public class StockTakeUnmatchedRowDTO implements Serializable {
     private String reason;
     private boolean resolvable;
     private boolean addAsNewBatch;
+    // Department stock of this batch at upload: its id (null when none existed) and quantity (#26990)
+    private Long uploadStockId;
+    private Double stockAtUpload;
 
     public StockTakeUnmatchedRowDTO() {
     }
@@ -143,5 +146,21 @@ public class StockTakeUnmatchedRowDTO implements Serializable {
 
     public void setAddAsNewBatch(boolean addAsNewBatch) {
         this.addAsNewBatch = addAsNewBatch;
+    }
+
+    public Long getUploadStockId() {
+        return uploadStockId;
+    }
+
+    public void setUploadStockId(Long uploadStockId) {
+        this.uploadStockId = uploadStockId;
+    }
+
+    public Double getStockAtUpload() {
+        return stockAtUpload;
+    }
+
+    public void setStockAtUpload(Double stockAtUpload) {
+        this.stockAtUpload = stockAtUpload;
     }
 }
