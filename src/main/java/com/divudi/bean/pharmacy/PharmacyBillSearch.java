@@ -585,6 +585,28 @@ public class PharmacyBillSearch implements Serializable {
         return viewRequestByBillId(billId);
     }
 
+    /**
+     * View Request on the Approved Requests list. That list holds the original request
+     * (PRE) bills, which keep the lines the approver removed, so open the approved bill
+     * of the pair. A request with no approved bill opens as itself (#27356).
+     */
+    public String navigateToViewApprovedTransferRequestByBillId(Long originalBillId) {
+        if (originalBillId == null) {
+            JsfUtil.addErrorMessage("No Bill Selected");
+            return null;
+        }
+        Bill original = billFacade.findWithoutCache(originalBillId);
+        if (original == null) {
+            JsfUtil.addErrorMessage("Bill not found");
+            return null;
+        }
+        Bill approved = findPairedTransferRequestBill(original);
+        if (approved == null || approved.getId() == null || approved.isRetired()) {
+            return viewRequestByBillId(originalBillId);
+        }
+        return viewRequestByBillId(approved.getId());
+    }
+
     public String viewRequestByBillId(Long billId) {
         if (billId == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
