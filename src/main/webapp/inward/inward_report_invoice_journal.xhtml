@@ -185,12 +185,43 @@
 
                         </h:panelGrid>
 
-                        <p:commandButton
-                            value="Generate"
-                            icon="fas fa-cogs"
-                            action="#{inwardInvoiceJournalController.generateReport()}"
-                            ajax="false"
-                            class="ui-button-success m-1" />
+                        <!-- ===== Actions: Generate, then exports ===== -->
+                        <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                            <p:commandButton
+                                value="Generate"
+                                icon="fas fa-cogs"
+                                title="Generate the report"
+                                action="#{inwardInvoiceJournalController.generateReport()}"
+                                ajax="false"
+                                class="ui-button-success" />
+                            <h:panelGroup rendered="#{inwardInvoiceJournalController.reportRows != null}">
+                                <p:commandButton value="Print"
+                                                 icon="fas fa-print"
+                                                 title="Print the results"
+                                                 class="ui-button-info me-1"
+                                                 ajax="false">
+                                    <p:printer target="tblReport" />
+                                </p:commandButton>
+                                <p:commandButton value="Excel"
+                                                 icon="fas fa-file-excel"
+                                                 title="Download as Excel"
+                                                 class="ui-button-success"
+                                                 ajax="false">
+                                    <p:dataExporter type="xlsx"
+                                                    target="tblReport"
+                                                    fileName="Inpatient_Invoice_Journal" />
+                                </p:commandButton>
+                                <p:commandButton value="PDF"
+                                                 icon="fas fa-file-pdf"
+                                                 title="Download as PDF"
+                                                 class="ui-button-danger mx-1"
+                                                 ajax="false">
+                                    <p:dataExporter type="pdf"
+                                                    target="tblReport"
+                                                    fileName="Inpatient_Invoice_Journal" />
+                                </p:commandButton>
+                            </h:panelGroup>
+                        </div>
 
                     </p:panel>
 
@@ -199,33 +230,7 @@
                              rendered="#{inwardInvoiceJournalController.reportRows != null}">
 
                         <f:facet name="header">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <h:outputText value="Results" />
-                                <div>
-                                    <p:commandButton value="Print"
-                                                     icon="fas fa-print"
-                                                     class="ui-button-info me-1"
-                                                     ajax="false">
-                                        <p:printer target="tblReport" />
-                                    </p:commandButton>
-                                    <p:commandButton value="Excel"
-                                                     icon="fas fa-file-excel"
-                                                     class="ui-button-success"
-                                                     ajax="false">
-                                        <p:dataExporter type="xlsx"
-                                                        target="tblReport"
-                                                        fileName="Inpatient_Invoice_Journal" />
-                                    </p:commandButton>
-                                    <p:commandButton value="PDF"
-                                                     icon="fas fa-file-pdf"
-                                                     class="ui-button-danger mx-1"
-                                                     ajax="false">
-                                        <p:dataExporter type="pdf"
-                                                        target="tblReport"
-                                                        fileName="Inpatient_Invoice_Journal" />
-                                    </p:commandButton>
-                                </div>
-                            </div>
+                            <h:outputText value="Results" />
                         </f:facet>
 
                         <!-- Column Visibility Settings - Subtle placement, same pattern as pharmacy_grn_return_request.xhtml -->
@@ -304,6 +309,7 @@
                         </style>
                         <p:dataTable
                             id="tblReport"
+                            styleClass="p-datatable-sm"
                             value="#{inwardInvoiceJournalController.reportRows}"
                             var="row"
                             emptyMessage="No records found"
