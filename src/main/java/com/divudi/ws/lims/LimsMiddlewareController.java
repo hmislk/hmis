@@ -682,13 +682,13 @@ public class LimsMiddlewareController {
         return lines;
     }
 
+    /** The number of values that the Sysmex save methods wrote in this request. */
+    private int sysmexValuesWritten;
+
     /**
      * Puts a value of a Sysmex message into the report item. A blank value is
      * not a result: the item stays as it is.
      */
-    /** The number of values that the Sysmex save methods wrote in this request. */
-    private int sysmexValuesWritten;
-
     private void saveSysmexValue(PatientReportItemValue priv, String value) {
         Double number = sysmexNumber(value);
         String text = value.trim();
