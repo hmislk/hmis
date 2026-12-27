@@ -846,6 +846,12 @@ public class CreditBean {
         return getRefundAmount(b, strict, null);
     }
 
+    static final String REFUND_NET_JPQL = "Select sum(rb.netTotal) From Bill rb where rb.id in :ids";
+    static final String REFUND_ITEM_VAT_JPQL = "Select sum(abs(bi.vat)) From BillItem bi"
+            + " where bi.retired=false and bi.bill.id in :ids";
+    static final String REFUND_HEADER_VAT_JPQL = "Select sum(abs(rb.vat)) From Bill rb where rb.id in :ids"
+            + " and not exists (Select bi.id From BillItem bi where bi.retired=false and bi.bill=rb)";
+
     private double getRefundAmount(Bill b, boolean strict, Long afterBillId) {
         // Finds the refund/cancellation bills linked to a bill, handling different structures:
         // 1. Direct refunds: rb.billedBill = b
@@ -890,19 +896,15 @@ public class CreditBean {
             return 0.0;
         }
 
-        HashMap itemParams = new HashMap();
-        itemParams.put("itemRefundIds", new ArrayList<>(refundBillIds));
-        Double itemSum = getBillItemFacade().findSingleResultByJpql(
-                "Select sum(bi.netValue+bi.vat) From BillItem bi where bi.retired=false and bi.bill.id in :itemRefundIds",
-                itemParams);
-
-        HashMap sumParams = new HashMap();
-        sumParams.put("ids", new ArrayList<>(refundBillIds));
-        double headerSum = runSum(getBillItemFacade(),
-                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids"
-                + " and not exists (Select bi.id From BillItem bi where bi.retired=false and bi.bill=rb)",
-                sumParams, strict);
-        return (itemSum == null ? 0.0 : itemSum) + headerSum;
+        // The net amount comes from the bill header: the items of older package cancellations are
+        // positive. Only the VAT comes from the items, because the header VAT of an older partial
+        // return is not the VAT of the returned items. It is always a decrease (#26762).
+        HashMap ids = new HashMap();
+        ids.put("ids", new ArrayList<>(refundBillIds));
+        double net = runSum(getBillItemFacade(), REFUND_NET_JPQL, ids, strict);
+        double itemVat = runSum(getBillItemFacade(), REFUND_ITEM_VAT_JPQL, ids, strict);
+        double headerVat = runSum(getBillItemFacade(), REFUND_HEADER_VAT_JPQL, ids, strict);
+        return net - itemVat - headerVat;
     }
 
     public Object[] getRefundAmounts(Bill b) {

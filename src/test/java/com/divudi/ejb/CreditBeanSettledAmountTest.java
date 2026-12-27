@@ -173,7 +173,7 @@ class CreditBeanSettledAmountTest {
             if (BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_COMPANY).equals(btas)) {
                 return 100.0;
             }
-            if (parameters.containsKey("ids")) {
+            if (CreditBean.REFUND_NET_JPQL.equals(jpql)) {
                 return refundSum;
             }
             return null;

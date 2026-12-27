@@ -1135,7 +1135,6 @@ public class BillReturnController implements Serializable, ControllerWithMultipl
         billController.save(originalBillToReturn);
         double returningTotal = 0.0;
         double returningNetTotal = 0.0;
-        double returningVat = 0.0;
         double returningHospitalTotal = 0.0;
         double returningCCTotal = 0.0;
         double returningStaffTotal = 0.0;

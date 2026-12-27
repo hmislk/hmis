@@ -17,6 +17,7 @@ import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.ejb.CreditBean;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Date;
 import java.util.List;
 import java.util.Map;
@@ -263,43 +264,38 @@ public class ReceiptBalanceAsAtTest {
                 }
                 return any ? sum : null;
             }
-            if (parameters.containsKey("itemRefundIds")) {
-                List<Long> ids = (List<Long>) parameters.get("itemRefundIds");
-                if (ids == null || ids.isEmpty()) {
-                    return null;
-                }
-                double sum = 0.0;
-                boolean any = false;
-                for (BillItem bi : items) {
-                    if (!bi.isRetired()
-                            && bi.getBill() != null
-                            && bi.getBill().getId() != null
-                            && ids.contains(bi.getBill().getId())) {
-                        sum += bi.getNetValue() + bi.getVat();
-                        any = true;
-                    }
-                }
-                return any ? sum : null;
-            }
             List<Long> ids = (List<Long>) parameters.get("ids");
             if (ids == null || ids.isEmpty()) {
                 return null;
             }
+            // The three queries of CreditBean.getRefundAmount, told apart by their text.
+            boolean fromItems = jpql.contains("sum(abs(bi.vat))");
+            boolean headerVat = jpql.contains("sum(abs(rb.vat))");
+            if (!fromItems && !headerVat && !jpql.contains("sum(rb.netTotal)")) {
+                throw new IllegalArgumentException("Unexpected refund JPQL: " + jpql);
+            }
             double sum = 0.0;
             boolean any = false;
             for (Bill b : bills) {
-                if (b.getId() != null && ids.contains(b.getId())) {
-                    boolean hasActiveItem = false;
-                    for (BillItem bi : items) {
-                        if (!bi.isRetired() && bi.getBill() != null && b.getId().equals(bi.getBill().getId())) {
-                            hasActiveItem = true;
-                            break;
+                if (b.getId() == null || !ids.contains(b.getId())) {
+                    continue;
+                }
+                boolean hasActiveItem = false;
+                for (BillItem bi : items) {
+                    if (!bi.isRetired() && bi.getBill() != null && b.getId().equals(bi.getBill().getId())) {
+                        hasActiveItem = true;
+                        if (fromItems) {
+                            sum += Math.abs(bi.getVat());
+                            any = true;
                         }
                     }
-                    if (!hasActiveItem) {
-                        sum += b.getNetTotal() + b.getVat();
-                        any = true;
-                    }
+                }
+                if (headerVat && !hasActiveItem) {
+                    sum += Math.abs(b.getVat());
+                    any = true;
+                } else if (!headerVat && !fromItems) {
+                    sum += b.getNetTotal();
+                    any = true;
                 }
             }
             return any ? sum : null;
@@ -960,6 +956,56 @@ public class ReceiptBalanceAsAtTest {
         BillController bc = controllerWith(bf, bif);
 
         assertEquals(835.0, bc.receiptBalanceAsAt(r1), 0.0001);
+    }
+
+    @Test
+    public void packageCancelWithPositiveItemsAndReturnInOneBatchBothDecreaseTheDue() {
+        // Batch 1000: bill A (300) is cancelled, then 100 of bill B (700) is returned.
+        // Refund: 400 and the VAT of 45 and 15.
+        // An older package cancellation has positive items, a newer one has negative items.
+        for (double itemSign : new double[]{1.0, -1.0}) {
+            InMemoryBillFacade bf = new InMemoryBillFacade();
+            InMemoryBillItemFacade bif = new InMemoryBillItemFacade();
+            Bill batch = new BilledBill();
+            batch.setId(1L);
+            batch.setPaymentMethod(PaymentMethod.Credit);
+            batch.setNetTotal(1000.0);
+            Bill billA = new BilledBill();
+            billA.setId(2L);
+            billA.setBackwardReferenceBill(batch);
+            Bill billB = new BilledBill();
+            billB.setId(3L);
+            billB.setBackwardReferenceBill(batch);
+
+            Bill cancelA = new CancelledBill();
+            cancelA.setId(4L);
+            cancelA.setBilledBill(billA);
+            cancelA.setNetTotal(-300.0);
+            BillItem cancelItem = new BillItem();
+            cancelItem.setBill(cancelA);
+            cancelItem.setNetValue(itemSign * 300.0);
+            cancelItem.setVat(itemSign * 45.0);
+            bif.items.add(cancelItem);
+
+            RefundBill returnB = new RefundBill();
+            returnB.setId(5L);
+            returnB.setReferenceBill(billB);
+            returnB.setNetTotal(-100.0);
+            returnB.setVat(-15.0);
+            BillItem returnItem = new BillItem();
+            returnItem.setBill(returnB);
+            returnItem.setNetValue(-100.0);
+            returnItem.setVat(-15.0);
+            bif.items.add(returnItem);
+
+            bf.bills.addAll(Arrays.asList(batch, billA, billB, cancelA, returnB));
+            bif.bills = bf.bills;
+            CreditBean cb = new CreditBean();
+            cb.setBillFacade(bf);
+            cb.setBillItemFacade(bif);
+
+            assertEquals(-460.0, cb.getRefundAmountAfter(batch, 0L), 0.0001);
+        }
     }
 
     @Test

@@ -665,6 +665,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         for (BillItem bi : originalBillItem) {
             BillItem cancelBillItem = new BillItem();
             cancelBillItem.copy(bi);
+            cancelBillItem.invertValue();
             cancelBillItem.setReferanceBillItem(bi);
             cancelBillItem.setBill(cancellationBill);
             cancelBillItem.setCreatedAt(new Date());
@@ -721,11 +722,11 @@ public class BillPackageController implements Serializable, ControllerWithPatien
                 }
             }
 
-            cancelBillItem.setHospitalFee(hospitalFee);
-            cancelBillItem.setStaffFee(staffFee);
-            cancelBillItem.setCollectingCentreFee(ccFee);
-            cancelBillItem.setReagentFee(reagentFee);
-            cancelBillItem.setOtherFee(otherFee);
+            cancelBillItem.setHospitalFee(0 - Math.abs(hospitalFee));
+            cancelBillItem.setStaffFee(0 - Math.abs(staffFee));
+            cancelBillItem.setCollectingCentreFee(0 - Math.abs(ccFee));
+            cancelBillItem.setReagentFee(0 - Math.abs(reagentFee));
+            cancelBillItem.setOtherFee(0 - Math.abs(otherFee));
 
             if (cancelBillItem.getId() == null) {
                 billItemFacade.create(cancelBillItem);
