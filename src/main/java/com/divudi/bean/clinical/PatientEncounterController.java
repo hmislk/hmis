@@ -1010,9 +1010,14 @@ public class PatientEncounterController implements Serializable {
             return;
         }
         FacesContext context = event.getFacesContext();
-        if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || !isVisitFormSubmitted(context) || !isPageOfAnotherVisit()) {
+        if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || !isVisitFormSubmitted(context)) {
             return;
         }
+        if (context.getViewRoot().getAttributes().containsKey(VISIT_OF_PAGE) && !isPageOfAnotherVisit()) {
+            return;
+        }
+        // First, because JSF goes on with the click when this method fails later.
+        context.renderResponse();
         JsfUtil.addErrorMessage(PAGE_OF_ANOTHER_VISIT);
         context.validationFailed();
         PartialViewContext partial = context.getPartialViewContext();
@@ -1021,7 +1026,6 @@ public class PatientEncounterController implements Serializable {
             partial.getRenderIds().clear();
             partial.getRenderIds().add(VISIT_FORM_MESSAGES);
         }
-        context.renderResponse();
     }
 
     /** The menu of the template has its own form. It must work in an old browser tab too. */

@@ -187,10 +187,24 @@ class PatientEncounterControllerOldTabTest {
         assertRefused(click(page, null));
     }
 
+    @Test
+    void pageWithNoVisitIsRefused() {
+        assertRefused(click(new UIViewRoot(), null));
+    }
+
+    @Test
+    void visitPageTakesThePatientOnlyFromTheOpenVisit() throws Exception {
+        assertFalse(visitPage().contains("patientController.current"));
+    }
+
+    private static String visitPage() throws Exception {
+        return new String(Files.readAllBytes(Paths.get("src/main/webapp/emr/opd_visit.xhtml")), StandardCharsets.UTF_8);
+    }
+
     /** Without this line on the page, no other test here has a meaning. */
     @Test
     void visitPageCallsTheCheckAndHasTheFormAndTheMessageArea() throws Exception {
-        String page = new String(Files.readAllBytes(Paths.get("src/main/webapp/emr/opd_visit.xhtml")), StandardCharsets.UTF_8);
+        String page = visitPage();
         assertTrue(page.contains("<f:view beforePhase=\"#{patientEncounterController.checkVisitOfPage}\""));
         assertTrue(page.contains("<h:form id=\"formImage\""));
         assertTrue(page.contains("<p:growl id=\"msg\""));
