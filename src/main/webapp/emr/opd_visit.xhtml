@@ -64,7 +64,9 @@
                                 icon="fas fa-address-card"
                                 ajax="false" value="Patient Profile"
                                 action="#{patientController.toEmrPatientProfile()}"
-                                process="panelPt" update="panelPt" ></p:commandButton>
+                                process="panelPt" update="panelPt" >
+                                <f:setPropertyActionListener value="#{patientEncounterController.current.patient}" target="#{patientController.current}" />
+                            </p:commandButton>
 
 
                             <h:panelGroup rendered="#{webUserController.hasPrivilege('Admin')}">
