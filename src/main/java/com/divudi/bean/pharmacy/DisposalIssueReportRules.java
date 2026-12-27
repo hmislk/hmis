@@ -33,16 +33,20 @@ public final class DisposalIssueReportRules {
     }
 
     /**
-     * JPQL condition for the bills that count. An issue or return must be
-     * completed, because a draft has the same type. A cancellation counts when
-     * the disposal issue points to it: that link is saved in the last step, so a
-     * cancellation that failed before the end is left out. The completed flag of
-     * a cancellation is not used, because older ones do not have it.
+     * JPQL condition for the bills that count. An issue always counts: a draft
+     * issue has the type PHARMACY_DISPOSAL_ISSUE_PRE. A draft return has the type
+     * of a settled one, so a return must be completed or have its billed bill:
+     * older settled returns do not have the completed flag, but settling has
+     * always set the billed bill and saving a draft does not. A cancellation
+     * counts when the disposal issue points to it: that link is saved in the last
+     * step, so a cancellation that failed before the end is left out.
      *
      * @param bill alias or path of the bill in the query
      */
     public static String settledCondition(String bill) {
-        return "((" + bill + ".completed = true AND " + bill + ".billTypeAtomic NOT IN :disposalCancelTypes)"
+        return "((" + bill + ".billTypeAtomic NOT IN :disposalCancelTypes"
+                + " AND (" + bill + ".billTypeAtomic <> :disposalReturnType"
+                + " OR " + bill + ".completed = true OR " + bill + ".billedBill IS NOT NULL))"
                 + " OR (" + bill + ".billTypeAtomic IN :disposalCancelTypes"
                 + " AND EXISTS (SELECT disposal.id FROM Bill disposal WHERE disposal.cancelledBill = " + bill
                 + " AND disposal.cancelled = true"
@@ -54,6 +58,7 @@ public final class DisposalIssueReportRules {
                 BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,
                 BillTypeAtomic.PHARMACY_ISSUE_CANCELLED));
         parameters.put("disposalIssueType", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+        parameters.put("disposalReturnType", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
     }
 
     /**

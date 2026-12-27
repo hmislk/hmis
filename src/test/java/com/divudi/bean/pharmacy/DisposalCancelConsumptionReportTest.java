@@ -129,12 +129,15 @@ class DisposalCancelConsumptionReportTest {
         assertEquals(Arrays.asList(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,
                 BillTypeAtomic.PHARMACY_ISSUE_CANCELLED), params.get("disposalCancelTypes"));
         assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, params.get("disposalIssueType"));
+        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, params.get("disposalReturnType"));
     }
 
     @Test
-    void settledConditionNeedsCompletedIssuesAndFinishedCancellations() {
+    void settledConditionLeavesOutDraftReturnsAndUnfinishedCancellations() {
         // The complete text is compared: a bracket in another place selects other bills.
-        assertEquals("((b.completed = true AND b.billTypeAtomic NOT IN :disposalCancelTypes)"
+        assertEquals("((b.billTypeAtomic NOT IN :disposalCancelTypes"
+                + " AND (b.billTypeAtomic <> :disposalReturnType"
+                + " OR b.completed = true OR b.billedBill IS NOT NULL))"
                 + " OR (b.billTypeAtomic IN :disposalCancelTypes"
                 + " AND EXISTS (SELECT disposal.id FROM Bill disposal WHERE disposal.cancelledBill = b"
                 + " AND disposal.cancelled = true"
