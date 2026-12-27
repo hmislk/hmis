@@ -342,11 +342,11 @@ public class AmppController implements Serializable {
             return;
         }
         if (item.isInactive()) {
-            toggleAmppStatus();
+            saveStatus(item, false);
             return;
         }
         openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(),
-                item.getAmp() == null ? 0 : ampController.fetchStockQty(item.getAmp())));
+                item.getAmp() == null ? 0 : ampController.stockForDialog(item.getAmp())));
     }
 
     void openDeactivationDialog(DeactivationQuestion question) {
@@ -360,48 +360,39 @@ public class AmppController implements Serializable {
      * that this dialog shows, so a second click cannot activate it again.
      */
     public void confirmDeactivate(String shownItemId) {
-        if (current == null || !DeactivationQuestion.isShown(current.getId(), current.isInactive(), shownItemId, "false")) {
+        Ampp item = current;
+        if (item == null || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, "false")) {
             JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
             return;
         }
-        toggleAmppStatus();
+        saveStatus(item, true);
     }
 
-    public void toggleAmppStatus() {
-        if (current == null || current.getId() == null) {
-            JsfUtil.addErrorMessage("Please select an AMPP to change status");
-            return;
-        }
-
+    /**
+     * Saves the status of this item, with audit logging. It does not read
+     * {@link #current}: another tab can change that at any time.
+     */
+    void saveStatus(Ampp item, boolean inactive) {
         // Capture before state for audit
-        Map<String, Object> beforeData = createAuditMap(current);
+        Map<String, Object> beforeData = createAuditMap(item);
 
-        boolean wasInactive = current.isInactive();
+        item.setInactive(inactive);
+        JsfUtil.addSuccessMessage(inactive ? "AMPP Deactivated Successfully" : "AMPP Activated Successfully");
 
-        if (wasInactive) {
-            // Reactivate AMPP
-            current.setInactive(false);
-            JsfUtil.addSuccessMessage("AMPP Activated Successfully");
-        } else {
-            // Deactivate AMPP
-            current.setInactive(true);
-            JsfUtil.addSuccessMessage("AMPP Deactivated Successfully");
-        }
-
-        getFacade().edit(current);
+        getFacade().edit(item);
 
         // Capture after state for audit
-        Map<String, Object> afterData = createAuditMap(current);
-        String action = wasInactive ? "Activate AMPP" : "Deactivate AMPP";
+        Map<String, Object> afterData = createAuditMap(item);
+        String action = inactive ? "Deactivate AMPP" : "Activate AMPP";
 
         // Log audit event
         auditService.logAudit(beforeData, afterData,
                 getSessionController().getLoggedUser(),
-                "Ampp", action, current.getId());
+                "Ampp", action, item.getId());
 
         // Update DTO to reflect new status
-        if (selectedAmppDto != null) {
-            selectedAmppDto.setInactive(current.isInactive());
+        if (selectedAmppDto != null && item.getId().equals(selectedAmppDto.getId())) {
+            selectedAmppDto.setInactive(item.isInactive());
         }
 
         // Refresh data to reflect changes

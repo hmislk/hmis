@@ -49,6 +49,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
@@ -1955,10 +1957,20 @@ public class AmpController implements Serializable {
             return;
         }
         if (item.isInactive()) {
-            toggleAmpStatus();
+            saveStatus(item, false);
             return;
         }
-        openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(), fetchStockQty(item)));
+        openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(), stockForDialog(item)));
+    }
+
+    /** The stock for the dialog. If the query fails, the dialog opens without a quantity. */
+    double stockForDialog(Item item) {
+        try {
+            return fetchStockQty(item);
+        } catch (RuntimeException e) {
+            Logger.getLogger(AmpController.class.getName()).log(Level.WARNING, "The stock for the deactivation dialog could not be read", e);
+            return 0;
+        }
     }
 
     void openDeactivationDialog(DeactivationQuestion question) {
@@ -1972,44 +1984,32 @@ public class AmpController implements Serializable {
      * that this dialog shows, so a second click cannot activate it again.
      */
     public void confirmDeactivate(String shownItemId) {
-        if (current == null || !DeactivationQuestion.isShown(current.getId(), current.isInactive(), shownItemId, "false")) {
+        Amp item = current;
+        if (item == null || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, "false")) {
             JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
             return;
         }
-        toggleAmpStatus();
+        saveStatus(item, true);
     }
 
     /**
-     * Toggle AMP status (Active/Inactive) with audit logging
+     * Saves the status of this item, with audit logging. It does not read
+     * {@link #current}: another tab can change that at any time.
      */
-    public void toggleAmpStatus() {
-        if (current == null) {
-            JsfUtil.addErrorMessage("No AMP selected");
-            return;
-        }
-
+    void saveStatus(Amp item, boolean inactive) {
         // Capture before state for audit
-        Map<String, Object> beforeData = createAuditMap(current);
-        boolean wasInactive = current.isInactive();
+        Map<String, Object> beforeData = createAuditMap(item);
+        item.setInactive(inactive);
+        JsfUtil.addSuccessMessage(inactive ? "AMP Deactivated Successfully" : "AMP Activated Successfully");
 
-        if (wasInactive) {
-            // Activate AMP
-            current.setInactive(false);
-            JsfUtil.addSuccessMessage("AMP Activated Successfully");
-        } else {
-            // Deactivate AMP
-            current.setInactive(true);
-            JsfUtil.addSuccessMessage("AMP Deactivated Successfully");
-        }
-
-        getFacade().edit(current);
+        getFacade().edit(item);
 
         // Log audit for status change
-        Map<String, Object> afterData = createAuditMap(current);
-        String action = wasInactive ? "Activate AMP" : "Deactivate AMP";
+        Map<String, Object> afterData = createAuditMap(item);
+        String action = inactive ? "Deactivate AMP" : "Activate AMP";
         auditService.logAudit(beforeData, afterData,
                 getSessionController().getLoggedUser(),
-                "Amp", action, current.getId());
+                "Amp", action, item.getId());
 
         // Refresh displays
         recreateModel();

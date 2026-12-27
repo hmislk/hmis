@@ -27,6 +27,7 @@ class ItemDeactivationStockWarningTest {
         double stock;
         Item asked;
         int reads;
+        Runnable duringRead;
         int toggles;
         DeactivationQuestion question;
 
@@ -34,13 +35,16 @@ class ItemDeactivationStockWarningTest {
         public double fetchStockQty(Item item) {
             asked = item;
             reads++;
+            if (duringRead != null) {
+                duringRead.run();
+            }
             return stock;
         }
 
         @Override
-        public void toggleAmpStatus() {
+        void saveStatus(Amp item, boolean inactive) {
             toggles++;
-            getCurrent().setInactive(!getCurrent().isInactive());
+            item.setInactive(inactive);
         }
 
         @Override
@@ -54,9 +58,9 @@ class ItemDeactivationStockWarningTest {
         DeactivationQuestion question;
 
         @Override
-        public void toggleAmppStatus() {
+        void saveStatus(Ampp item, boolean inactive) {
             toggles++;
-            getCurrent().setInactive(!getCurrent().isInactive());
+            item.setInactive(inactive);
         }
 
         @Override
@@ -191,6 +195,26 @@ class ItemDeactivationStockWarningTest {
 
         assertEquals(0, controller.reads);
         assertNull(controller.question);
+    }
+
+    @Test
+    void theDialogOpensWithoutAQuantityWhenTheStockQueryFails() {
+        FakeAmpController controller = new FakeAmpController();
+        controller.setCurrent(amp(1L));
+        controller.duringRead = () -> {
+            throw new IllegalStateException("query failed");
+        };
+
+        assertFalse(click(controller).isStockRemaining());
+    }
+
+    @Test
+    void theDialogKeepsItsItemWhenAnotherTabSelectsOneDuringTheRead() {
+        FakeAmpController controller = new FakeAmpController();
+        controller.setCurrent(amp(1L));
+        controller.duringRead = () -> controller.setCurrent(amp(2L));
+
+        assertEquals(1L, click(controller).getItemId());
     }
 
     @Test
