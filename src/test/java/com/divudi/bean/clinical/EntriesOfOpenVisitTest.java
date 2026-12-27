@@ -262,6 +262,26 @@ class EntriesOfOpenVisitTest {
     }
 
     @Test
+    void entriesOfThePatientProfileStayWithTheirPatient() {
+        visits.setPatient(first.getPatient());
+        List<ClinicalFindingValue> typed = entriesOfTheProfile();
+        visits.setPatient(first.getPatient());
+        List<ClinicalFindingValue> samePatient = entriesOfTheProfile();
+        visits.setPatient(second.getPatient());
+        List<ClinicalFindingValue> nextPatient = entriesOfTheProfile();
+        for (int i = 0; i < typed.size(); i++) {
+            // equals compares only the ids, and these entries have no id.
+            assertSame(typed.get(i), samePatient.get(i));
+            assertNotSame(typed.get(i), nextPatient.get(i));
+        }
+    }
+
+    private List<ClinicalFindingValue> entriesOfTheProfile() {
+        return List.of(visits.getPatientAllergy(), visits.getPatientMedicine(),
+                visits.getPatientDiagnosis(), visits.getPatientProcedure());
+    }
+
+    @Test
     void wardMedicineEntryStaysInItsAdmission() {
         admissions.setCurrent(first);
         ClinicalFindingValue medicine = admissions.getAdmissionWardMedicine();
