@@ -17,6 +17,7 @@
 
     <lifecycle>
         <phase-listener>com.divudi.core.listener.GlobalExceptionPhaseListener</phase-listener>
+        <phase-listener>com.divudi.bean.pharmacy.ShownGrnPhaseListener</phase-listener>
     </lifecycle>
 
     <navigation-rule>

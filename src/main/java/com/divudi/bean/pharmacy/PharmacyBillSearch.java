@@ -28,7 +28,9 @@ import com.divudi.ejb.CashTransactionBean;
 import com.divudi.ejb.EjbApplication;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.ejb.PharmacyCalculation;
+import com.divudi.service.pharmacy.GrnReviewService;
 import com.divudi.service.StaffService;
+import com.divudi.core.entity.Request;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillComponent;
 import com.divudi.core.entity.BillEntry;
@@ -127,6 +129,8 @@ public class PharmacyBillSearch implements Serializable {
     private StaffService staffBean;
     @EJB
     BillService billService;
+    @EJB
+    private GrnReviewService grnReviewService;
     @EJB
     private BillFeeFacade billFeeFacade;
     @EJB
@@ -1856,6 +1860,10 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
         grnController.setCurrentGrnBillPre(bill);
         return grnController.navigateToEditGrn();
     }
@@ -1899,9 +1907,15 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
         bill = billService.reloadBill(bill);
         grnCostingController.setCurrentGrnBillPre(bill);
-        return grnCostingController.navigateToEditGrnCosting();
+        return grnCostingController.navigateToEditGrnCosting(sendBack);
     }
 
     /**
@@ -1939,9 +1953,15 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
         bill = billService.reloadBill(bill);
         grnCostingNativeSqlController.setCurrentGrnBillPre(bill);
-        return grnCostingNativeSqlController.navigateToEditGrnCosting();
+        return grnCostingNativeSqlController.navigateToEditGrnCosting(sendBack);
     }
 
     /**

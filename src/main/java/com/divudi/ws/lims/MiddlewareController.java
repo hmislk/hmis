@@ -319,34 +319,45 @@ public class MiddlewareController {
         System.out.println("processResultsCommon");
         List<ResultsRecord> observationDetails = new ArrayList<>();
         System.out.println("observationDetails = " + observationDetails);
+        RuntimeException firstFault = null;
 
         for (ResultsRecord rr : dataBundle.getResultsRecords()) {
-            System.out.println("dataBundle = " + dataBundle);
-            String sampleId = rr.getSampleId();
-            System.out.println("sampleId = " + sampleId);
-            String testStr = rr.getTestCode();
-            System.out.println("testStr = " + testStr);
+            try {
+                System.out.println("dataBundle = " + dataBundle);
+                String sampleId = rr.getSampleId();
+                System.out.println("sampleId = " + sampleId);
+                String testStr = rr.getTestCode();
+                System.out.println("testStr = " + testStr);
 
-            String result = rr.getResultValueString();
+                String result = rr.getResultValueString();
 
-            System.out.println("Initial result = " + result);
+                System.out.println("Initial result = " + result);
 
-            System.out.println("Final result = " + result);
+                System.out.println("Final result = " + result);
 
-            String unit = rr.getResultUnits();
-            String error = "";
+                String unit = rr.getResultUnits();
+                String error = "";
 
-            boolean thisOk = limsMiddlewareController.addResultToReport(sampleId, testStr, result, unit, error);
+                boolean thisOk = limsMiddlewareController.addResultToReport(sampleId, testStr, result, unit, error);
 
-            // Set the result status in the ResultsRecord object
-            if (thisOk) {
-                rr.setStatus("Success"); // Assuming ResultsRecord has a setStatus method
-            } else {
-                rr.setStatus("Failure"); // Assuming ResultsRecord has a setStatus method
+                // Set the result status in the ResultsRecord object
+                if (thisOk) {
+                    rr.setStatus("Success"); // Assuming ResultsRecord has a setStatus method
+                } else {
+                    rr.setStatus("Failure"); // Assuming ResultsRecord has a setStatus method
+                }
+
+                // Add the result record to the observation details
+                observationDetails.add(rr);
+            } catch (RuntimeException e) {
+                // the later results are still tried; the first fault is thrown after the loop
+                if (firstFault == null) {
+                    firstFault = e;
+                }
             }
-
-            // Add the result record to the observation details
-            observationDetails.add(rr);
+        }
+        if (firstFault != null) {
+            throw firstFault;
         }
 
         // Create the response data as a map

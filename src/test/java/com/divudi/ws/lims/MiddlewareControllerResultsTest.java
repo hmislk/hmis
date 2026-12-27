@@ -194,4 +194,88 @@ public class MiddlewareControllerResultsTest {
             assertEquals("4.1", ResultTestKit.valueOf(kit.storedReports.get(0), "K").getStrValue(), type);
         }
     }
+
+    private void faultOnTheValueCalls(int... faultCalls) {
+        int[] calls = {0};
+        ResultTestKit.set(kit.lims, "patientReportItemValueFacade", new PatientReportItemValueFacade() {
+            @Override
+            public void create(PatientReportItemValue entity) {
+                calls[0]++;
+                for (int c : faultCalls) {
+                    if (c == calls[0]) {
+                        throw new IllegalStateException("fault " + calls[0]);
+                    }
+                }
+            }
+
+            @Override
+            public void edit(PatientReportItemValue entity) {
+                create(entity);
+            }
+        });
+    }
+
+    private static final String THREE = "[" + record("100", "NA", "136.0") + ","
+            + record("100", "K", "4.1") + "," + record("100", "CL", "99") + "]";
+
+    @Test
+    public void commonPathTriesTheLaterResultsAfterAFaultAndAnswersTheSameError() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA", "K", "CL"));
+        faultOnTheValueCalls(2);
+        Response r = mw.receivePatientResults(json("HumaLyte", "secret", THREE));
+        assertEquals(500, r.getStatus());
+        assertEquals("{\"status\":\"error\",\"message\":\"An error occurred while processing results: fault 2\"}", r.getEntity());
+        assertEquals(3, kit.service.lockCalls);
+        assertEquals("136.0", ResultTestKit.valueOf(kit.storedReports.get(0), "NA").getStrValue());
+        assertEquals("99", ResultTestKit.valueOf(kit.storedReports.get(0), "CL").getStrValue());
+    }
+
+    @Test
+    public void commonPathAnswersTheFirstFaultWhenTwoResultsFault() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA", "K", "CL"));
+        faultOnTheValueCalls(1, 3);
+        Response r = mw.receivePatientResults(json("HumaLyte", "secret", THREE));
+        assertEquals(500, r.getStatus());
+        assertEquals("{\"status\":\"error\",\"message\":\"An error occurred while processing results: fault 1\"}", r.getEntity());
+        assertEquals(3, kit.service.lockCalls);
+        assertEquals("4.1", ResultTestKit.valueOf(kit.storedReports.get(0), "K").getStrValue());
+    }
+
+    @Test
+    public void commonPathWithoutFaultGivesAllRecordsAsSuccess() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA", "K", "CL"));
+        Response r = mw.receivePatientResults(json("HumaLyte", "secret", THREE));
+        assertEquals(200, r.getStatus());
+        String body = (String) r.getEntity();
+        assertTrue(body.startsWith("{\"status\":\"Results Plus processed with details.\", \"details\":[{"), body);
+        assertEquals(3, body.split("\"status\":\"Success\"", -1).length - 1, body);
+        assertFalse(body.contains("Failure"), body);
+    }
+
+    @Test
+    public void commonPathRefusedResultIsFailureAndAnswerStaysOk() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA"));
+        Response r = mw.receivePatientResults(json("HumaLyte", "secret",
+                "[" + record("999", "NA", "136.0") + "," + record("100", "NA", "136.0") + "]"));
+        assertEquals(200, r.getStatus());
+        String body = (String) r.getEntity();
+        assertTrue(body.startsWith("{\"status\":\"Results Plus processed with details.\", \"details\":[{"), body);
+        assertEquals(1, body.split("\"status\":\"Failure\"", -1).length - 1, body);
+        assertEquals(1, body.split("\"status\":\"Success\"", -1).length - 1, body);
+    }
+
+    @Test
+    public void commonPathNullRecordStillTriesTheLaterRecordsThenGives500() {
+        kit.existingReport(kit.addInvestigation(1L, "MWSIM test", "NA"));
+        Response r = mw.receivePatientResults(json("HumaLyte", "secret",
+                "[null," + record("100", "NA", "136.0") + "]"));
+        assertEquals(500, r.getStatus());
+        assertEquals("136.0", ResultTestKit.valueOf(kit.storedReports.get(0), "NA").getStrValue());
+    }
+
+    @Test
+    public void commonPathNullResultsListGives500() {
+        Response r = mw.receivePatientResults(json("HumaLyte", "secret", "null"));
+        assertEquals(500, r.getStatus());
+    }
 }
