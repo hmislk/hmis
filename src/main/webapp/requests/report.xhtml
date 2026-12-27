@@ -6,6 +6,7 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:fn="http://java.sun.com/jsp/jstl/functions"
+      xmlns:na="http://xmlns.jcp.org/jsf/composite/template"
       xmlns:ez="http://xmlns.jcp.org/jsf/composite/ezcomp"
       xmlns:lab="http://xmlns.jcp.org/jsf/composite/ezcomp/lab">
 
@@ -37,7 +38,11 @@
                     </div>
                 </h:panelGroup>
 
-                <h:panelGroup  layout="block" id="divPrint" rendered="#{patientReportController.currentPatientReport ne null}"  >
+                <h:panelGroup rendered="#{patientReportController.currentPatientReport ne null and not patientReportController.currentPatientReport.approved}"  >
+                    <na:pending_approval_note />
+                </h:panelGroup>
+
+                <h:panelGroup  layout="block" id="divPrint" rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}"  >
                     <div id="main">
                         <div class="row" id="title">
                             <div class="text-center fs-1 fw-bold">
