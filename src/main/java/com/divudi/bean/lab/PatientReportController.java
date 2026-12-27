@@ -80,6 +80,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
 import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
+import javax.faces.event.AbortProcessingException;
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.script.ScriptEngine;
@@ -290,10 +291,13 @@ public class PatientReportController implements Serializable {
         }
 
         Patient pt = patientFacade.findWithoutCache(currentPatientReport.getPatientInvestigation().getPatient().getId());
+        if (refuseWhenSexIsMissing(pt)) {
+            return;
+        }
 
         currentPatientReport.setPatientName(pt.getPerson().getNameWithTitle());
         currentPatientReport.setPatientAge(pt.getAgeOnBilledDate(dateForAge(currentPatientReport.getPatientInvestigation())));
-        currentPatientReport.setPatientGender(genderLabel(pt));
+        currentPatientReport.setPatientGender(pt.getPerson().getSex().getLabel());
         getFacade().edit(currentPatientReport);
 
         if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
@@ -758,6 +762,9 @@ public class PatientReportController implements Serializable {
         PatientReport r = getFacade().findFirstByJpql(sql, m);
 
         if (r == null) {
+            if (refuseWhenSexIsMissing(pi)) {
+                return "";
+            }
 //            if (ix.getReportType()==InvestigationReportType.Microbiology ) {
             if (ix.getReportType() == InvestigationReportType.Microbiology) {
                 r = createNewMicrobiologyReport(pi, ix);
@@ -3185,12 +3192,34 @@ public class PatientReportController implements Serializable {
     }
 
     /**
-     * The gender text for a report. It is blank, not null, when the patient has
-     * no sex: the report header does not print the age and gender together when
-     * one of them is null.
+     * A report needs the sex of the patient. Call this before a report is made.
+     *
+     * @return true, with a message for the user, when the patient has no sex
      */
-    private static String genderLabel(Patient pt) {
-        return pt.getPerson().getSex() == null ? "" : pt.getPerson().getSex().getLabel();
+    public boolean refuseWhenSexIsMissing(PatientInvestigation pi) {
+        if (pi == null || pi.getPatient() == null) {
+            return false;
+        }
+        return refuseWhenSexIsMissing(patientFacade.findWithoutCache(pi.getPatient().getId()));
+    }
+
+    private boolean refuseWhenSexIsMissing(Patient pt) {
+        if (pt == null || pt.getPerson() == null || pt.getPerson().getSex() != null) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("Patient Gender is Invalid or Missing");
+        return true;
+    }
+
+    /**
+     * For the methods that pages call as an action listener. The exception makes
+     * JSF skip the action of the button, so that the page does not open the
+     * report that was open before, which can be of another patient.
+     */
+    private void stopActionWhenSexIsMissing(PatientInvestigation pi) {
+        if (refuseWhenSexIsMissing(pi)) {
+            throw new AbortProcessingException("The patient has no sex. No report was made.");
+        }
     }
 
     /**
@@ -3295,7 +3324,7 @@ public class PatientReportController implements Serializable {
 
             r.setPatientName(pt.getPerson().getNameWithTitle());
             r.setPatientAge(pt.getAgeOnBilledDate(dateForAge(pi)));
-            r.setPatientGender(genderLabel(pt));
+            r.setPatientGender(pt.getPerson().getSex().getLabel());
             r.setReportType(ReportType.GENARATE);
             r.setSampleIDs(sampleIds);
             r.setRequiresImmediateDoctorReview(false);
@@ -3399,7 +3428,7 @@ public class PatientReportController implements Serializable {
 
             r.setPatientName(pt.getPerson().getNameWithTitle());
             r.setPatientAge(pt.getAgeOnBilledDate(dateForAge(pi)));
-            r.setPatientGender(genderLabel(pt));
+            r.setPatientGender(pt.getPerson().getSex().getLabel());
             r.setCreatedAt(Calendar.getInstance(TimeZone.getTimeZone("IST")).getTime());
             r.setCreater(getSessionController().getLoggedUser());
             r.setItem(ix);
@@ -3443,7 +3472,7 @@ public class PatientReportController implements Serializable {
 
             r.setPatientName(pt.getPerson().getNameWithTitle());
             r.setPatientAge(pt.getAgeOnBilledDate(dateForAge(pi)));
-            r.setPatientGender(genderLabel(pt));
+            r.setPatientGender(pt.getPerson().getSex().getLabel());
             r.setCreatedAt(Calendar.getInstance(TimeZone.getTimeZone("IST")).getTime());
             r.setReportType(ReportType.GENARATE);
             r.setCreater(getSessionController().getLoggedUser());
@@ -3927,6 +3956,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Already Created Report for this Investigation");
             return null;
         }
+        if (refuseWhenSexIsMissing(pi)) {
+            return null;
+        }
 
         currentReportInvestigation = ix;
         currentPtIx = pi;
@@ -3984,6 +4016,9 @@ public class PatientReportController implements Serializable {
         }
         if (ix.getReportedAs() != null) {
             ix = (Investigation) pi.getInvestigation().getReportedAs();
+        }
+        if (refuseWhenSexIsMissing(pi)) {
+            return null;
         }
 
         currentReportInvestigation = ix;
@@ -4055,6 +4090,7 @@ public class PatientReportController implements Serializable {
         if (ix.getReportedAs() != null) {
             ix = (Investigation) pi.getInvestigation().getReportedAs();
         }
+        stopActionWhenSexIsMissing(pi);
 
         currentReportInvestigation = ix;
         currentPtIx = pi;
@@ -4069,6 +4105,7 @@ public class PatientReportController implements Serializable {
     }
 
     public String enterNewReportFormat(PatientInvestigation pi, Investigation ix) {
+        stopActionWhenSexIsMissing(pi);
         currentReportInvestigation = ix;
         currentPtIx = pi;
 
@@ -4078,6 +4115,9 @@ public class PatientReportController implements Serializable {
     }
 
     public String enterNewAlternativeReportFormat(PatientInvestigation pi) {
+        if (refuseWhenSexIsMissing(pi)) {
+            return "";
+        }
         currentPtIx = pi;
         String sampleId = null;
 

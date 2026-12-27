@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import javax.faces.event.AbortProcessingException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -31,6 +32,7 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class PatientReportControllerNoBillTest {
 
+    private static final String NO_SEX = "Patient Gender is Invalid or Missing";
     private static final InvestigationReportType[] REPORT_TYPES = {
         InvestigationReportType.General,
         InvestigationReportType.Microbiology,
@@ -90,13 +92,46 @@ class PatientReportControllerNoBillTest {
         assertEquals(today, newReport(pi).getPatientAge());
     }
 
+    private void assertRefusedForTheSex(PatientReport openBefore) {
+        assertEquals(Collections.singletonList(NO_SEX), x.faces.messages);
+        assertTrue(x.savedReports.isEmpty());
+        assertSame(openBefore, c.getCurrentPatientReport());
+        x.faces.messages.clear();
+    }
+
     @Test
-    void genderIsBlankWhenThePatientHasNoSex() {
+    void noReportIsMadeForABilledTestWhenThePatientHasNoSex() {
+        PatientReport open = newReport(x.billedInvestigation(InvestigationReportType.General, date(2022, 1, 11)));
+        x.savedReports.clear();
         x.patient.getPerson().setSex(null);
         for (InvestigationReportType type : REPORT_TYPES) {
-            PatientReport r = newReport(x.visitInvestigation(type, date(2020, 1, 11)));
-            assertEquals("", r.getPatientGender(), type.name());
+            PatientInvestigation pi = x.billedInvestigation(type, date(2022, 1, 11));
+            pi.getInvestigation().setReportedAs(pi.getInvestigation());
+            // These two are action listeners: the exception stops the action,
+            // so that the page does not open the report of another patient.
+            assertThrows(AbortProcessingException.class, () -> c.createNewReport(pi));
+            assertRefusedForTheSex(open);
+            assertThrows(AbortProcessingException.class, () -> c.enterNewReportFormat(pi, pi.getInvestigation()));
+            assertRefusedForTheSex(open);
+            // These are actions: no outcome, so the user stays on the page.
+            assertEquals("", c.lastPatientReport(pi));
+            assertRefusedForTheSex(open);
+            assertEquals("", c.enterNewAlternativeReportFormat(pi));
+            assertRefusedForTheSex(open);
+            assertNull(c.navigateToNewlyCreatedPatientReport(pi));
+            assertRefusedForTheSex(open);
+            assertNull(c.navigateToUploadNewPatientReport(pi));
+            assertRefusedForTheSex(open);
         }
+    }
+
+    @Test
+    void reportOfABilledTestIsMadeWithoutADateOfBirthAsBefore() {
+        x.patient.getPerson().setDob(null);
+        for (InvestigationReportType type : REPORT_TYPES) {
+            newReport(x.billedInvestigation(type, date(2022, 1, 11)));
+        }
+        assertEquals(3, x.savedReports.size());
     }
 
     @Test
@@ -225,13 +260,39 @@ class PatientReportControllerNoBillTest {
     }
 
     @Test
-    void reloadOfPatientDetailsUsesTheSameAgeAndGenderRules() {
+    void reloadOfPatientDetailsUsesTheSameAgeRule() {
         PatientReport r = newReport(x.visitInvestigation(InvestigationReportType.General, date(2020, 1, 11)));
         r.setPatientAge("changed");
-        x.patient.getPerson().setSex(null);
         c.reloadPatientDetailsInReport();
         assertEquals("20 Years.", r.getPatientAge());
-        assertEquals("", r.getPatientGender());
+        assertEquals("Female", r.getPatientGender());
+    }
+
+    @Test
+    void reloadOfPatientDetailsChangesNothingWhenThePatientHasNoSex() {
+        PatientReport r = newReport(x.visitInvestigation(InvestigationReportType.General, date(2020, 1, 11)));
+        r.setPatientAge("kept");
+        x.patient.getPerson().setSex(null);
+        c.reloadPatientDetailsInReport();
+        assertEquals("kept", r.getPatientAge());
+        assertEquals("Female", r.getPatientGender());
+        assertEquals(Collections.singletonList(NO_SEX), x.faces.messages);
+    }
+
+    @Test
+    void savedReportWithoutABillStillOpensWhenThePatientHasNoSex() {
+        PatientInvestigation pi = x.visitInvestigation(InvestigationReportType.General, date(2020, 1, 11));
+        PatientReport r = newReport(pi);
+        r.setPatientGender("");
+        x.patient.getPerson().setSex(null);
+        x.patient.getPerson().setDob(null);
+        c.setCurrentPatientReport(null);
+        assertEquals(Collections.singletonList(r), c.patientReports(pi));
+        c.setCurrentPatientReport(r);
+        assertSame(r, c.getCurrentPatientReport());
+        c.savePatientReport();
+        assertTrue(r.getDataEntered());
+        assertFalse(x.faces.messages.contains(NO_SEX));
     }
 
     @Test

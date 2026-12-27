@@ -925,6 +925,11 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a test");
             return;
         }
+        if (hasTestOrNote(encounterInvestigationResult) && !isSameVisit(encounterInvestigationResult.getEncounter(), current)) {
+            encounterInvestigationResult = null;
+            JsfUtil.addErrorMessage("The test and the note were entered for another visit. They were removed and nothing was saved. Please enter them again.");
+            return;
+        }
         if (encounterInvestigationResult.getItemValue() == null) {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
@@ -936,7 +941,7 @@ public class PatientEncounterController implements Serializable {
         }
 
         final ClinicalFindingValue result = encounterInvestigationResult;
-        // The page can make this entry before the user opens another visit.
+        // The same visit can be read from the database again after the page made this entry.
         result.setEncounter(current);
         result.setPatient(current.getPatient());
         result.setPerson(current.getPatient().getPerson());
@@ -978,6 +983,19 @@ public class PatientEncounterController implements Serializable {
 
     }
 
+    private static boolean hasTestOrNote(ClinicalFindingValue result) {
+        return result.getItemValue() != null
+                || (result.getLobValue() != null && !result.getLobValue().trim().isEmpty());
+    }
+
+    /**
+     * Two visits that are not saved have no id, so they are the same only when
+     * they are the same object.
+     */
+    private static boolean isSameVisit(PatientEncounter a, PatientEncounter b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
+    }
+
     /**
      * Checks what a report needs before anything is saved.
      *
@@ -990,6 +1008,17 @@ public class PatientEncounterController implements Serializable {
         Patient patient = current.getPatient();
         if (patient == null || patient.getId() == null || patient.getPerson() == null) {
             return "The visit has no saved patient";
+        }
+        // The same rule and messages as for a new report on the Laboratory Dashboard.
+        Patient storedPatient = getPatientFacade().findWithoutCache(patient.getId());
+        if (storedPatient == null || storedPatient.getPerson() == null) {
+            return "The visit has no saved patient";
+        }
+        if (storedPatient.getPerson().getDob() == null) {
+            return "Patient Age is Invalid or Missing";
+        }
+        if (storedPatient.getPerson().getSex() == null) {
+            return "Patient Gender is Invalid or Missing";
         }
         if (!(result.getItemValue() instanceof Investigation)) {
             return "Please select an investigation";
@@ -3437,6 +3466,10 @@ public class PatientEncounterController implements Serializable {
     }
 
     public void setCurrent(PatientEncounter current) {
+        if (!isSameVisit(this.current, current)) {
+            // A test or a note of one patient must not go to another patient.
+            encounterInvestigationResult = null;
+        }
         this.current = current;
     }
 
@@ -3453,7 +3486,7 @@ public class PatientEncounterController implements Serializable {
         }
         recreateModel();
         getItems();
-        current = null;
+        setCurrent(null);
         getCurrent();
     }
 
@@ -4326,7 +4359,7 @@ public class PatientEncounterController implements Serializable {
     public ClinicalFindingValue getEncounterInvestigationResult() {
         if (encounterInvestigationResult == null) {
             encounterInvestigationResult = new ClinicalFindingValue();
-            encounterInvestigationResult.setEncounter(current);
+            encounterInvestigationResult.setEncounter(getCurrent());
             encounterInvestigationResult.setClinicalFindingValueType(ClinicalFindingValueType.VisitInvestigationResult);
             if (current != null) {
                 encounterInvestigationResult.setPatient(current.getPatient());

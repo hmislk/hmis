@@ -2,6 +2,7 @@ package com.divudi.bean.clinical;
 
 import com.divudi.bean.lab.VisitReportFixture;
 import com.divudi.core.data.InvestigationReportType;
+import com.divudi.core.data.Sex;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.Person;
@@ -65,6 +66,7 @@ class PatientEncounterControllerTestResultTest {
         });
         VisitReportFixture.set(PatientEncounterController.class, c, "piFacade", x.investigationFacade);
         VisitReportFixture.set(PatientEncounterController.class, c, "sessionController", x.session);
+        c.setPatientFacade(x.patientFacade);
         visit = visitOf(x.patient, 20L);
         c.setCurrent(visit);
     }
@@ -176,7 +178,6 @@ class PatientEncounterControllerTestResultTest {
     @Test
     void nothingIsSavedWhenTheVisitHasNoSavedPatient() {
         visit.setPatient(null);
-        c.setEncounterInvestigationResult(new ClinicalFindingValue());
         addTest(InvestigationReportType.General);
         visit.setPatient(new Patient());
         addTest(InvestigationReportType.General);
@@ -194,15 +195,137 @@ class PatientEncounterControllerTestResultTest {
         assertEquals(1, x.faces.messages.size());
     }
 
+    private void assertNothingIsSaved() {
+        assertTrue(savedFindings.isEmpty());
+        assertTrue(x.savedInvestigations.isEmpty());
+        assertTrue(x.savedReports.isEmpty());
+    }
+
+    private void assertRefused(String message) {
+        x.faces.messages.clear();
+        addTest(InvestigationReportType.General);
+        assertEquals("[" + message + "]", x.faces.messages.toString());
+        assertNothingIsSaved();
+        assertEquals("my note", c.getEncounterInvestigationResult().getLobValue());
+    }
+
     @Test
-    void resultGoesToTheVisitThatIsOpenNow() {
-        c.getEncounterInvestigationResult(); // the page of the first visit makes the empty entry
+    void nothingIsSavedWhenThePatientHasNoDateOfBirthOrNoSex() {
+        x.patient.getPerson().setSex(null);
+        assertRefused("Patient Gender is Invalid or Missing");
+        x.patient.getPerson().setDob(null);
+        assertRefused("Patient Age is Invalid or Missing");
+        x.patient.getPerson().setSex(Sex.Male);
+        assertRefused("Patient Age is Invalid or Missing");
+    }
+
+    @Test
+    void theStoredPatientIsCheckedNotTheOldCopyInTheVisit() {
+        Person old = new Person();
+        old.setId(6L);
+        Patient oldCopy = new Patient();
+        oldCopy.setId(x.patient.getId());
+        oldCopy.setPerson(old);
+        visit.setPatient(oldCopy);
+        addTest(InvestigationReportType.General);
+        assertEquals("[Investigation Report added]", x.faces.messages.toString());
+    }
+
+    private PatientEncounter visitOfAnotherPatient() {
         Person otherPerson = new Person();
         otherPerson.setId(61L);
+        otherPerson.setSex(Sex.Male);
+        otherPerson.setDob(date(1990, 1, 10));
         Patient other = new Patient();
         other.setId(51L);
         other.setPerson(otherPerson);
-        PatientEncounter otherVisit = visitOf(other, 21L);
+        x.storedPatients.put(other.getId(), other);
+        return visitOf(other, 21L);
+    }
+
+    private void fillEntry() {
+        c.getEncounterInvestigationResult().setItemValue(investigation(InvestigationReportType.General));
+        c.getEncounterInvestigationResult().setLobValue("my note");
+    }
+
+    private void assertEntryIsEmptyAndOf(PatientEncounter e) {
+        assertNull(c.getEncounterInvestigationResult().getItemValue());
+        assertNull(c.getEncounterInvestigationResult().getLobValue());
+        assertSame(e, c.getEncounterInvestigationResult().getEncounter());
+        assertSame(e.getPatient(), c.getEncounterInvestigationResult().getPatient());
+    }
+
+    @Test
+    void filledEntryIsRemovedWhenAnotherVisitIsOpened() {
+        fillEntry();
+        PatientEncounter otherVisit = visitOfAnotherPatient();
+        c.setCurrent(otherVisit);
+        c.addEncounterInvestigationResults();
+        assertEquals(1, x.faces.messages.size());
+        assertNothingIsSaved();
+        assertEntryIsEmptyAndOf(otherVisit);
+        c.setCurrent(visit);
+        assertEntryIsEmptyAndOf(visit);
+    }
+
+    @Test
+    void filledEntryIsRemovedWhenANewVisitThatIsNotSavedIsOpened() {
+        visit.setId(null);
+        fillEntry();
+        PatientEncounter otherVisit = visitOfAnotherPatient();
+        otherVisit.setId(null);
+        c.setCurrent(otherVisit);
+        assertEntryIsEmptyAndOf(otherVisit);
+    }
+
+    @Test
+    void filledEntryIsRemovedWhenTheVisitIsDeleted() {
+        fillEntry();
+        c.delete();
+        assertNotSame(visit, c.getCurrent());
+        assertEntryIsEmptyAndOf(c.getCurrent());
+    }
+
+    @Test
+    void addRefusesAnEntryOfAnotherVisit() {
+        PatientEncounter otherVisit = visitOfAnotherPatient();
+        ClinicalFindingValue onlyTest = new ClinicalFindingValue();
+        onlyTest.setItemValue(investigation(InvestigationReportType.General));
+        onlyTest.setEncounter(otherVisit);
+        ClinicalFindingValue onlyNote = new ClinicalFindingValue();
+        onlyNote.setLobValue("note of another patient");
+        onlyNote.setEncounter(otherVisit);
+        ClinicalFindingValue noVisit = new ClinicalFindingValue();
+        noVisit.setItemValue(investigation(InvestigationReportType.General));
+        for (ClinicalFindingValue entry : new ClinicalFindingValue[]{onlyTest, onlyNote, noVisit}) {
+            x.faces.messages.clear();
+            c.setEncounterInvestigationResult(entry);
+            c.addEncounterInvestigationResults();
+            assertEquals("[The test and the note were entered for another visit. They were removed and nothing was saved. Please enter them again.]",
+                    x.faces.messages.toString());
+            assertNothingIsSaved();
+            assertEntryIsEmptyAndOf(visit);
+        }
+    }
+
+    @Test
+    void filledEntryStaysWhenTheSameVisitIsSetAgain() {
+        fillEntry();
+        c.setCurrent(visit);
+        PatientEncounter sameVisitReadAgain = visitOf(x.patient, visit.getId());
+        c.setCurrent(sameVisitReadAgain);
+        assertEquals("my note", c.getEncounterInvestigationResult().getLobValue());
+        c.addEncounterInvestigationResults();
+        assertEquals("[Investigation Report added]", x.faces.messages.toString());
+        assertSame(sameVisitReadAgain, savedFindings.get(0).getEncounter());
+    }
+
+    @Test
+    void resultGoesToTheVisitThatIsOpenNow() {
+        c.getEncounterInvestigationResult(); // the page of the first visit makes the empty entry
+        PatientEncounter otherVisit = visitOfAnotherPatient();
+        Patient other = otherVisit.getPatient();
+        Person otherPerson = other.getPerson();
         c.setCurrent(otherVisit);
         addTest(InvestigationReportType.General);
         assertSame(otherVisit, savedFindings.get(0).getEncounter());

@@ -64,6 +64,9 @@ public class VisitReportFixture {
     public final PatientReportController controller;
     public final PatientReportFacade reportFacade;
     public final PatientInvestigationFacade investigationFacade;
+    public final PatientFacade patientFacade;
+    /** The patients in the database, by id. */
+    public final Map<Long, Patient> storedPatients = new HashMap<>();
     /** Makes the step that adds the report values fail. */
     public boolean valuesFail;
     private long nextId = 1000L;
@@ -76,6 +79,13 @@ public class VisitReportFixture {
         person.setDob(date(2000, 1, 10));
         patient.setId(5L);
         patient.setPerson(person);
+        storedPatients.put(patient.getId(), patient);
+        patientFacade = new PatientFacade() {
+            @Override
+            public Patient findWithoutCache(Object id) {
+                return storedPatients.get((Long) id);
+            }
+        };
 
         final WebUser user = new WebUser();
         user.setId(7L);
@@ -190,12 +200,7 @@ public class VisitReportFixture {
         set("ejbFacade", reportFacade);
         set("piFacade", investigationFacade);
         set("sessionController", session);
-        set("patientFacade", new PatientFacade() {
-            @Override
-            public Patient findWithoutCache(Object id) {
-                return patient;
-            }
-        });
+        set("patientFacade", patientFacade);
         set("pirivFacade", new PatientReportItemValueFacade() {
             @Override
             public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
