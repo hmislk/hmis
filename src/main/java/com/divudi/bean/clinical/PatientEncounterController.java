@@ -280,6 +280,8 @@ public class PatientEncounterController implements Serializable {
     private ClinicalFindingValue encounterMedicalFitnessCertificate;
     private ClinicalFindingValue encounterMedicalCertificate;
     private ClinicalFindingValue encounterReferral;
+    /** The visit that the entries, the document and the selected rows belong to. */
+    private PatientEncounter visitOfEntries;
     private ClinicalFindingValue encounterPrescreption;
     private ClinicalFindingValue encounterPlanOfAction;
     private ClinicalFindingValue encounterInvestigationResult;
@@ -785,6 +787,9 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
+        if (!isDocumentOfOpenVisit()) {
+            return;
+        }
         // Shown unescaped on the visit and card pages: keep formatting only
         encounterReferral.setLobValue(com.divudi.core.util.CardHtmlSanitizer.sanitizeExistingForStorage(encounterReferral.getLobValue()));
         if (encounterReferral.getId() == null) {
@@ -799,6 +804,9 @@ public class PatientEncounterController implements Serializable {
     public void removeEncounterReferral() {
         if (encounterReferral == null) {
             JsfUtil.addErrorMessage("Nothing to save");
+            return;
+        }
+        if (!isDocumentOfOpenVisit()) {
             return;
         }
         encounterReferral.setLobValue(com.divudi.core.util.CardHtmlSanitizer.sanitizeExistingForStorage(encounterReferral.getLobValue()));
@@ -956,9 +964,7 @@ public class PatientEncounterController implements Serializable {
 
         final ClinicalFindingValue result = encounterInvestigationResult;
         // The same visit can be read from the database again after the page made this entry.
-        result.setEncounter(current);
-        result.setPatient(current.getPatient());
-        result.setPerson(current.getPatient().getPerson());
+        takeOpenVisit(result);
 
         Runnable openReportAgain = patientReportController.keepOpenReport();
         currentPtIx = null;
@@ -1018,9 +1024,7 @@ public class PatientEncounterController implements Serializable {
             rememberVisitOfPage();
         }
         ShownPageCheck.Shown shown = new ShownPageCheck.Shown(visit, visit.getId());
-        if (opening.isChangedTo(shown)) {
-            forgetEntriesOfOtherVisits();
-        }
+        opening.isChangedTo(shown);
         if (ShownPageCheck.check(event, PAGE_OF_ANOTHER_VISIT, messagesId, shown, opening.asShown())) {
             fillListsOfShownPatient(event, visit.getPatient());
         }
@@ -1064,35 +1068,6 @@ public class PatientEncounterController implements Serializable {
         patientImages = new ArrayList<>();
         patientDiagnosticImages = new ArrayList<>();
         patientMedicines = new ArrayList<>();
-    }
-
-    /** Entries that are not saved, and selected rows, must not go from one visit to the next. */
-    private void forgetEntriesOfOtherVisits() {
-        encounterInvestigation = keepEntryOfOpenVisit(encounterInvestigation);
-        encounterProcedure = keepEntryOfOpenVisit(encounterProcedure);
-        encounterPlanOfAction = keepEntryOfOpenVisit(encounterPlanOfAction);
-        encounterImage = keepEntryOfOpenVisit(encounterImage);
-        encounterReferral = keepEntryOfOpenVisit(encounterReferral);
-        encounterMedicine = null;
-        diagnosis = null;
-        diagnosisComments = "";
-        removingCfv = null;
-        removingClinicalFindingValue = null;
-    }
-
-    /** The empty entry can be made before the visit is opened, so it takes the open visit when it is saved. */
-    private void takeOpenVisit(ClinicalFindingValue entry) {
-        entry.setEncounter(current);
-        entry.setPatient(current.getPatient());
-        entry.setPerson(current.getPatient() == null ? null : current.getPatient().getPerson());
-    }
-
-    private ClinicalFindingValue keepEntryOfOpenVisit(ClinicalFindingValue entry) {
-        return entry != null && isSameEncounter(entry.getEncounter(), current) ? entry : null;
-    }
-
-    private static boolean isSameEncounter(PatientEncounter a, PatientEncounter b) {
-        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
     }
 
     private static boolean isSamePatient(Patient a, Patient b) {
@@ -2102,7 +2077,52 @@ public class PatientEncounterController implements Serializable {
         patientOfLists = patient;
     }
 
+    /** The empty entry can be made before the visit is opened, so it takes the open visit when it is saved. */
+    private void takeOpenVisit(ClinicalFindingValue entry) {
+        entry.setEncounter(current);
+        entry.setPatient(current.getPatient());
+        entry.setPerson(current.getPatient() == null ? null : current.getPatient().getPerson());
+    }
+
+    /** Entries that are not saved, the document and the selected rows do not go from one visit to the next. */
+    private void forgetEntriesOfOtherVisit(PatientEncounter visit) {
+        if (isSameVisit(visit, visitOfEntries)) {
+            return;
+        }
+        visitOfEntries = visit;
+        encounterInvestigation = null;
+        encounterProcedure = null;
+        encounterMedicine = null;
+        encounterImage = null;
+        encounterReferral = null;
+        encounterPrescreption = null;
+        patientAllergy = null;
+        patientMedicine = null;
+        patientDiagnosis = null;
+        diagnosis = null;
+        diagnosisComments = "";
+        removingCfv = null;
+        removingClinicalFindingValue = null;
+        encounterPlanOfAction = null;
+        encounterInvestigationResult = null;
+        patientProcedure = null;
+        referralInstitution = null;
+        referralDoctor = null;
+        bmiWeightData = new ArrayList<>();
+        investigationChartData = new ArrayList<>();
+        selectedInvestigationItem = null;
+    }
+
+    private boolean isDocumentOfOpenVisit() {
+        if (isSameVisit(encounterReferral.getEncounter(), current)) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("This document belongs to another visit. Select the document again.");
+        return false;
+    }
+
     public void fillCurrentEncounterLists(PatientEncounter encounter) {
+        forgetEntriesOfOtherVisit(encounter);
         encounterFindingValues = fillCurrentEncounterFindingValues(encounter, null);
         encounterMedicines = fillEncounterMedicines(encounter);
         encounterInvestigations = fillEncounterInvestigations(encounter);
@@ -3626,6 +3646,7 @@ public class PatientEncounterController implements Serializable {
             encounterInvestigationResult = null;
         }
         this.current = current;
+        forgetEntriesOfOtherVisit(current);
     }
 
     public void delete() {
@@ -3945,6 +3966,13 @@ public class PatientEncounterController implements Serializable {
     }
 
     public void setPatient(Patient patient) {
+        if (!isSamePatient(this.patient, patient)) {
+            // Entries that are not saved do not go from one patient to the next.
+            patientAllergy = null;
+            patientMedicine = null;
+            patientDiagnosis = null;
+            patientProcedure = null;
+        }
         this.patient = patient;
         clearPatientJourneyTimeline();
     }
@@ -4152,14 +4180,18 @@ public class PatientEncounterController implements Serializable {
     }
 
     private List<ClinicalFindingValue> fillEncounterPrescreptions(PatientEncounter encounter) {
-        List<ClinicalFindingValue> vs = new ArrayList<>();
         if (encounterFindingValues == null) {
             encounterFindingValues = fillEncounterFindingValues(encounter);
         }
         if (encounterFindingValues == null) {
             encounterFindingValues = new ArrayList<>();
         }
-        for (ClinicalFindingValue v : encounterFindingValues) {
+        return findPrescriptions(encounterFindingValues);
+    }
+
+    static List<ClinicalFindingValue> findPrescriptions(List<ClinicalFindingValue> entries) {
+        List<ClinicalFindingValue> vs = new ArrayList<>();
+        for (ClinicalFindingValue v : entries) {
             if (v == null) {
                 continue;
             }

@@ -3,6 +3,7 @@ package com.divudi.bean.lab;
 import java.io.Serializable;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 import javax.faces.context.FacesContext;
 
 /**
@@ -33,6 +34,10 @@ final class WindowRequest<W extends WindowRequest.Window> {
         final String key = UUID.randomUUID().toString();
     }
 
+    // The end of the client ID of the hidden field that holds the key of the window
+    private String keyField;
+    // Makes the window that a request gets when its record is not the open one
+    private Supplier<W> empty;
     // The window does not change after the first read, unless this request changes it.
     private boolean read;
     private boolean ownWindow;
@@ -46,14 +51,20 @@ final class WindowRequest<W extends WindowRequest.Window> {
 
     /**
      * @param name the name of the window
+     * @param keyField the ID of the hidden field of the page that holds the key
+     * of the window. The page posts it with the other values of the window.
+     * @param empty makes the window that takes the values of a request whose
+     * record is not the open one. It has nothing from the open record.
      */
     @SuppressWarnings("unchecked")
-    static <W extends Window> WindowRequest<W> of(String name) {
+    static <W extends Window> WindowRequest<W> of(String name, String keyField, Supplier<W> empty) {
         Map<String, Object> request = FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
         String key = WindowRequest.class.getName() + "." + name;
         WindowRequest<W> w = (WindowRequest<W>) request.get(key);
         if (w == null) {
             w = new WindowRequest<>();
+            w.keyField = keyField;
+            w.empty = empty;
             request.put(key, w);
         }
         return w;
@@ -63,13 +74,26 @@ final class WindowRequest<W extends WindowRequest.Window> {
      * The window posts its key.
      *
      * @param inSession the open window in the session, or null
-     * @param empty takes the values of a window that is not the open one
      */
-    void post(String postedKey, W inSession, W empty) {
+    void post(String postedKey, W inSession) {
         read = true;
         ownWindow = true;
         refused = inSession == null || !inSession.key.equals(postedKey);
-        window = inSession == null ? null : refused ? empty : inSession;
+        window = inSession == null ? null : refused ? empty.get() : inSession;
+    }
+
+    /**
+     * The key that the request posts, or null. The request has it before the
+     * window gets its values, also when a validation error stops them.
+     */
+    private String requestKey() {
+        for (Map.Entry<String, String> p : FacesContext.getCurrentInstance().getExternalContext()
+                .getRequestParameterMap().entrySet()) {
+            if (p.getKey().equals(keyField) || p.getKey().endsWith(":" + keyField)) {
+                return p.getValue();
+            }
+        }
+        return null;
     }
 
     /**
@@ -83,11 +107,18 @@ final class WindowRequest<W extends WindowRequest.Window> {
     /**
      * The window to read and to show in this request. JSF reads the record many
      * times before the window posts its key, and a different tab can close it
-     * between two reads. So the first read decides.
+     * between two reads. So the first read decides. When the request posts a key,
+     * the first read uses it: a read in the render phase, after a validation
+     * error, must also not follow the record of a newer tab.
      */
     W current(W inSession) {
         if (!read) {
-            open(inSession);
+            String posted = requestKey();
+            if (posted == null) {
+                open(inSession);
+            } else {
+                post(posted, inSession);
+            }
         }
         return window;
     }

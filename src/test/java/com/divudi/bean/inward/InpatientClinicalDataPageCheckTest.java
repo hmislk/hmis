@@ -293,6 +293,9 @@ class InpatientClinicalDataPageCheckTest {
         investigation.setItemValue(new Investigation());
         open(b, b);
         c.addEncounterInvestigation();
+        assertEquals(List.of(), saved, "an entry that was not added does not go to the next admission");
+        c.setEncounterInvestigation(investigation);
+        c.addEncounterInvestigation();
         assertEquals(List.of(investigation), saved);
         assertSame(b, investigation.getEncounter());
         assertSame(b.getPatient(), investigation.getPatient());

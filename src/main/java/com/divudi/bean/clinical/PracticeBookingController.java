@@ -17,6 +17,7 @@ import com.divudi.core.data.inward.PatientEncounterType;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.ChannelBean;
 import com.divudi.ejb.ServiceSessionBean;
+import com.divudi.core.data.clinical.ClinicalFindingValueType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BillSession;
@@ -354,25 +355,9 @@ public class PracticeBookingController implements Serializable {
             }
         }
 
-        // Transfer prescription text from encounter to pharmacy bill comments
-        // First load the encounter data into the controller
-        logger.log(Level.FINE, "Loading encounter data for opdVisit ID: {0}", opdVisit.getId());
-        getPatientEncounterController().fillCurrentEncounterLists(opdVisit);
-
-        // After loading the list, set the encounterPrescreption from the list if available
-        if (getPatientEncounterController().getEncounterPrescreptions() != null &&
-            !getPatientEncounterController().getEncounterPrescreptions().isEmpty()) {
-            // Use the first/latest prescription from the list
-            ClinicalFindingValue firstPrescription = getPatientEncounterController().getEncounterPrescreptions().get(0);
-            getPatientEncounterController().setEncounterPrescreption(firstPrescription);
-            logger.log(Level.FINE, "Set encounterPrescreption from list. Prescription ID: {0}", firstPrescription.getId());
-        } else {
-            // Clear any prescription left over from a previously processed encounter
-            getPatientEncounterController().setEncounterPrescreption(null);
-            logger.log(Level.FINE, "No prescriptions found in list");
-        }
-
-        String prescriptionText = getPrescriptionText();
+        // Transfer prescription text from encounter to pharmacy bill comments.
+        // Read it from the visit itself: another visit can be open on the visit page, and it stays as it is.
+        String prescriptionText = getPrescriptionText(opdVisit);
         boolean hasPrescriptionText = (prescriptionText != null && !prescriptionText.trim().isEmpty());
         logger.log(Level.FINE, "Prescription text status: {0}", hasPrescriptionText ? "found" : "not found");
 
@@ -387,39 +372,22 @@ public class PracticeBookingController implements Serializable {
 
         // Auto-load the prescribed medicines onto the retail sale bill, mirroring
         // the inward prescription-to-dispensing conversion on the admission profile.
+        List<ClinicalFindingValueType> medicineType = new ArrayList<>();
+        medicineType.add(ClinicalFindingValueType.VisitMedicine);
         List<ClinicalFindingValue> encounterMedicines
-                = getPatientEncounterController().fillEncounterMedicines(opdVisit);
+                = getPatientEncounterController().fillCurrentEncounterFindingValues(opdVisit, medicineType);
         getPharmacySaleController().addBillItemsFromEncounterMedicines(encounterMedicines);
         return "/pharmacy/pharmacy_bill_retail_sale?faces-redirect=true";
     }
 
     /**
-     * Extracts prescription text from the current encounter.
-     * Uses the same approach as the OPD visit page: encounterPrescreption.lobValue
-     *
-     * @return prescription text with HTML formatting preserved, or null if no prescription found
+     * @return the text of the first saved prescription of the visit, with HTML
+     * formatting, or null if there is none. The text is never logged.
      */
-    private String getPrescriptionText() {
-        try {
-            logger.log(Level.FINE, "Checking for prescription text...");
-
-            // Access prescription the same way as in opd_visit.xhtml
-            if (getPatientEncounterController().getEncounterPrescreption() != null) {
-                String prescriptionText = getPatientEncounterController().getEncounterPrescreption().getLobValue();
-                // PHI-safe logging: log only length/status, NOT the actual prescription content
-                logger.log(Level.FINE, "Found prescription text: {0}",
-                        (prescriptionText != null ? prescriptionText.length() + " characters" : "null"));
-                return prescriptionText;
-            } else {
-                logger.log(Level.FINE, "encounterPrescreption is null");
-            }
-            return null;
-
-        } catch (Exception e) {
-            // Log error without exposing PHI - don't print stack trace to stderr
-            logger.log(Level.SEVERE, "Error extracting prescription text: {0}", e.getMessage());
-            return null;
-        }
+    private String getPrescriptionText(PatientEncounter visit) {
+        List<ClinicalFindingValue> prescriptions = PatientEncounterController.findPrescriptions(
+                getPatientEncounterController().fillCurrentEncounterFindingValues(visit, null));
+        return prescriptions.isEmpty() ? null : prescriptions.get(0).getLobValue();
     }
 
     /**

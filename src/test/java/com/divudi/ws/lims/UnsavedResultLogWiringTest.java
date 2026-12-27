@@ -171,7 +171,7 @@ public class UnsavedResultLogWiringTest {
 
             @Override
             public com.divudi.core.entity.lab.DepartmentMachine findDepartmentMachine(com.divudi.core.entity.Department d,
-                    com.divudi.core.entity.lab.Machine m, boolean create) {
+                    com.divudi.core.entity.lab.Machine m, boolean create, com.divudi.core.entity.WebUser u) {
                 return new com.divudi.core.entity.lab.DepartmentMachine();
             }
         });
@@ -298,14 +298,30 @@ public class UnsavedResultLogWiringTest {
                 return m;
             }
         });
+        // The department analyzer has a department, so the code goes on to the injected fault.
+        ResultTestKit.set(kit.lims, "departmentMachineController", new com.divudi.bean.common.DepartmentMachineController() {
+            @Override
+            public com.divudi.core.entity.lab.DepartmentMachine findDepartmentMachine(String s) {
+                return new com.divudi.core.entity.lab.DepartmentMachine(kit.department, m);
+            }
+
+            @Override
+            public com.divudi.core.entity.lab.DepartmentMachine findDepartmentMachine(com.divudi.core.entity.Department d,
+                    com.divudi.core.entity.lab.Machine mm, boolean create, com.divudi.core.entity.WebUser u) {
+                return new com.divudi.core.entity.lab.DepartmentMachine(kit.department, m);
+            }
+        });
+        java.util.concurrent.atomic.AtomicInteger faultsReached = new java.util.concurrent.atomic.AtomicInteger();
         ResultTestKit.set(kit.lims, "prFacade", new com.divudi.core.facade.PatientReportFacade() {
             @Override
             public void create(com.divudi.core.entity.lab.PatientReport entity) {
+                faultsReached.incrementAndGet();
                 throw new NullPointerException();
             }
 
             @Override
             public void edit(com.divudi.core.entity.lab.PatientReport entity) {
+                faultsReached.incrementAndGet();
                 throw new NullPointerException();
             }
         });
@@ -313,6 +329,7 @@ public class UnsavedResultLogWiringTest {
                 + "\"observationValueCodingSystem\":\"http://loinc.org\",\"observationValueCode\":\"4548-4\","
                 + "\"observationValue\":\"5.6\",\"username\":\"mwsim\",\"password\":\"secret\"}";
         assertEquals(500, kit.lims.receiveObservation(body).getStatus());
+        assertEquals(1, faultsReached.get(), "the injected fault of PatientReportFacade is reached");
         oneLine("source=limsmw/observation", "sample=100", "test=4548-4", "value=5.6");
     }
 }

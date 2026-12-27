@@ -2354,6 +2354,129 @@
    "new": 13.2,
    "reason": "After a fault on one result, the later results of the message are now saved. The answer of the address is the same error as before, so installed middleware still works.",
    "issue": 27316
+  },
+  {
+   "case": "special-observation-no-department-analyzer",
+   "field": "steps[0].response.status",
+   "new": 201,
+   "reason": "HMIS now finds the department analyzer by its machine, or makes one, as the code intended. Before, the search failed with a query error and the result was not saved. The result is saved now, and the middleware gets the usual success answer.",
+   "issue": 27340
+  },
+  {
+   "case": "special-observation-no-department-analyzer",
+   "field": "steps[0].response.body",
+   "new": "Results Added Successfully for Sample ID : {{sampleId}}",
+   "reason": "HMIS now finds the department analyzer by its machine, or makes one, as the code intended. Before, the search failed with a query error and the result was not saved. The result is saved now, and the middleware gets the usual success answer.",
+   "issue": 27340
+  },
+  {
+   "case": "special-observation-no-department-analyzer",
+   "field": "steps[0].state.sampleId.investigations[0].reportCount",
+   "new": 1,
+   "reason": "HMIS now finds the department analyzer by its machine, or makes one, as the code intended. Before, the search failed with a query error and the result was not saved. The result is saved now, and the middleware gets the usual success answer.",
+   "issue": 27340
+  },
+  {
+   "case": "special-observation-no-department-analyzer",
+   "field": "steps[0].state.sampleId.investigations[0].reports[0]",
+   "new": {
+    "format": "MWSIM d10",
+    "reportType": "INTERFACE",
+    "reportFormat": "MWSIM Report Format",
+    "patient": {
+     "name": "Mr. MWSIM Patient",
+     "age": "46 Years.",
+     "gender": "Male"
+    },
+    "createdAt": "set",
+    "creater": "{{loginUser}}",
+    "dataEntry": {
+     "entered": false,
+     "at": null,
+     "user": null,
+     "department": "{{loginDepartment}}",
+     "institution": "{{loginInstitution}}",
+     "comments": null
+    },
+    "automated": {
+     "automated": true,
+     "at": "set",
+     "user": "{{loginUser}}",
+     "analyzer": "BioRadD10",
+     "departmentAnalyzer": null,
+     "department": "fixture department",
+     "institution": "fixture institution"
+    },
+    "approved": false,
+    "approval": {
+     "at": null,
+     "user": null,
+     "department": null,
+     "institution": null
+    },
+    "retired": false,
+    "cancelled": false,
+    "status": "0 ORDERED",
+    "sampleIds": null,
+    "values": [
+     {
+      "item": "HbA1c",
+      "strValue": "5.6",
+      "doubleValue": 5.6,
+      "retired": false
+     },
+     {
+      "item": "A1c^TIME",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "A1c^HEIGHT",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "A1c^AREA",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "A1c^AREAPCT",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "TOTAL^AREA",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "INJECTION_NUMBER",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "SERIAL_NUMBER",
+      "strValue": "",
+      "doubleValue": null,
+      "retired": false
+     },
+     {
+      "item": "D10-CHROMATOGRAM",
+      "strValue": null,
+      "doubleValue": null,
+      "retired": false
+     }
+    ]
+   },
+   "reason": "HMIS now finds the department analyzer by its machine, or makes one, as the code intended. Before, the search failed with a query error and the result was not saved. The result is saved now, and the middleware gets the usual success answer.",
+   "issue": 27340
   }
  ]
 }
