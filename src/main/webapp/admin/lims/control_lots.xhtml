@@ -382,6 +382,23 @@
             </h:form>
 
             <h:outputScript>
+                // Escape in Target Mean or Target SD closes the window. The number field handles
+                // the key itself and cancels it, so the window does not see it.
+                document.addEventListener('keydown', function (event) {
+                    if (event.key !== 'Escape' || !event.target.closest) {
+                        return;
+                    }
+                    var inNumber = event.target.closest('.ui-inputnumber');
+                    var inDialog = event.target.closest('#frmTargetDialog\\:dlgTarget');
+                    if (!inNumber || !inDialog) {
+                        return;
+                    }
+                    PF('dlgTarget').hide();
+                    event.stopPropagation();
+                }, true);
+            </h:outputScript>
+
+            <h:outputScript>
                 // The typed test code stays, unless the user selects a row with a click, or with the arrow keys and Enter.
                 function keepTypedTestCode(event, input) {
                     var list = $(PrimeFaces.escapeClientId(input.id.replace(/_input$/, '_panel')));
@@ -415,6 +432,7 @@
                         <div class="control-dialog-fields">
                             <h:panelGroup layout="block" rendered="#{labControlLotController.draftTarget ne null}">
                                 <h:outputText styleClass="d-block mb-2 fw-bold"
+                                              rendered="#{labControlLotController.draftTarget.controlLot ne null}"
                                               value="#{labControlLotController.draftTarget.controlLot.material.name}, lot #{labControlLotController.draftTarget.controlLot.lotNumber}, level #{labControlLotController.draftTarget.controlLot.controlLevel}" />
                                 <h:outputText styleClass="d-block mb-2 text-secondary"
                                               value="A change makes a new target. The old target stays for the earlier results."
@@ -445,7 +463,10 @@
                                                     onkeydown="keepTypedTestCode(event, this)"
                                                     placeholder="The code that the analyzer sends"
                                                     title="The list shows the Analyzer Tests of the selected analyzer. You can type a different code."
-                                                    styleClass="w-100 d-flex" inputStyleClass="w-100" />
+                                                    styleClass="w-100 d-flex" inputStyleClass="w-100">
+                                        <!-- The query posts the key and the analyzer of this window. The session window can be a newer tab. -->
+                                        <p:ajax event="query" process="hidTargetKey cmbAnalyzer @this" />
+                                    </p:autoComplete>
                                     <h:outputText value="#{labControlLotController.draftTarget.testCode}"
                                                   rendered="#{labControlLotController.draftTargetChange}" />
 
