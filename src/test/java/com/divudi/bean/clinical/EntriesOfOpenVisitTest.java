@@ -151,6 +151,16 @@ class EntriesOfOpenVisitTest {
     }
 
     @Test
+    void datesOfTheMedicalCertificateStayWithTheirVisit() {
+        visits.setCurrent(first);
+        visits.setMedicalCertificateFromDate(new java.util.Date());
+        visits.setMedicalCertificateToDate(new java.util.Date());
+        visits.setCurrent(second);
+        assertNull(visits.getMedicalCertificateFromDate());
+        assertNull(visits.getMedicalCertificateToDate());
+    }
+
+    @Test
     void procedureOfTheVisitPage() {
         visits.setCurrent(first);
         ClinicalFindingValue entry = visits.getEncounterProcedure();

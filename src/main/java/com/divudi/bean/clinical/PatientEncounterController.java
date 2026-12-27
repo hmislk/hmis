@@ -2111,6 +2111,8 @@ public class PatientEncounterController implements Serializable {
         bmiWeightData = new ArrayList<>();
         investigationChartData = new ArrayList<>();
         selectedInvestigationItem = null;
+        medicalCertificateFromDate = null;
+        medicalCertificateToDate = null;
     }
 
     private boolean isDocumentOfOpenVisit() {

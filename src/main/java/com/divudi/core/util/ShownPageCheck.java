@@ -14,12 +14,11 @@ import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 
 /**
- * A page that was opened for one record (a visit, a patient) must not act on
- * another record that the session holds later. The page calls a controller
- * method before each phase ({@code <f:view beforePhase="..."/>}), and that
- * method calls {@link #check}. The page keeps the key of its record in its own
- * saved state. A click on a page of another record stops before the values of
- * the page are read, so no value is taken over and no action runs.
+ * A page checks that its record (a visit, a patient) is still the open one
+ * before it acts. The page calls a controller method before each phase
+ * ({@code <f:view beforePhase="..."/>}), and that method calls {@link #check}.
+ * The page keeps the key of its record in its own saved state. A refused click
+ * stops before the values of the page are read.
  */
 public final class ShownPageCheck {
 
@@ -72,7 +71,7 @@ public final class ShownPageCheck {
         String text = message;
         PartialViewContext partial = context.getPartialViewContext();
         if (partial != null && partial.isPartialRequest()) {
-            // The page keeps its content. Only the message is drawn, so that no part of the open record shows in it.
+            // The page keeps its content. Only the message is drawn.
             partial.getRenderIds().clear();
             partial.getRenderIds().add(messagesId);
             partial.getRenderIds().add(REFUSED_PAGE_MESSAGE);
@@ -83,13 +82,15 @@ public final class ShownPageCheck {
         }
         JsfUtil.addErrorMessage(text);
         context.getExternalContext().getRequestMap().put(REFUSED_PAGE_MESSAGE, text);
+        context.getViewRoot().getAttributes().put(PAGE_WITH_REFUSAL, true);
         return false;
     }
 
     /**
-     * A page that was drawn again after a refused click works for the open
-     * record. The first button click that passes with no error removes the
-     * error at the top, so that nobody reads it as an error of that click.
+     * A page can work again after a refused click: it was drawn again with the
+     * open record, or its own record was opened again. The first button click
+     * that passes with no error removes the error at the top, so that nobody
+     * reads it as an error of that click.
      */
     private static void removeOldRefusal(FacesContext context) {
         Map<String, Object> attributes = context.getViewRoot().getAttributes();
@@ -99,17 +100,24 @@ public final class ShownPageCheck {
             } else {
                 attributes.remove(PAGE_WITH_REFUSAL);
             }
-        } else if (attributes.containsKey(PAGE_WITH_REFUSAL) && isButtonClick(context) && !hasError(context)) {
+        } else if (attributes.containsKey(PAGE_WITH_REFUSAL)
+                && !context.getExternalContext().getRequestMap().containsKey(REFUSED_PAGE_MESSAGE)
+                && isButtonClick(context) && !hasError(context)) {
             context.getPartialViewContext().getRenderIds().add(REFUSED_PAGE_MESSAGE);
             attributes.remove(PAGE_WITH_REFUSAL);
         }
     }
 
-    /** A button sends its own id as a parameter. A list, a tab or a search box sends an event or a query. */
+    /**
+     * PrimeFaces sends the id of the source as a parameter. A search box and a
+     * table send more parameters that start with this id, for example
+     * {@code id_query}. Only a button removes the error.
+     */
     private static boolean isButtonClick(FacesContext context) {
         Map<String, String> parameters = context.getExternalContext().getRequestParameterMap();
         String source = parameters.get("javax.faces.source");
-        return source != null && parameters.containsKey(source) && !parameters.containsKey("javax.faces.behavior.event");
+        return source != null && parameters.containsKey(source) && parameters.keySet().stream().noneMatch(name -> name.startsWith(source + "_"))
+                && !parameters.containsKey("javax.faces.behavior.event") && !isTemplateFormSubmitted(context);
     }
 
     private static boolean hasError(FacesContext context) {
@@ -194,9 +202,8 @@ public final class ShownPageCheck {
     }
 
     /**
-     * Counts how often another record was opened in the session. A page of
-     * record A is old after record B was opened, also when A is open again,
-     * because the entries of the page were removed with the change.
+     * Counts how often another record was opened in the session. A page is
+     * checked against the opening that is current now.
      */
     public static final class Opening implements Serializable {
 
@@ -223,8 +230,7 @@ public final class ShownPageCheck {
     public static final String SHOWN_ENTRY = "shownEntry";
 
     /**
-     * A dialog works with the entry that was selected last in the session, and
-     * another tab can select another entry of the same record.
+     * Checks that the selected entry is the entry that the dialog shows.
      *
      * @return false with a message, when the dialog showed another entry
      */

@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /**
  * Issue #27405: a click on a visit page belongs to the visit of that page.
  */
-class PatientEncounterControllerOldTabTest {
+class PatientEncounterControllerPageCheckTest {
 
     private static final String REFUSAL = "[Nothing was saved. This page was opened for another visit. "
             + "Open that visit again and enter the values again.]";
@@ -112,7 +112,7 @@ class PatientEncounterControllerOldTabTest {
     }
 
     @Test
-    void fullRequestOfAnOldTabStopsBeforeTheValuesAreRead() {
+    void fullRequestOfAnOldPageStopsBeforeTheValuesAreRead() {
         UIViewRoot oldPage = openPage();
         c.setCurrent(visit(2L));
         UIViewRoot newPage = openPage();
@@ -122,7 +122,7 @@ class PatientEncounterControllerOldTabTest {
     }
 
     @Test
-    void afterAFullRequestTheOldTabShowsTheOpenVisitAndWorks() {
+    void afterAFullRequestTheOldPageShowsTheOpenVisitAndWorks() {
         UIViewRoot page = openPage();
         c.setCurrent(visit(2L));
         assertRefused(click(page, null));
@@ -131,7 +131,7 @@ class PatientEncounterControllerOldTabTest {
     }
 
     @Test
-    void partialRequestOfAnOldTabDrawsOnlyTheMessageAndIsRefusedAgain() {
+    void partialRequestOfAnOldPageDrawsOnlyTheMessageAndIsRefusedAgain() {
         UIViewRoot page = openPage();
         c.setCurrent(visit(2L));
         for (int i = 0; i < 2; i++) {
@@ -153,8 +153,11 @@ class PatientEncounterControllerOldTabTest {
         faces.validationFailed = false;
         String button = "formImage:tblView:btn";
 
-        assertEquals(Arrays.asList("x"), idsAfterClick(page, "javax.faces.behavior.event", "tabChange"));
-        assertEquals(Arrays.asList("x"), idsAfterClick(page, button + "_query", "a"));
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, button, "javax.faces.behavior.event"));
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, button, button, button + "_query"));
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, button, button, button + "_pagination"));
+        String bell = "j_idt146:notificationPushForm:j_idt150";
+        assertEquals(Arrays.asList("x"), idsAfterClick(page, bell, bell, "j_idt146:notificationPushForm"));
         faces.maximumSeverity = FacesMessage.SEVERITY_ERROR;
         assertEquals(Arrays.asList("x"), idsAfterClick(page, button, button));
         faces.maximumSeverity = FacesMessage.SEVERITY_INFO;
@@ -162,11 +165,13 @@ class PatientEncounterControllerOldTabTest {
         assertEquals(Arrays.asList("x"), idsAfterClick(page, button, button));
     }
 
-    private List<String> idsAfterClick(UIViewRoot page, String parameter, String value) {
+    private List<String> idsAfterClick(UIViewRoot page, String source, String... parameters) {
         Partial partial = new Partial("x");
         faces.requestParameters.clear();
-        faces.requestParameters.put("javax.faces.source", "formImage:tblView:btn");
-        faces.requestParameters.put(parameter, value);
+        faces.requestParameters.put("javax.faces.source", source);
+        for (String parameter : parameters) {
+            faces.requestParameters.put(parameter, parameter);
+        }
         assertTrue(submit(page, partial));
         phase(PhaseId.RENDER_RESPONSE);
         return partial.renderIds;
@@ -181,7 +186,7 @@ class PatientEncounterControllerOldTabTest {
     }
 
     @Test
-    void menuWorksInAnOldTab() {
+    void menuWorksOnAnOldPage() {
         UIViewRoot page = openPage();
         c.setCurrent(visit(2L));
         faces.requestParameters.put("j_idt146:menuForm", "j_idt146:menuForm");

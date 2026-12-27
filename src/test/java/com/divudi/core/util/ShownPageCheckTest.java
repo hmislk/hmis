@@ -13,6 +13,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.List;
 import java.util.function.Consumer;
 import java.util.regex.Matcher;
@@ -21,6 +23,7 @@ import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.faces.component.UIViewRoot;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContextWrapper;
 import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 import javax.faces.event.PhaseListener;
@@ -107,7 +110,7 @@ class ShownPageCheckTest {
     }
 
     @Test
-    void oldProfileOfAnotherPatientIsRefusedInEveryForm() {
+    void refusesAnOldProfileInEveryForm() {
         set(PatientController.class, patients, "current", patient(1L));
         UIViewRoot oldPage = openPage(patients::checkPatientOfPage);
         assertTrue(click(oldPage, "j_idt200", patients::checkPatientOfPage));
@@ -131,7 +134,7 @@ class ShownPageCheckTest {
         assertSame(shown, get("patient"));
         assertEquals(List.of(shown), filled);
 
-        // A visit page in another tab fills the lists for its own patient.
+        // The page of another visit fills the lists for its own patient.
         visits.fillCurrentPatientLists(patient(2L));
         filled.clear();
         assertTrue(click(page, "j_idt200", patients::checkPatientOfPage));
@@ -182,7 +185,7 @@ class ShownPageCheckTest {
         UIViewRoot page = openPage(visits::checkVisitOfPage);
         assertEquals(List.of(shown), filled);
 
-        visits.fillCurrentPatientLists(patient(2L)); // a patient is selected in another tab
+        visits.fillCurrentPatientLists(patient(2L));
         filled.clear();
         assertTrue(click(page, "formImage", visits::checkVisitOfPage));
         assertEquals(List.of(shown), filled);
@@ -220,7 +223,7 @@ class ShownPageCheckTest {
         assertEquals(7, buttons, "2 EMR pages, 3 inward pages and 2 optician pages");
     }
 
-    /** One tab: the visit page makes the empty entries when it is drawn. */
+    /** The visit page makes its empty entries when it is drawn. */
     @Test
     void entriesOfOneVisitDoNotGoToTheNext() {
         visits.setCurrent(visit(10L, patient(1L)));
@@ -255,6 +258,52 @@ class ShownPageCheckTest {
                 + "Open that visit again and enter the values again. This page now shows Test Two, PHN T-0002.";
         assertEquals("[" + text + "]", faces.messages.toString());
         assertEquals(text, faces.getExternalContext().getRequestMap().get("refusedPageMessage"));
+    }
+
+    /** The page kept its first record. When that record is open again, a good click removes the error. */
+    @Test
+    void errorOfARefusedPartialClickGoesAwayToo() {
+        set(PatientController.class, patients, "current", patient(1L));
+        UIViewRoot page = openPage(patients::checkPatientOfPage);
+        set(PatientController.class, patients, "current", patient(2L));
+        assertEquals(Arrays.asList("msg", "refusedPageMessage"), idsAfterPartialClick(page));
+        faces.requestMap.clear();
+        faces.validationFailed = false;
+        set(PatientController.class, patients, "current", patient(1L));
+        assertEquals(Arrays.asList("x", "refusedPageMessage"), idsAfterPartialClick(page));
+        assertEquals(Arrays.asList("x"), idsAfterPartialClick(page));
+    }
+
+    private List<String> idsAfterPartialClick(UIViewRoot page) {
+        List<String> ids = new ArrayList<>(Arrays.asList("x"));
+        faces.partialViewContext = new PartialViewContextWrapper(null) {
+            @Override
+            public boolean isPartialRequest() {
+                return true;
+            }
+
+            @Override
+            public boolean isRenderAll() {
+                return false;
+            }
+
+            @Override
+            public Collection<String> getRenderIds() {
+                return ids;
+            }
+
+            @Override
+            public void setPartialRequest(boolean isPartialRequest) {
+            }
+        };
+        faces.requestParameters.clear();
+        faces.requestParameters.put("javax.faces.source", "j_idt200:btn");
+        faces.requestParameters.put("j_idt200:btn", "j_idt200:btn");
+        faces.viewRoot = page;
+        phase(PhaseId.APPLY_REQUEST_VALUES, patients::checkPatientOfPage);
+        phase(PhaseId.RENDER_RESPONSE, patients::checkPatientOfPage);
+        faces.partialViewContext = null;
+        return ids;
     }
 
     @Test
