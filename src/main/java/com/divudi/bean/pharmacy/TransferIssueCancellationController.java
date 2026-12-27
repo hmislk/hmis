@@ -41,6 +41,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.transaction.Transactional;
+import com.divudi.service.pharmacy.TransferReceiveNativeSqlService;
 
 /**
  * Controller for handling pharmacy transfer issue cancellation operations.
@@ -100,6 +101,8 @@ public class TransferIssueCancellationController implements Serializable {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private TransferReceiveNativeSqlService transferReceiveNativeSqlService;
     @Inject
     private PharmacyCalculation pharmacyCalculation;
 
@@ -589,6 +592,14 @@ public class TransferIssueCancellationController implements Serializable {
             // Validation: Check cancellation reason
             if (cancellationReason == null || cancellationReason.trim().isEmpty()) {
                 JsfUtil.addErrorMessage("Cancellation reason is required");
+                return;
+            }
+
+            // Before any other read or write: locks the issue row until commit, so a
+            // receive of this issue cannot settle beside the cancellation (#27289).
+            String refusal = transferReceiveNativeSqlService.lockIssueForCancel(originalBill.getId());
+            if (refusal != null) {
+                JsfUtil.addErrorMessage(refusal);
                 return;
             }
 

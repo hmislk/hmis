@@ -1,5 +1,8 @@
 package com.divudi.bean.lab;
 
+import com.divudi.core.data.InvestigationItemValueType;
+import com.divudi.core.entity.lab.InvestigationItem;
+import com.divudi.core.entity.lab.PatientReportItemValue;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 
@@ -22,5 +25,38 @@ public class PatientReportControllerParseTest {
         assertNull(PatientReportController.parseTypedNumber(">100"));
         assertNull(PatientReportController.parseTypedNumber("NaN"));
         assertNull(PatientReportController.parseTypedNumber("Infinity"));
+    }
+
+    @Test
+    public void emptyFormattedDoubleItemStaysEmpty() {
+        InvestigationItem item = new InvestigationItem();
+        item.setIxItemValueType(InvestigationItemValueType.Double);
+        item.setFormatString("#,##0.00");
+
+        PatientReportItemValue priv = new PatientReportItemValue();
+        priv.setInvestigationItem(item);
+        priv.setDoubleValue(null);
+        priv.setStrValue(null);
+
+        PatientReportController.applyTypedValue(priv);
+
+        assertNull(priv.getDoubleValue());
+        assertNull(priv.getStrValue());
+    }
+
+    @Test
+    public void nonEmptyFormattedDoubleItemFormatsNormally() {
+        InvestigationItem item = new InvestigationItem();
+        item.setIxItemValueType(InvestigationItemValueType.Double);
+        item.setFormatString("#,##0.00");
+
+        PatientReportItemValue priv = new PatientReportItemValue();
+        priv.setInvestigationItem(item);
+        priv.setDoubleValue(12.345);
+
+        PatientReportController.applyTypedValue(priv);
+
+        assertEquals(12.35, priv.getDoubleValue());
+        assertEquals("12.35", priv.getStrValue());
     }
 }

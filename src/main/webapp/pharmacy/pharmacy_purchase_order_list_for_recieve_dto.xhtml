@@ -304,6 +304,9 @@
                                                         value="#{g.deptId}"
                                                         styleClass="#{g.cancelled ? 'text-danger' :
                                                                       g.refunded ? 'text-warning' : 'text-success'}" />
+                                                    <h:panelGroup layout="block" styleClass="text-danger small" rendered="#{not empty g.rejectionNote}">
+                                                        <h:outputText value="#{g.rejectionNote}"/>
+                                                    </h:panelGroup>
                                                     <h:panelGroup rendered="#{g.cancelled}">
                                                         <span class="ui-icon ui-icon-circle-close" title="Cancelled" style="margin-left:5px;"></span>
                                                     </h:panelGroup>
@@ -345,7 +348,7 @@
                                                             icon="fas fa-edit"
                                                             title="Edit Saved GRN"
                                                             ajax="false"
-                                                            rendered="#{g.billTypeAtomic eq 'PHARMACY_GRN_PRE' and !configOptionApplicationController.getBooleanValueByKey('Manage Costing', true)}"
+                                                            rendered="#{g.billTypeAtomic eq 'PHARMACY_GRN_PRE' and empty g.rejectionNote and !configOptionApplicationController.getBooleanValueByKey('Manage Costing', true)}"
                                                             action="#{pharmacyBillSearch.navigateToEditSavedGrnByBillId(g.billId)}">
                                                         </p:commandButton>
                                                         <p:commandButton
@@ -353,7 +356,7 @@
                                                             icon="fas fa-edit"
                                                             title="Edit Saved GRN with Costing"
                                                             ajax="false"
-                                                            rendered="#{g.billTypeAtomic eq 'PHARMACY_GRN_PRE' and configOptionApplicationController.getBooleanValueByKey('Manage Costing', true)}"
+                                                            rendered="#{g.billTypeAtomic eq 'PHARMACY_GRN_PRE' and empty g.rejectionNote and configOptionApplicationController.getBooleanValueByKey('Manage Costing', true)}"
                                                             action="#{pharmacyBillSearch.navigateToEditSavedGrnCostingNativeByBillId(g.billId)}">
                                                         </p:commandButton>
                                                     </h:panelGroup>

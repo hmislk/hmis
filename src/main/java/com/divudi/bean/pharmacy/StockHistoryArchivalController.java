@@ -220,6 +220,8 @@ public class StockHistoryArchivalController implements Serializable {
     }
 
     public ArchiveResult getLastResult() { return tracker.getLastResult(); }
+    public ArchiveResult getLastLiveResult() { return tracker.getLastLiveResult(); }
+    public ArchiveResult getLastDryRunResult() { return tracker.getLastDryRunResult(); }
     public StockHistoryArchivalTracker getTracker() { return tracker; }
     public Long getCandidateCount() { return candidateCount; }
 }
