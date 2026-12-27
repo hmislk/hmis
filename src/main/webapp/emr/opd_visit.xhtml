@@ -45,8 +45,8 @@
                             <p:commandButton class="p-0 m-1" action="clinical_letter_index" icon="pi pi-envelope" title="Letters">
                                 <f:setPropertyActionListener target="#{letterController.patientEncounter}" value="${patientEncounterController.current}" />
                             </p:commandButton>
-                            <p:commandButton class="p-0 m-1 ui-button-warning" action="clinical_patient_for_receptionist" icon="pi pi-search" title="Search"></p:commandButton>
-                            <p:commandButton class="p-0 m-1 ui-button-secondary" action="clinical_queue" icon="pi pi-list" title="Queue"></p:commandButton>
+                            <p:commandButton class="p-0 m-1 ui-button-warning" action="#{patientController.toSearchPatient()}" icon="pi pi-search" title="Search"></p:commandButton>
+                            <p:commandButton class="p-0 m-1 ui-button-secondary" action="#{emrController.navigateToClinicalQueue()}" icon="pi pi-list" title="Queue"></p:commandButton>
 
                             <p:commandButton 
                                 id="btnCommentPrint"
