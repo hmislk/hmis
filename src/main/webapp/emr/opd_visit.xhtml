@@ -11,6 +11,9 @@
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content" >
 
+                <!-- Stops a click in an old browser tab of another visit before its values are read. -->
+                <f:view beforePhase="#{patientEncounterController.checkVisitOfPage}" />
+
                 <style >
                     .ui-tabs-panel {
                         padding: 0 !important;
@@ -91,7 +94,9 @@
                                     ajax="false"
                                     action="#{patientController.toEmrPatientProfile()}"
                                     process="panelPt"
-                                    update="panelPt"/>
+                                    update="panelPt">
+                                    <f:setPropertyActionListener value="#{patientEncounterController.current.patient}" target="#{patientController.current}" />
+                                </p:commandButton>
                             </div>
 
                             <!-- LEFT: page settings -->
@@ -118,7 +123,7 @@
 
                                         <div class="col-md-3">
                                             <emr:patient_photo
-                                                patient="#{patientController.current}"></emr:patient_photo>
+                                                patient="#{patientEncounterController.current.patient}"></emr:patient_photo>
                                         </div>
                                         <div class="col-md-3">
                                             <p:panel>
@@ -126,7 +131,7 @@
                                                     <h:outputText styleClass="fa fa-user-circle" /> 
                                                     <h:outputText value="Patient Details" class="mx-3"></h:outputText>
                                                 </f:facet>
-                                                <emr:patient patient="#{patientController.current}"></emr:patient>
+                                                <emr:patient patient="#{patientEncounterController.current.patient}"></emr:patient>
                                             </p:panel>
                                         </div>
 
@@ -157,10 +162,10 @@
                                     <!--                                    <div class="ui-g">
                                                                             <div class="ui-g-12 ui-md-2">
                                                                                 <emr:patient_photo 
-                                                                                    patient="#{patientController.current}"></emr:patient_photo>
+                                                                                    patient="#{patientEncounterController.current.patient}"></emr:patient_photo>
                                                                             </div>
                                                                             <div class="ui-g-12 ui-md-3">
-                                                                                <emr:patient patient="#{patientController.current}"></emr:patient>
+                                                                                <emr:patient patient="#{patientEncounterController.current.patient}"></emr:patient>
                                                                             </div>
                                                                             <div class="ui-g-12 ui-md-3">
                                                                                 <emr:patient_allergies 
@@ -484,7 +489,7 @@
                                                             <h:outputText styleClass="fas fa-pills"/>
                                                             <p:outputLabel class="mx-4" value="Medicines" />
                                                         </div>
-                                                        <p:commandButton value="Refill" title="Refill medicines from the last visit" process="@this" class='ui-button-warning' icon='fas fa-fill' update="#{p:resolveFirstComponentWithId('medicines',view).clientId} #{p:resolveFirstComponentWithId('msg',view).clientId}" action="#{patientEncounterController.fillMedicines(patientController.current)}"/>
+                                                        <p:commandButton value="Refill" title="Refill medicines from the last visit" process="@this" class='ui-button-warning' icon='fas fa-fill' update="#{p:resolveFirstComponentWithId('medicines',view).clientId} #{p:resolveFirstComponentWithId('msg',view).clientId}" action="#{patientEncounterController.fillMedicines(patientEncounterController.current.patient)}"/>
                                                     </div>
                                                 </f:facet>
                                                 <div class="container-fluid m-0 p-0 w-100">
@@ -582,7 +587,7 @@
                                                                 icon='fas fa-star'
                                                                 style="float: right; margin-right: 5px;"
                                                                 update="tblRxx pnlIssuableSuggestions chkIndoor acMedicine txtDose cmbDose cmbFrequency txtDuration cmbDuration focusItem :#{p:resolveFirstComponentWithId('txtPrescriptionDoc',view).clientId} :#{p:resolveFirstComponentWithId('msg',view).clientId}"
-                                                                action="#{patientEncounterController.addFavouriteMedicines(patientController.current)}"/>
+                                                                action="#{patientEncounterController.addFavouriteMedicines(patientEncounterController.current.patient)}"/>
 
                                                         </div>
                                                     </div>
