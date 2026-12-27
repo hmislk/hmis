@@ -1357,19 +1357,25 @@ public class ReportsTransfer implements Serializable {
         this.transferList = transferList;
     }
 
-    private static final String DISPOSAL_JOIN_AND_FILTER =
-            " left join b.billedBill bb "
-            + " left join b.referenceBill rb "
-            + " where (b.billTypeAtomic in :bts "
-            + " or (b.billTypeAtomic = :issueCancelBta "
-            + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta))) ";
+    /**
+     * Issues and returns must be completed, because a draft has the same bill type.
+     * A cancellation has no draft and is saved without the completed flag, so the
+     * flag is not checked for it.
+     */
+    static final String DISPOSAL_JOIN_AND_FILTER =
+            " left join b.billedBill bb"
+            + " left join b.referenceBill rb"
+            + " where ((b.billTypeAtomic in :bts and b.completed = true)"
+            + " or b.billTypeAtomic = :disposalCancelBta"
+            + " or (b.billTypeAtomic = :issueCancelBta"
+            + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta)))";
 
     private static void addDisposalTypeParams(Map<String, Object> m) {
         List<BillTypeAtomic> bts = new ArrayList<>();
         bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
         bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
         m.put("bts", bts);
+        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
         m.put("issueCancelBta", BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
         m.put("disposalBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
     }

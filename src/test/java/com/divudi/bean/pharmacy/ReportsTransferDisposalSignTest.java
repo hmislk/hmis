@@ -162,9 +162,9 @@ class ReportsTransferDisposalSignTest {
 
         @SuppressWarnings("unchecked")
         List<BillTypeAtomic> bts = (List<BillTypeAtomic>) capturedParams[0].get("bts");
-        assertTrue(bts.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE));
-        assertTrue(bts.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN));
-        assertTrue(bts.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED));
+        assertEquals(Arrays.asList(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE,
+                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN), bts);
+        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, capturedParams[0].get("disposalCancelBta"));
         assertEquals(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED, capturedParams[0].get("issueCancelBta"));
         assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, capturedParams[0].get("disposalBta"));
 
@@ -185,6 +185,20 @@ class ReportsTransferDisposalSignTest {
 
         assertEquals(950.0, controller.getNetTotalValues(), 0.0001);
         assertFalse(ReportsTransfer.buildDepartmentIssueSummaryJpql(false).contains(":fromDept"));
+    }
+
+    @Test
+    void bothQueriesLeaveOutDraftsAndKeepOnlyCancellationsOfDisposalIssues() {
+        // The complete condition is compared: a bracket in another place selects other bills.
+        String selection = "where ((b.billTypeAtomic in :bts and b.completed = true)"
+                + " or b.billTypeAtomic = :disposalCancelBta"
+                + " or (b.billTypeAtomic = :issueCancelBta"
+                + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta)))"
+                + " and b.createdAt between ";
+        String summary = ReportsTransfer.buildDepartmentIssueSummaryJpql(true).replaceAll("\\s+", " ");
+        String byBill = ReportsTransfer.buildDepartmentUnitIssueByBillJpql(true, true).replaceAll("\\s+", " ");
+        assertTrue(summary.contains(selection), summary);
+        assertTrue(byBill.contains(selection), byBill);
     }
 
     @Test
