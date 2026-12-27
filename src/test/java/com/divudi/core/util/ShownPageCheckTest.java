@@ -9,10 +9,15 @@ import com.divudi.core.entity.PatientEncounter;
 import java.lang.reflect.Field;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.faces.component.UIViewRoot;
 import javax.faces.context.FacesContext;
 import javax.faces.event.PhaseEvent;
@@ -184,6 +189,33 @@ class ShownPageCheckTest {
         filled.clear();
         openPage(visits::checkVisitOfPage);
         assertEquals(List.of(shown), filled);
+    }
+
+    /** The button opens the patient of the other bean, so each visit page must first give it the patient of the visit. */
+    @Test
+    void eachProfileButtonOfAVisitPageOpensThePatientOfTheVisit() throws Exception {
+        List<Path> pages;
+        try (Stream<Path> files = Files.walk(Paths.get("src/main/webapp"))) {
+            pages = files.filter(f -> f.toString().endsWith(".xhtml")).collect(Collectors.toList());
+        }
+        int buttons = 0;
+        for (Path file : pages) {
+            String page = new String(Files.readAllBytes(file), StandardCharsets.UTF_8);
+            Matcher check = Pattern.compile("beforePhase=\"#\\{(\\w+)\\.checkVisitOf\\w*}\"").matcher(page);
+            if (!check.find()) {
+                continue;
+            }
+            String listener = "<f:setPropertyActionListener value=\"#{" + check.group(1)
+                    + ".current.patient}\" target=\"#{patientController.current}\" />";
+            int at = page.indexOf("patientController.toEmrPatientProfile()");
+            while (at >= 0) {
+                buttons++;
+                int end = page.indexOf("</p:commandButton>", at);
+                assertTrue(page.substring(at, end).contains(listener), file.toString());
+                at = page.indexOf("patientController.toEmrPatientProfile()", end);
+            }
+        }
+        assertEquals(7, buttons, "2 EMR pages, 3 inward pages and 2 optician pages");
     }
 
     /** One tab: the visit page makes the empty entries when it is drawn. */

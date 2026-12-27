@@ -11,6 +11,9 @@
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content" >
 
+                <!-- Stops a click on an old page of another record before its values are read. -->
+                <f:view beforePhase="#{patientEncounterController.checkVisitOfPage}" />
+
                 <style >
                     .ui-tabs-panel {
                         padding: 0 !important;
@@ -52,7 +55,9 @@
                                 icon="fas fa-address-card"
                                 ajax="false" value="Patient Profile"
                                 action="#{patientController.toEmrPatientProfile()}"
-                                process="panelPt" update="panelPt" ></p:commandButton>
+                                process="panelPt" update="panelPt" >
+                                <f:setPropertyActionListener value="#{patientEncounterController.current.patient}" target="#{patientController.current}" />
+                            </p:commandButton>
 
 
                         </div>
@@ -67,7 +72,7 @@
 
                                         <div class="col-md-3">
                                             <emr:patient_photo
-                                                patient="#{patientController.current}"></emr:patient_photo>
+                                                patient="#{patientEncounterController.current.patient}"></emr:patient_photo>
                                         </div>
                                         <div class="col-md-3">
                                             <p:panel>
@@ -75,7 +80,7 @@
                                                     <h:outputText styleClass="fa fa-user-circle" /> 
                                                     <h:outputText value="Patient Details" class="mx-3"></h:outputText>
                                                 </f:facet>
-                                                <emr:patient patient="#{patientController.current}"></emr:patient>
+                                                <emr:patient patient="#{patientEncounterController.current.patient}"></emr:patient>
                                             </p:panel>
                                         </div>
 
@@ -106,10 +111,10 @@
                                     <!--                                    <div class="ui-g">
                                                                             <div class="ui-g-12 ui-md-2">
                                                                                 <emr:patient_photo 
-                                                                                    patient="#{patientController.current}"></emr:patient_photo>
+                                                                                    patient="#{patientEncounterController.current.patient}"></emr:patient_photo>
                                                                             </div>
                                                                             <div class="ui-g-12 ui-md-3">
-                                                                                <emr:patient patient="#{patientController.current}"></emr:patient>
+                                                                                <emr:patient patient="#{patientEncounterController.current.patient}"></emr:patient>
                                                                             </div>
                                                                             <div class="ui-g-12 ui-md-3">
                                                                                 <emr:patient_allergies 
@@ -422,7 +427,7 @@
                                                     <h:outputText styleClass="fas fa-pills"/>
                                                     <p:outputLabel class="mx-4" value="Medicines" />
 
-                                                    <p:commandButton value="Refill" process="@this" class='ui-button-warning' icon='fas fa-fill' style="float: right;" update="#{p:resolveFirstComponentWithId('medicines',view).clientId} #{p:resolveFirstComponentWithId('msg',view).clientId}" action="#{patientEncounterController.fillMedicines(patientController.current)}"/>
+                                                    <p:commandButton value="Refill" process="@this" class='ui-button-warning' icon='fas fa-fill' style="float: right;" update="#{p:resolveFirstComponentWithId('medicines',view).clientId} #{p:resolveFirstComponentWithId('msg',view).clientId}" action="#{patientEncounterController.fillMedicines(patientEncounterController.current.patient)}"/>
 
                                                 </f:facet>
                                                 <div class="container-fluid m-0 p-0 w-100">
