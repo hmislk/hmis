@@ -31,6 +31,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -249,6 +250,18 @@ class PatientEditPageCheckTest {
         public Iterator<String> getLifecycleIds() {
             return Arrays.asList(DEFAULT_LIFECYCLE).iterator();
         }
+    }
+
+    @Test
+    void addNewPatientOpensAnEmptyPage() throws Exception {
+        String home = read(Paths.get("src/main/webapp/home.xhtml"));
+        int icon = home.indexOf("id=\"Patient_Add_New\"");
+        String link = home.substring(icon, home.indexOf("</p:commandLink>", icon));
+        assertTrue(link.contains("action=\"#{patientController.navigateToAddNewPatientForOpd()}\""));
+        select(patient(1L));
+        patients.navigateToAddNewPatientForOpd();
+        assertNotNull(patients.getCurrent());
+        assertNull(patients.getCurrent().getId());
     }
 
     @Test
