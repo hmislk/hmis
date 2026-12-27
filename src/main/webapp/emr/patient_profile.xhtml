@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml"
+<html xmlns:pt="http://xmlns.jcp.org/jsf/passthrough" xmlns="http://www.w3.org/1999/xhtml"
       xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
       xmlns:p="http://primefaces.org/ui"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
@@ -22,7 +22,7 @@
                             </div>
                             <div class="row" >
                                 <div class="col-12" >
-                                    <h:form >
+                                    <h:form pt:autocomplete="off">
                                         <div class="d-flex justify-content-end">
                                             <p:commandButton
                                                 value="Edit"
@@ -132,7 +132,7 @@
                         </div>
                         <div class="col-3">
 
-                            <h:form>
+                            <h:form pt:autocomplete="off">
                                 <p:panel  id="panelQueue">
                                     <f:facet name="header">
                                         <i class="fas fa-hospital-user"/>
@@ -220,7 +220,7 @@
                                             <emr:edit_patient patient="#{patientController.current}"/>
                                         </p:tab>
                                         <p:tab title="Medical Conditions" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row m-2">
                                                     <div class="col-md-3" >
                                                         <p:autoComplete 
@@ -290,7 +290,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Medications" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="container-fluid m-2 w-100">
                                                     <div class="d-flex flex-wrap w-100">
 
@@ -426,7 +426,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Surgical Conditions" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row m-2">
                                                     <div class="col-md-3" >
                                                         <p:autoComplete 
@@ -496,7 +496,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Allergies" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row m-2">
                                                     <div class="col-md-2">
                                                         <p:selectOneMenu id="selAllergyType" class="w-100"
@@ -582,12 +582,12 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Insurance Profiles">
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <common:patientInsurancePanel/>
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Past Data" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row" >
                                                     <div class="col-6" >
 
@@ -726,7 +726,7 @@
                                             <script src="https://cdn.jsdelivr.net/npm/chartjs-adapter-date-fns@3.0.0/dist/chartjs-adapter-date-fns.bundle.min.js"
                                                 integrity="sha384-cVMg8E3QFwTvGCDuK+ET4PD341jF3W8nO1auiXfuZNQkzbUUiBGLsIQUE+b1mxws"
                                                 crossorigin="anonymous"></script>
-                                            <h:form id="formJourney">
+                                            <h:form pt:autocomplete="off" id="formJourney">
                                                 <div class="container-fluid p-2">
                                                     <div class="d-flex justify-content-between align-items-center mb-2">
                                                         <span class="fw-bold">Patient Journey Timeline</span>

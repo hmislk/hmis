@@ -264,6 +264,34 @@ class PatientEditPageCheckTest {
         assertTrue(faces.messages.toString().contains("Save the patient first."), faces.messages.toString());
     }
 
+    /** Each form of these pages sets autocomplete off. */
+    @Test
+    void formsSetAutocompleteOff() throws Exception {
+        List<String> without = new ArrayList<>();
+        int forms = 0;
+        List<Path> files;
+        try (Stream<Path> walk = Files.walk(Paths.get("src/main/webapp"))) {
+            files = walk.filter(f -> f.toString().endsWith(".xhtml")).collect(Collectors.toList());
+        }
+        for (Path file : files) {
+            String page = read(file);
+            if (!page.contains("#{patientController.checkPatientOfEditPage}")
+                    && !page.contains("#{patientController.checkPatientOfEmrEditPage}")
+                    && !file.endsWith("ezcomp/emr/edit_patient.xhtml")) {
+                continue;
+            }
+            for (String form : page.split("<h:form", -1)) {
+                if (form.startsWith(" ") && form.substring(0, form.indexOf('>')).contains(":autocomplete=\"off\"")) {
+                    forms++;
+                } else if (!form.startsWith("<")) {
+                    without.add(file.toString());
+                }
+            }
+        }
+        assertEquals(new ArrayList<>(), without);
+        assertTrue(forms > 30, "forms " + forms);
+    }
+
     /** Every page that changes the open patient of the patient controller has the check. */
     @Test
     void editPagesCallTheCheck() throws Exception {
