@@ -57,6 +57,7 @@
                             <p:selectOneMenu   
                                 id="pay" 
                                 value="#{pm.paymentMethod}"
+                                disabled="#{pm.paymentMethod ne null and pm.paymentMethod ne ''}"
                                 class="w-70">  
                                 <f:selectItem itemLabel="Select" ></f:selectItem>
                                 <f:selectItems 
@@ -65,7 +66,7 @@
                                     itemLabel="#{pm1.label}"
                                     itemValue="#{pm1}"/>
                                 <p:ajax process="pay" 
-                                        update="paymentDetails"
+                                        update="tblMultiplePayments"
                                         event="change"
                                         listener="#{cc.attrs.controller.recieveRemainAmountAutomatically()}"  />
                             </p:selectOneMenu>
