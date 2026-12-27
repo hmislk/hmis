@@ -274,7 +274,7 @@ public class LimsMiddlewareController {
             departmentAnalyzer = departmentMachineController.findDepartmentMachine(departmentAnalyzerId);
         }
         if (departmentAnalyzer == null) {
-            departmentAnalyzer = departmentMachineController.findDepartmentMachine(department, analyzer, true);
+            departmentAnalyzer = departmentMachineController.findDepartmentMachine(department, analyzer, true, wu);
         }
 
         // Find the patient sample

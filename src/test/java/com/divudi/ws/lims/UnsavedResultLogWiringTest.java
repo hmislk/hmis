@@ -171,7 +171,7 @@ public class UnsavedResultLogWiringTest {
 
             @Override
             public com.divudi.core.entity.lab.DepartmentMachine findDepartmentMachine(com.divudi.core.entity.Department d,
-                    com.divudi.core.entity.lab.Machine m, boolean create) {
+                    com.divudi.core.entity.lab.Machine m, boolean create, com.divudi.core.entity.WebUser u) {
                 return new com.divudi.core.entity.lab.DepartmentMachine();
             }
         });
