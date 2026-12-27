@@ -8,6 +8,10 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+
+                <!-- Stops a click on an old page of another record before its values are read. -->
+                <f:view beforePhase="#{patientEncounterController.checkVisitOfOldPage}" />
+
                 <h:form>
                     <p:panel >
                         <f:facet name="header" >

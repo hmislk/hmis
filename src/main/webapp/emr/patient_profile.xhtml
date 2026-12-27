@@ -11,6 +11,10 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+
+                <!-- Stops a click on an old page of another record before its values are read. -->
+                <f:view beforePhase="#{patientController.checkPatientOfPage}" />
+
                 <p:growl id="msg"></p:growl>
                 <p:panel class="w-100" style="height: 100vh;">
                     <f:facet name="header" >

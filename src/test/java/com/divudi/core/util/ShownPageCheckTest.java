@@ -1,0 +1,234 @@
+package com.divudi.core.util;
+
+import com.divudi.bean.RecordingFacesContext;
+import com.divudi.bean.clinical.PastPatientEncounterController;
+import com.divudi.bean.clinical.PatientEncounterController;
+import com.divudi.bean.common.PatientController;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientEncounter;
+import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.function.Consumer;
+import javax.faces.component.UIViewRoot;
+import javax.faces.context.FacesContext;
+import javax.faces.event.PhaseEvent;
+import javax.faces.event.PhaseId;
+import javax.faces.event.PhaseListener;
+import javax.faces.lifecycle.Lifecycle;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * Issue #27410: a click on a clinical page belongs to the record of that page.
+ */
+class ShownPageCheckTest {
+
+    private final RecordingFacesContext faces = new RecordingFacesContext();
+    private final List<Patient> filled = new ArrayList<>();
+    private final PatientEncounterController visits = new PatientEncounterController() {
+        @Override
+        public void fillCurrentPatientLists(Patient patient) {
+            filled.add(patient);
+            set(PatientEncounterController.class, this, "patientOfLists", patient);
+        }
+    };
+    private final PatientController patients = new PatientController();
+
+    @BeforeEach
+    void setUp() {
+        faces.install();
+        set(PatientController.class, patients, "patientEncounterController", visits);
+    }
+
+    @AfterEach
+    void tearDown() {
+        faces.uninstall();
+    }
+
+    private static void set(Class<?> type, Object target, String name, Object value) {
+        try {
+            Field field = type.getDeclaredField(name);
+            field.setAccessible(true);
+            field.set(target, value);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    private static Patient patient(Long id) {
+        Patient p = new Patient();
+        p.setId(id);
+        return p;
+    }
+
+    private static PatientEncounter visit(Long id, Patient p) {
+        PatientEncounter e = new PatientEncounter();
+        e.setId(id);
+        e.setPatient(p);
+        return e;
+    }
+
+    private void phase(PhaseId id, Consumer<PhaseEvent> check) {
+        faces.setCurrentPhaseId(id);
+        check.accept(new PhaseEvent(faces, id, new NoLifecycle()));
+    }
+
+    private UIViewRoot openPage(Consumer<PhaseEvent> check) {
+        faces.viewRoot = new UIViewRoot();
+        phase(PhaseId.RENDER_RESPONSE, check);
+        return faces.viewRoot;
+    }
+
+    private boolean click(UIViewRoot page, String form, Consumer<PhaseEvent> check) {
+        faces.messages.clear();
+        faces.renderResponseCalled = false;
+        faces.requestParameters.clear();
+        faces.requestParameters.put(form, form);
+        faces.viewRoot = page;
+        phase(PhaseId.APPLY_REQUEST_VALUES, check);
+        return !faces.renderResponseCalled;
+    }
+
+    @Test
+    void oldProfileOfAnotherPatientIsRefusedInEveryForm() {
+        set(PatientController.class, patients, "current", patient(1L));
+        UIViewRoot oldPage = openPage(patients::checkPatientOfPage);
+        assertTrue(click(oldPage, "j_idt200", patients::checkPatientOfPage));
+        set(PatientController.class, patients, "current", patient(2L));
+        for (String form : new String[]{"j_idt200", "j_idt300", "formJourney"}) {
+            assertFalse(click(oldPage, form, patients::checkPatientOfPage));
+            assertEquals("[Nothing was saved. This page was opened for another patient. "
+                    + "Open that patient again and enter the values again.]", faces.messages.toString());
+        }
+        assertTrue(click(oldPage, "menuForm", patients::checkPatientOfPage));
+        assertTrue(click(oldPage, "notificationPushForm", patients::checkPatientOfPage));
+    }
+
+    @Test
+    void profileWritesToItsPatientAndShowsTheListsOfItsPatient() {
+        Patient shown = patient(1L);
+        set(PatientController.class, patients, "current", shown);
+        visits.setPatient(patient(9L));
+        UIViewRoot page = openPage(patients::checkPatientOfPage);
+        assertSame(shown, get("patient"));
+        assertEquals(List.of(shown), filled);
+
+        // A visit page in another tab fills the lists for its own patient.
+        visits.fillCurrentPatientLists(patient(2L));
+        filled.clear();
+        assertTrue(click(page, "j_idt200", patients::checkPatientOfPage));
+        assertEquals(List.of(shown), filled);
+        filled.clear();
+        assertTrue(click(page, "j_idt200", patients::checkPatientOfPage));
+        assertTrue(filled.isEmpty(), "the lists are filled only when they are of another patient");
+    }
+
+    private Object get(String name) {
+        try {
+            Field field = PatientEncounterController.class.getDeclaredField(name);
+            field.setAccessible(true);
+            return field.get(visits);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    @Test
+    void visitPageFillsTheListsForItsPatientBeforeAClickAndBeforeAFullRender() {
+        Patient shown = patient(1L);
+        visits.setCurrent(visit(10L, shown));
+        UIViewRoot page = openPage(visits::checkVisitOfPage);
+        assertEquals(List.of(shown), filled);
+
+        visits.fillCurrentPatientLists(patient(2L)); // a patient is selected in another tab
+        filled.clear();
+        assertTrue(click(page, "formImage", visits::checkVisitOfPage));
+        assertEquals(List.of(shown), filled);
+
+        visits.fillCurrentPatientLists(patient(2L));
+        filled.clear();
+        openPage(visits::checkVisitOfPage);
+        assertEquals(List.of(shown), filled);
+    }
+
+    @Test
+    void refusedClickDoesNotFillTheLists() {
+        visits.setCurrent(visit(10L, patient(1L)));
+        UIViewRoot page = openPage(visits::checkVisitOfPage);
+        visits.setCurrent(visit(20L, patient(2L)));
+        filled.clear();
+        assertFalse(click(page, "formImage", visits::checkVisitOfPage));
+        assertTrue(filled.isEmpty());
+    }
+
+    @Test
+    void pastVisitPageAndOlderVisitPageAreChecked() {
+        PastPatientEncounterController past = new PastPatientEncounterController();
+        past.setCurrent(visit(10L, patient(1L)));
+        UIViewRoot page = openPage(past::checkVisitOfPage);
+        assertTrue(click(page, "formImage", past::checkVisitOfPage));
+        past.setCurrent(visit(20L, patient(2L)));
+        assertFalse(click(page, "formImage", past::checkVisitOfPage));
+
+        visits.setCurrent(visit(10L, patient(1L)));
+        page = openPage(visits::checkVisitOfOldPage);
+        visits.setCurrent(visit(20L, patient(2L)));
+        assertFalse(click(page, "j_idt50", visits::checkVisitOfOldPage));
+    }
+
+    /** Without the line on each page, no other test here has a meaning. */
+    @Test
+    void pagesCallTheCheck() throws Exception {
+        String[][] pages = {
+            {"emr/opd_visit", "patientEncounterController.checkVisitOfPage"},
+            {"emr/patient_profile", "patientController.checkPatientOfPage"},
+            {"emr/opd_visit_view", "pastPatientEncounterController.checkVisitOfPage"},
+            {"clinical/clinical_new_opd_visit", "patientEncounterController.checkVisitOfOldPage"}};
+        for (String[] page : pages) {
+            String text = read("src/main/webapp/" + page[0] + ".xhtml");
+            assertTrue(text.contains("<f:view beforePhase=\"#{" + page[1] + "}\""), page[0]);
+        }
+        String menu = read("src/main/webapp/resources/ezcomp/menu.xhtml");
+        assertEquals(2, menu.split("<h:form", -1).length - 1, "a new form of the menu needs a line in ShownPageCheck");
+        assertTrue(menu.contains("<h:form id=\"menuForm\""));
+        assertTrue(menu.contains("<h:form id=\"notificationPushForm\""));
+    }
+
+    private static String read(String file) throws Exception {
+        return new String(Files.readAllBytes(Paths.get(file)), StandardCharsets.UTF_8);
+    }
+
+    private static class NoLifecycle extends Lifecycle {
+
+        @Override
+        public void addPhaseListener(PhaseListener listener) {
+        }
+
+        @Override
+        public void execute(FacesContext context) {
+        }
+
+        @Override
+        public PhaseListener[] getPhaseListeners() {
+            return new PhaseListener[0];
+        }
+
+        @Override
+        public void removePhaseListener(PhaseListener listener) {
+        }
+
+        @Override
+        public void render(FacesContext context) {
+        }
+    }
+}

@@ -66,6 +66,7 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.PatientDeposit;
 import com.divudi.core.entity.inward.PatientRoom;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.ShownPageCheck;
 import com.divudi.service.MembershipService;
 import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.patient.PatientSaveService;
@@ -98,6 +99,7 @@ import javax.faces.context.FacesContext;
 import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
 import javax.faces.event.ActionEvent;
+import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 import javax.faces.validator.ValidatorException;
 import javax.inject.Inject;
@@ -845,6 +847,18 @@ public class PatientController implements Serializable, ControllerWithPatient {
         pharmacySaleController.setPatient(current);
         pharmacySaleController.setPatientSearchTab(1);
         return pharmacySaleController.toPharmacyRetailSale();
+    }
+
+    private static final String PAGE_OF_ANOTHER_PATIENT = "Nothing was saved. This page was opened for another patient. "
+            + "Open that patient again and enter the values again.";
+
+    /** The patient profile calls this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfPage(PhaseEvent event) {
+        Patient shown = getCurrent();
+        if (ShownPageCheck.check(event, shown, shown.getId(), PAGE_OF_ANOTHER_PATIENT, "msg")) {
+            patientEncounterController.setPatient(shown);
+            patientEncounterController.fillListsOfShownPatient(event, shown);
+        }
     }
 
     public String toEmrPatientProfile() {

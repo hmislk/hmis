@@ -90,6 +90,7 @@ import javax.inject.Named;
 import javax.persistence.TemporalType;
 
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.ShownPageCheck;
 import org.primefaces.model.DefaultStreamedContent;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContext;
@@ -243,6 +244,8 @@ public class PatientEncounterController implements Serializable {
     private FavouriteController favouriteController;
 
     private Patient patient;
+    /** The patient of the lists that fillCurrentPatientLists filled. */
+    private Patient patientOfLists;
 
     private List<DocumentTemplate> userDocumentTemplates;
     private DocumentTemplate selectedDocumentTemplate;
@@ -992,47 +995,44 @@ public class PatientEncounterController implements Serializable {
             + "They were removed and nothing was saved. Please open the visit again and enter them again.";
     /** Name of the page attribute that holds the id of the visit on the page. */
     private static final String VISIT_OF_PAGE = "patientEncounterController.visitOfPage";
-    private static final String PAGE_OF_ANOTHER_VISIT = "Nothing was saved. This page was opened for another visit. "
+    static final String PAGE_OF_ANOTHER_VISIT = "Nothing was saved. This page was opened for another visit. "
             + "Open that visit again and enter the values again.";
-    /** The form of the visit page, and its message area. */
-    private static final String VISIT_FORM = "formImage";
-    private static final String VISIT_FORM_MESSAGES = VISIT_FORM + ":msg";
 
-    /**
-     * The visit page calls this before each phase. A click in an old browser
-     * tab of another visit stops here, before the values of the page go into
-     * the open visit. So no value is taken over and no action runs.
-     */
+    /** The visit pages call this before each phase. See {@link ShownPageCheck}. */
     public void checkVisitOfPage(PhaseEvent event) {
-        getCurrent();
+        checkVisitOfPage(event, "formImage:msg");
+    }
+
+    /** For the older visit page, which has only the message area of the template. */
+    public void checkVisitOfOldPage(PhaseEvent event) {
+        checkVisitOfPage(event, "growl");
+    }
+
+    private void checkVisitOfPage(PhaseEvent event, String messagesId) {
+        PatientEncounter visit = getCurrent();
         if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
             rememberVisitOfPage();
-            return;
         }
-        FacesContext context = event.getFacesContext();
-        if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || !isVisitFormSubmitted(context)) {
-            return;
-        }
-        if (context.getViewRoot().getAttributes().containsKey(VISIT_OF_PAGE) && !isPageOfAnotherVisit()) {
-            return;
-        }
-        // First, because JSF goes on with the click when this method fails later.
-        context.renderResponse();
-        JsfUtil.addErrorMessage(PAGE_OF_ANOTHER_VISIT);
-        context.validationFailed();
-        PartialViewContext partial = context.getPartialViewContext();
-        if (partial != null && partial.isPartialRequest()) {
-            // The page keeps its content. Only the message is drawn, so that no part of the open visit shows in it.
-            partial.getRenderIds().clear();
-            partial.getRenderIds().add(VISIT_FORM_MESSAGES);
+        if (ShownPageCheck.check(event, visit, visit.getId(), PAGE_OF_ANOTHER_VISIT, messagesId)) {
+            fillListsOfShownPatient(event, visit.getPatient());
         }
     }
 
-    /** The menu of the template has its own form. It must work in an old browser tab too. */
-    private static boolean isVisitFormSubmitted(FacesContext context) {
-        Map<String, String> parameters = context.getExternalContext().getRequestParameterMap();
-        String source = parameters.get("javax.faces.source");
-        return parameters.containsKey(VISIT_FORM) || (source != null && source.startsWith(VISIT_FORM + ":"));
+    /**
+     * Each selection of a patient anywhere in the application fills the patient
+     * lists of this bean. A page fills them again for its own patient, before
+     * it reads a click and before it is drawn in full.
+     */
+    public void fillListsOfShownPatient(PhaseEvent event, Patient shown) {
+        boolean beforeClick = event.getPhaseId() == PhaseId.APPLY_REQUEST_VALUES;
+        boolean beforeFullRender = event.getPhaseId() == PhaseId.RENDER_RESPONSE && ShownPageCheck.isFullRender(event.getFacesContext());
+        if ((beforeClick || beforeFullRender) && shown != null && shown.getId() != null && !isSamePatient(patientOfLists, shown)) {
+            fillCurrentPatientLists(shown);
+        }
+    }
+
+    private static boolean isSamePatient(Patient a, Patient b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
     }
 
     /**
@@ -1917,7 +1917,7 @@ public class PatientEncounterController implements Serializable {
             jpql += " and e.clinicalFindingValueType in :ts ";
         }
 
-        jpql += " order by e.orderNo";
+        jpql += " order by e.orderNo, e.id";
         return clinicalFindingValueFacade.findByJpql(jpql, m);
     }
 
@@ -1994,6 +1994,7 @@ public class PatientEncounterController implements Serializable {
     }
 
     public void fillCurrentPatientLists(Patient patient) {
+        patientOfLists = patient;
         encounters = fillPatientEncounters(patient, 10);
 
         investigations = fillPatientInvestigations(patient);

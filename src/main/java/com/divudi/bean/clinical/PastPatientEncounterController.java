@@ -61,11 +61,13 @@ import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.event.PhaseEvent;
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
 
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.ShownPageCheck;
 import org.primefaces.model.DefaultStreamedContent;
 import javax.faces.context.FacesContext;
 import javax.faces.event.PhaseId;
@@ -218,6 +220,12 @@ public class PastPatientEncounterController implements Serializable {
     private InvestigationItem graphInvestigationItem;
 
     private UploadedFile uploadedFile;
+
+    /** The past visit page calls this before each phase. See {@link ShownPageCheck}. */
+    public void checkVisitOfPage(PhaseEvent event) {
+        PatientEncounter visit = getCurrent();
+        ShownPageCheck.check(event, visit, visit.getId(), PatientEncounterController.PAGE_OF_ANOTHER_VISIT, "growl");
+    }
 
     public String navigateToViewPastEncounter() {
         if (current == null) {
