@@ -78,9 +78,9 @@
                                              value="#{pharmacyBillSearch.comment}"
                                              placeholder="Cancellation comment (required)"/>
                                 <div class="d-flex mt-2">
-                                    <p:commandButton class="mx-2 ui-button-warning" ajax="false" value="Yes" action="#{pharmacyBillSearch.cancelPharmacyTransferRequestBill()}"
+                                    <p:commandButton class="mx-2 ui-button-danger" icon="fas fa-check" ajax="false" value="Yes" action="#{pharmacyBillSearch.cancelPharmacyTransferRequestBill()}"
                                 disabled="#{pharmacyBillSearch.billACancellationBill}" onclick="PF('confirmationDialog').hide();" />
-                                    <p:commandButton value="No" onclick="PF('confirmationDialog').hide();" />
+                                    <p:commandButton value="No" icon="fas fa-times" styleClass="ui-button-secondary" onclick="PF('confirmationDialog').hide();" />
                                 </div>
                             </p:dialog>
                         </f:facet>
@@ -89,8 +89,8 @@
                             <div class="col-12">
                                 <p:panel>
                                     <f:facet name="header" >
-                                        <h:outputLabel styleClass="fas fa-file-invoice" />
-                                        <h:outputLabel value="Request Details" class="mx-4"></h:outputLabel>
+                                        <h:outputText styleClass="fas fa-file-invoice" />
+                                        <h:outputText value="Request Details" class="mx-4"/>
                                     </f:facet>
                                     <h:panelGrid columns="3" class="w-75">
                                         <h:outputLabel value="Bill No" ></h:outputLabel>
@@ -98,13 +98,13 @@
                                         <h:outputLabel value="#{pharmacyBillSearch.bill.deptId}" ></h:outputLabel>
                                         <h:outputLabel value="Request Institution" ></h:outputLabel>
                                         <h:outputLabel value=":" />
-                                        <h:outputLabel value="#{pharmacyBillSearch.bill.fromInstitution.name}" ><f:convertNumber pattern="#,##0.00" /></h:outputLabel>
+                                        <h:outputLabel value="#{pharmacyBillSearch.bill.fromInstitution.name}" />
                                         <h:outputLabel value="Request Department" ></h:outputLabel>
                                         <h:outputLabel value=":" />
-                                        <h:outputLabel value="#{pharmacyBillSearch.bill.fromDepartment.name}" ><f:convertNumber pattern="#,##0.00" /></h:outputLabel>
+                                        <h:outputLabel value="#{pharmacyBillSearch.bill.fromDepartment.name}" />
                                         <h:outputLabel value="Request Created User" ></h:outputLabel>
                                         <h:outputLabel value=":" />
-                                        <h:outputLabel value="#{transferRequestController.findRequestOriginBill(pharmacyBillSearch.bill).creater.name}" ><f:convertNumber pattern="#,##0.00" /></h:outputLabel>
+                                        <h:outputLabel value="#{transferRequestController.findRequestOriginBill(pharmacyBillSearch.bill).creater.name}" />
                                         <h:outputLabel value="Request Date" ></h:outputLabel>
                                         <h:outputLabel value=":" />
                                         <h:outputLabel value="#{transferRequestController.findRequestOriginBill(pharmacyBillSearch.bill).createdAt}" >
@@ -115,10 +115,10 @@
                                         <h:outputLabel value="#{pharmacyBillSearch.bill.approveUser.name}" rendered="#{not empty pharmacyBillSearch.bill.approveUser}" />
                                         <h:outputLabel value="Request To Institution" ></h:outputLabel>
                                         <h:outputLabel value=":" />
-                                        <h:outputLabel value="#{pharmacyBillSearch.bill.toInstitution.name}" ><f:convertNumber pattern="#,##0.00" /></h:outputLabel>
+                                        <h:outputLabel value="#{pharmacyBillSearch.bill.toInstitution.name}" />
                                         <h:outputLabel value="Request To Department" ></h:outputLabel>
                                         <h:outputLabel value=":" />
-                                        <h:outputLabel value="#{pharmacyBillSearch.bill.toDepartment.name}" ><f:convertNumber pattern="#,##0.00" /></h:outputLabel>
+                                        <h:outputLabel value="#{pharmacyBillSearch.bill.toDepartment.name}" />
 
                                     </h:panelGrid>
                                 </p:panel>
@@ -127,23 +127,23 @@
 
                         <p:panel class="my-2">
                             <f:facet name="header" >
-                                <h:outputLabel styleClass="fas fa-list-alt" />
-                                <h:outputLabel value="Bill Item Details" class="mx-4"></h:outputLabel>
+                                <h:outputText styleClass="fas fa-list-alt" />
+                                <h:outputText value="Bill Item Details" class="mx-4"/>
                             </f:facet>
-                            <p:dataTable rowIndexVar="rowIndex" value="#{pharmacyBillSearch.bill.activeBillItems}" var="bip" styleClass="ui-datatable-sm" >
+                            <p:dataTable rowIndexVar="rowIndex" value="#{pharmacyBillSearch.bill.activeBillItems}" var="bip" styleClass="p-datatable-sm" >
                                 <p:column>
                                     <f:facet name="header">No</f:facet>
                                         #{rowIndex+1}
                                 </p:column>
                                 <p:column>
-                                    <f:facet name="header">Item</f:facet>
+                                    <f:facet name="header">Item ID</f:facet>
                                         #{bip.item.id}
                                 </p:column>
                                 <p:column>
                                     <f:facet name="header">Item</f:facet>
                                         #{bip.item.name}
                                 </p:column>
-                                <p:column>
+                                <p:column styleClass="text-end">
                                     <f:facet name="header">Qty</f:facet>
                                         #{bip.pharmaceuticalBillItem.qty}
                                 </p:column>
