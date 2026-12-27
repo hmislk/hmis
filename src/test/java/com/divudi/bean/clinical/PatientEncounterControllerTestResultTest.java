@@ -7,13 +7,19 @@ import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.Person;
 import com.divudi.core.entity.clinical.ClinicalFindingValue;
+import com.divudi.core.entity.lab.Investigation;
+import com.divudi.core.entity.lab.InvestigationItem;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.entity.lab.PatientReport;
+import com.divudi.core.entity.lab.PatientReportItemValue;
 import com.divudi.core.facade.ClinicalFindingValueFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import javax.faces.component.UIViewRoot;
+import javax.faces.context.PartialViewContextWrapper;
+import javax.faces.event.PhaseId;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -27,6 +33,9 @@ import static org.junit.jupiter.api.Assertions.*;
  * failure leaves no active investigation without a report.
  */
 class PatientEncounterControllerTestResultTest {
+
+    private static final String OTHER_VISIT = "The test and the note were entered for another visit. "
+            + "They were removed and nothing was saved. Please open the visit again and enter them again.";
 
     private VisitReportFixture x;
     private PatientEncounterController c;
@@ -57,6 +66,9 @@ class PatientEncounterControllerTestResultTest {
 
             @Override
             public void edit(ClinicalFindingValue v) {
+                if (v.isRetired()) {
+                    x.retiredByEdit.add(v.getId());
+                }
             }
 
             @Override
@@ -95,12 +107,15 @@ class PatientEncounterControllerTestResultTest {
             assertTrue(pi.isRetired());
             assertNotNull(pi.getRetiredAt());
             assertNotNull(pi.getRetirer());
+            assertTrue(x.retiredByEdit.contains(pi.getId()));
         }
         for (PatientReport r : x.savedReports) {
             assertTrue(r.isRetired());
+            assertTrue(x.retiredByEdit.contains(r.getId()));
         }
         for (ClinicalFindingValue v : savedFindings) {
             assertTrue(v.isRetired());
+            assertTrue(x.retiredByEdit.contains(v.getId()));
         }
         assertTrue(visit.getClinicalFindingValues().isEmpty());
         assertTrue(c.getEncounterFindingValues().isEmpty());
@@ -166,13 +181,117 @@ class PatientEncounterControllerTestResultTest {
         PatientInvestigation billed = x.billedInvestigation(InvestigationReportType.General, date(2022, 1, 11));
         x.controller.createNewReport(billed);
         PatientReport open = x.controller.getCurrentPatientReport();
+        Investigation openInvestigation = x.controller.getCurrentReportInvestigation();
         x.valuesFail = true;
         addTest(InvestigationReportType.General);
         assertSame(open, x.controller.getCurrentPatientReport());
         assertSame(billed, x.controller.getCurrentPtIx());
+        assertSame(openInvestigation, x.controller.getCurrentReportInvestigation());
         assertFalse(open.isRetired());
         assertFalse(billed.isRetired());
         assertNull(savedFindings.get(0).getPatientReport());
+    }
+
+    @Test
+    void failureKeepsTheUnsavedValuesOfTheReportThatWasOpenBefore() {
+        x.controller.createNewReport(x.billedInvestigation(InvestigationReportType.General, date(2022, 1, 11)));
+        PatientReport open = x.controller.getCurrentPatientReport();
+        PatientReportItemValue value = new PatientReportItemValue();
+        value.setId(70L);
+        value.setInvestigationItem(new InvestigationItem());
+        value.setStrValue("stored");
+        open.getPatientReportItemValues().add(value);
+        x.storedValues.add(new Object[]{70L, "stored", null, null});
+        x.controller.setCurrentPatientReport(open);
+        value.setStrValue("typed, not saved");
+
+        visitSaveFails = true; // after the new report was opened
+        addTest(InvestigationReportType.General);
+        x.faces.messages.clear();
+        x.controller.savePatientReport();
+
+        assertTrue(open.getDataEntered(), x.faces.messages.toString());
+        assertEquals("typed, not saved", value.getStrValue());
+    }
+
+    @Test
+    void messageSaysThatTheResultCanBeLeftWhenItCouldNotBeRetired() {
+        x.valuesFail = true;
+        x.retireFails = true;
+        addTest(InvestigationReportType.General);
+        assertEquals("[The result was not added completely. Open the visit again and check the list before you try again.]",
+                x.faces.messages.toString());
+        assertEquals("my note", c.getEncounterInvestigationResult().getLobValue());
+    }
+
+    /** Shows the page of the open visit in a new browser tab. */
+    private UIViewRoot openPage() {
+        x.faces.viewRoot = new UIViewRoot();
+        renderPage(false);
+        return x.faces.viewRoot;
+    }
+
+    private void renderPage(boolean partial) {
+        x.faces.partialViewContext = new FakePartialViewContext(partial);
+        x.faces.setCurrentPhaseId(PhaseId.RENDER_RESPONSE);
+        c.getEncounterInvestigationResult();
+        x.faces.setCurrentPhaseId(PhaseId.UPDATE_MODEL_VALUES);
+    }
+
+    @Test
+    void addInTheOldTabOfAnotherVisitSavesNothing() {
+        UIViewRoot pageOfFirstVisit = openPage();
+        PatientEncounter otherVisit = visitOfAnotherPatient();
+        c.setCurrent(otherVisit);
+        UIViewRoot pageOfOtherVisit = openPage();
+        c.getEncounterInvestigationResult().setLobValue("note of the open visit");
+
+        x.faces.viewRoot = pageOfFirstVisit;
+        // The page still shows the first patient after the partial update of
+        // the first try, so the second try is refused too.
+        for (int i = 0; i < 2; i++) {
+            x.faces.messages.clear();
+            addTest(InvestigationReportType.General);
+            assertEquals("[" + OTHER_VISIT + "]", x.faces.messages.toString());
+            assertNothingIsSaved();
+            renderPage(true);
+        }
+
+        x.faces.viewRoot = pageOfOtherVisit;
+        assertNull(c.getEncounterInvestigationResult().getItemValue());
+        assertEquals("note of the open visit", c.getEncounterInvestigationResult().getLobValue());
+        x.faces.messages.clear();
+        addTest(InvestigationReportType.General);
+        assertEquals("[Investigation Report added]", x.faces.messages.toString());
+        assertSame(otherVisit, savedFindings.get(0).getEncounter());
+    }
+
+    @Test
+    void oldTabCanAddAfterItIsLoadedAgain() {
+        openPage();
+        PatientEncounter otherVisit = visitOfAnotherPatient();
+        c.setCurrent(otherVisit);
+        renderPage(false);
+        addTest(InvestigationReportType.General);
+        assertEquals("[Investigation Report added]", x.faces.messages.toString());
+        assertSame(otherVisit, savedFindings.get(0).getEncounter());
+    }
+
+    @Test
+    void pageOfTheSameVisitCanAdd() {
+        openPage();
+        c.setCurrent(visitOf(x.patient, visit.getId()));
+        addTest(InvestigationReportType.General);
+        assertEquals("[Investigation Report added]", x.faces.messages.toString());
+    }
+
+    @Test
+    void pageOfAVisitThatWasNotSavedYetCanAddAfterTheSave() {
+        visit.setId(null);
+        openPage();
+        visit.setId(20L);
+        addTest(InvestigationReportType.General);
+        assertEquals("[Investigation Report added]", x.faces.messages.toString());
     }
 
     @Test
@@ -301,8 +420,7 @@ class PatientEncounterControllerTestResultTest {
             x.faces.messages.clear();
             c.setEncounterInvestigationResult(entry);
             c.addEncounterInvestigationResults();
-            assertEquals("[The test and the note were entered for another visit. They were removed and nothing was saved. Please enter them again.]",
-                    x.faces.messages.toString());
+            assertEquals("[" + OTHER_VISIT + "]", x.faces.messages.toString());
             assertNothingIsSaved();
             assertEntryIsEmptyAndOf(visit);
         }
@@ -333,5 +451,29 @@ class PatientEncounterControllerTestResultTest {
         assertSame(otherPerson, savedFindings.get(0).getPerson());
         assertSame(other, x.savedInvestigations.get(0).getPatient());
         assertSame(otherVisit, x.savedInvestigations.get(0).getEncounter());
+    }
+
+    private static class FakePartialViewContext extends PartialViewContextWrapper {
+
+        private final boolean partial;
+
+        FakePartialViewContext(boolean partial) {
+            super(null);
+            this.partial = partial;
+        }
+
+        @Override
+        public boolean isPartialRequest() {
+            return partial;
+        }
+
+        @Override
+        public boolean isRenderAll() {
+            return false;
+        }
+
+        @Override
+        public void setPartialRequest(boolean isPartialRequest) {
+        }
     }
 }

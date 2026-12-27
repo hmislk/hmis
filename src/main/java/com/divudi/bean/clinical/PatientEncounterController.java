@@ -92,6 +92,7 @@ import javax.persistence.TemporalType;
 import com.divudi.core.util.CommonFunctions;
 import org.primefaces.model.DefaultStreamedContent;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContext;
 import javax.faces.event.PhaseId;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -921,13 +922,18 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a visit");
             return;
         }
+        if (isPageOfAnotherVisit()) {
+            // The getter did not keep the values of this page.
+            JsfUtil.addErrorMessage(RESULT_OF_ANOTHER_VISIT);
+            return;
+        }
         if (encounterInvestigationResult == null) {
             JsfUtil.addErrorMessage("Please select a test");
             return;
         }
         if (hasTestOrNote(encounterInvestigationResult) && !isSameVisit(encounterInvestigationResult.getEncounter(), current)) {
             encounterInvestigationResult = null;
-            JsfUtil.addErrorMessage("The test and the note were entered for another visit. They were removed and nothing was saved. Please enter them again.");
+            JsfUtil.addErrorMessage(RESULT_OF_ANOTHER_VISIT);
             return;
         }
         if (encounterInvestigationResult.getItemValue() == null) {
@@ -946,8 +952,7 @@ public class PatientEncounterController implements Serializable {
         result.setPatient(current.getPatient());
         result.setPerson(current.getPatient().getPerson());
 
-        PatientReport reportOpenBefore = patientReportController.getCurrentPatientReport();
-        PatientInvestigation ptIxOpenBefore = patientReportController.getCurrentPtIx();
+        Runnable openReportAgain = patientReportController.keepOpenReport();
         currentPtIx = null;
         try {
             if (result.getId() == null) {
@@ -963,16 +968,15 @@ public class PatientEncounterController implements Serializable {
             Logger.getLogger(PatientEncounterController.class.getName())
                     .log(Level.SEVERE, "Add Test Results failed", e);
             current.getClinicalFindingValues().removeIf(v -> v == result);
-            retireFailedResult(result);
-            if (patientReportController.getCurrentPatientReport() != reportOpenBefore) {
-                patientReportController.setCurrentPatientReport(reportOpenBefore);
-            }
-            patientReportController.setCurrentPtIx(ptIxOpenBefore);
+            boolean allRetired = retireFailedResult(result);
+            openReportAgain.run();
             // Keep the entries of the user for the next try.
             encounterInvestigationResult = null;
             getEncounterInvestigationResult().setItemValue(result.getItemValue());
             getEncounterInvestigationResult().setLobValue(result.getLobValue());
-            JsfUtil.addErrorMessage("The report could not be made, so the test result was not added. Please try again.");
+            JsfUtil.addErrorMessage(allRetired
+                    ? "The report could not be made, so the test result was not added. Please try again."
+                    : "The result was not added completely. Open the visit again and check the list before you try again.");
             return;
         }
 
@@ -981,6 +985,47 @@ public class PatientEncounterController implements Serializable {
         encounterInvestigationResult = null;
         JsfUtil.addSuccessMessage("Investigation Report added");
 
+    }
+
+    private static final String RESULT_OF_ANOTHER_VISIT = "The test and the note were entered for another visit. "
+            + "They were removed and nothing was saved. Please open the visit again and enter them again.";
+    /** Name of the page attribute that holds the id of the visit on the page. */
+    private static final String VISIT_OF_PAGE = "patientEncounterController.visitOfPage";
+
+    /**
+     * The open visit is in the session, so a browser tab can still show visit A
+     * after visit B is opened in another tab. Each page keeps the id of its
+     * visit in its own saved state. A partial update does not change the id,
+     * because the page then still shows the patient of visit A.
+     */
+    private void rememberVisitOfPage() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null || context.getViewRoot() == null || context.getCurrentPhaseId() != PhaseId.RENDER_RESPONSE) {
+            return;
+        }
+        PartialViewContext partial = context.getPartialViewContext();
+        if (partial != null && partial.isPartialRequest() && !partial.isRenderAll()) {
+            return;
+        }
+        Map<String, Object> attributes = context.getViewRoot().getAttributes();
+        if (current.getId() == null) {
+            attributes.remove(VISIT_OF_PAGE);
+        } else {
+            attributes.put(VISIT_OF_PAGE, current.getId());
+        }
+    }
+
+    /**
+     * True when the submitted page shows a visit that is not the open one. A
+     * page of a visit that was not saved has no id and is not checked.
+     */
+    private boolean isPageOfAnotherVisit() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null || context.getViewRoot() == null) {
+            return false;
+        }
+        Object visitOfPage = context.getViewRoot().getAttributes().get(VISIT_OF_PAGE);
+        return visitOfPage != null && !visitOfPage.equals(current.getId());
     }
 
     private static boolean hasTestOrNote(ClinicalFindingValue result) {
@@ -1034,8 +1079,11 @@ public class PatientEncounterController implements Serializable {
      * Retires what a failed "Add Test Results" saved, so that no active
      * investigation stays without a report. Each step is tried even when
      * another one fails.
+     *
+     * @return false when a step failed, so that something can still be active
      */
-    private void retireFailedResult(ClinicalFindingValue result) {
+    private boolean retireFailedResult(ClinicalFindingValue result) {
+        boolean allRetired = true;
         final String comments = "The report could not be made";
         final PatientInvestigation failedPtIx = currentPtIx;
         currentPtIx = null;
@@ -1047,12 +1095,14 @@ public class PatientEncounterController implements Serializable {
                 failedPtIx.setRetireComments(comments);
                 getPiFacade().edit(failedPtIx);
             } catch (Exception e) {
+                allRetired = false;
                 Logger.getLogger(PatientEncounterController.class.getName())
                         .log(Level.SEVERE, "Could not retire the investigation of a failed test result", e);
             }
             try {
                 patientReportController.retireReportsOfInvestigation(failedPtIx, comments);
             } catch (Exception e) {
+                allRetired = false;
                 Logger.getLogger(PatientEncounterController.class.getName())
                         .log(Level.SEVERE, "Could not retire the report of a failed test result", e);
             }
@@ -1062,10 +1112,12 @@ public class PatientEncounterController implements Serializable {
                 result.setRetired(true);
                 clinicalFindingValueFacade.edit(result);
             } catch (Exception e) {
+                allRetired = false;
                 Logger.getLogger(PatientEncounterController.class.getName())
                         .log(Level.SEVERE, "Could not retire a failed test result", e);
             }
         }
+        return allRetired;
     }
 
     public PatientInvestigation createPatientInvestigation(ClinicalFindingValue pf) {
@@ -4357,9 +4409,15 @@ public class PatientEncounterController implements Serializable {
     }
 
     public ClinicalFindingValue getEncounterInvestigationResult() {
+        getCurrent();
+        rememberVisitOfPage();
+        if (isPageOfAnotherVisit()) {
+            // Do not put the values of an old browser tab into the entry of the open visit.
+            return new ClinicalFindingValue();
+        }
         if (encounterInvestigationResult == null) {
             encounterInvestigationResult = new ClinicalFindingValue();
-            encounterInvestigationResult.setEncounter(getCurrent());
+            encounterInvestigationResult.setEncounter(current);
             encounterInvestigationResult.setClinicalFindingValueType(ClinicalFindingValueType.VisitInvestigationResult);
             if (current != null) {
                 encounterInvestigationResult.setPatient(current.getPatient());

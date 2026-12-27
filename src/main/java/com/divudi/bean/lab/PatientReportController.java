@@ -3584,6 +3584,31 @@ public class PatientReportController implements Serializable {
     }
 
     /**
+     * Keeps the report that is open now, with its values as they were loaded.
+     * To set the report again would take unsaved values as the loaded ones, and
+     * the next save would then refuse them as a change of another user.
+     *
+     * @return the action that opens this report again as it was
+     */
+    public Runnable keepOpenReport() {
+        final PatientReport report = currentPatientReport;
+        final PatientInvestigation ptIx = currentPtIx;
+        final Investigation investigation = currentReportInvestigation;
+        final Long valuesReportId = loadedValuesReportId;
+        final Map<Long, String> values = loadedValues;
+        return () -> {
+            currentPatientReport = report;
+            currentPtIx = ptIx;
+            currentReportInvestigation = investigation;
+            loadedValuesReportId = valuesReportId;
+            loadedValues = values;
+            if (report != null && report.getItem() != null) {
+                getCommonReportItemController().setCategory(report.getItem().getReportFormat());
+            }
+        };
+    }
+
+    /**
      * Records one value row as saved by this session. Call it only after the
      * row was written to the database.
      */

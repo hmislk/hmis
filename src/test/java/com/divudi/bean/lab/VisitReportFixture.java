@@ -67,6 +67,12 @@ public class VisitReportFixture {
     public final PatientFacade patientFacade;
     /** The patients in the database, by id. */
     public final Map<Long, Patient> storedPatients = new HashMap<>();
+    /** Ids of findings, investigations and reports that an edit wrote as retired. */
+    public final Set<Long> retiredByEdit = new HashSet<>();
+    /** Value rows of the open report: id, text, number, long text. */
+    public final List<Object[]> storedValues = new ArrayList<>();
+    /** Makes the edit that retires an investigation fail. */
+    public boolean retireFails;
     /** Makes the step that adds the report values fail. */
     public boolean valuesFail;
     private long nextId = 1000L;
@@ -120,6 +126,9 @@ public class VisitReportFixture {
             public void edit(PatientReport r) {
                 storedLinks.put(r.getId(), r.getPatientInvestigation());
                 editedReports.add(r.getId());
+                if (r.isRetired()) {
+                    retiredByEdit.add(r.getId());
+                }
             }
 
             @Override
@@ -157,6 +166,12 @@ public class VisitReportFixture {
 
             @Override
             public void edit(PatientInvestigation pi) {
+                if (pi.isRetired()) {
+                    if (retireFails) {
+                        throw new IllegalStateException("retire failed");
+                    }
+                    retiredByEdit.add(pi.getId());
+                }
             }
 
             @Override
@@ -204,7 +219,7 @@ public class VisitReportFixture {
         set("pirivFacade", new PatientReportItemValueFacade() {
             @Override
             public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
-                return new ArrayList<>();
+                return new ArrayList<>(storedValues);
             }
 
             @Override
