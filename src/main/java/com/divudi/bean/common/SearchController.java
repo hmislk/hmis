@@ -2032,11 +2032,16 @@ public class SearchController implements Serializable {
         Map temMap = new HashMap();
         temMap.put("toDate", getToDate());
         temMap.put("fromDate", getFromDate());
-        temMap.put("dep", getReportKeyWord().getDepartment());
 
         if (institution == null) {
+            List<Institution> collectingCentres = sessionController.getLoggableCollectingCentres();
+            if (collectingCentres == null || collectingCentres.isEmpty()) {
+                patientInvestigations = new ArrayList<>();
+                JsfUtil.addErrorMessage("You have no collecting centre to search");
+                return;
+            }
             jpql += " and b.collectingCentre in :ccs ";
-            temMap.put("ccs", sessionController.getLoggableCollectingCentres());
+            temMap.put("ccs", collectingCentres);
         } else {
             jpql += " and b.collectingCentre=:cc ";
             temMap.put("cc", institution);
