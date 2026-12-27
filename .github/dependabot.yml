@@ -32,6 +32,9 @@ updates:
       # 1.13.0 and later need Maven 3.9; some build machines use Maven 3.8
       - dependency-name: "org.codehaus.mojo:extra-enforcer-rules"
         versions: [">=1.13.0"]
+      # 3.7.0 and later need Maven 3.9 (pom prerequisite); the qa2 runner builds with Maven older than 3.9
+      - dependency-name: "org.apache.maven.plugins:maven-surefire-plugin"
+        versions: [">=3.7.0"]
     groups:
       # All Jackson artifacts share ${jackson.version} in pom.xml and must move together
       jackson:

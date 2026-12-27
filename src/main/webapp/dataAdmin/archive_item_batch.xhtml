@@ -18,7 +18,10 @@
 
                     <p:panel>
                         <f:facet name="header">
-                            <h:outputLabel value="Archive Expired Zero-Stock ItemBatch Records" />
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputText styleClass="fa fa-archive" />
+                                <h:outputText value="Archive Expired Zero-Stock ItemBatch Records" />
+                            </div>
                         </f:facet>
 
                         <p:messages id="messages" showDetail="true" closable="true" />
@@ -47,17 +50,19 @@
                                     </p:panelGrid>
 
                                     <f:facet name="footer">
-                                        <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
-                                                         class="ui-button-info m-1"
-                                                         action="#{itemBatchArchivalController.preview}"
-                                                         update="archiveForm"
-                                                         disabled="#{itemBatchArchivalController.tracker.running}" />
-                                        <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
-                                                         class="ui-button-success m-1"
-                                                         action="#{itemBatchArchivalController.run}"
-                                                         update="archiveForm"
-                                                         disabled="#{itemBatchArchivalController.statusPollActive}"
-                                                         onclick="if(#{itemBatchArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
+                                        <div class="d-flex justify-content-end gap-2">
+                                            <p:commandButton id="previewBtn" value="Preview Count" icon="fa fa-search" title="Count the rows that the archive would move"
+                                                             class="ui-button-secondary"
+                                                             action="#{itemBatchArchivalController.preview}"
+                                                             update="archiveForm"
+                                                             disabled="#{itemBatchArchivalController.tracker.running}" />
+                                            <p:commandButton id="runBtn" value="Run" icon="fa fa-play" title="Run the archive with the settings above"
+                                                             class="ui-button-success" style="min-width:120px"
+                                                             action="#{itemBatchArchivalController.run}"
+                                                             update="archiveForm"
+                                                             disabled="#{itemBatchArchivalController.statusPollActive}"
+                                                             onclick="if(#{itemBatchArchivalController.statusPollActive}) return false; return confirm('Run archive now? Non-dry-run moves ItemBatch and Stock rows out of the live tables.');" />
+                                        </div>
                                     </f:facet>
                                 </p:panel>
 
@@ -87,40 +92,20 @@
                                     </p:panelGrid>
                                 </p:panel>
 
-                                <p:panel header="Last Result"
-                                         rendered="#{itemBatchArchivalController.lastResult ne null and not itemBatchArchivalController.tracker.running}">
-                                    <p:panelGrid columns="2" layout="tabular" class="w-100">
-                                        <h:outputLabel value="Mode" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.dryRun ? 'Dry run' : 'Live run'}" />
+                                <p:panel id="lastLiveResultPanel" header="Last Live Run"
+                                         rendered="#{not itemBatchArchivalController.tracker.running}">
+                                    <ui:include src="/dataAdmin/archive_result_details.xhtml">
+                                        <ui:param name="archiveResult" value="#{itemBatchArchivalController.lastLiveResult}" />
+                                        <ui:param name="emptyText" value="No live run since the server started." />
+                                    </ui:include>
+                                </p:panel>
 
-                                        <h:outputLabel value="Candidates" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.candidateCount}" />
-
-                                        <h:outputLabel value="Archived" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.archivedCount}" />
-
-                                        <h:outputLabel value="Batches Run" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.batchesRun}" />
-
-                                        <h:outputLabel value="Reached Batch Limit" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.reachedBatchLimit ? 'Yes' : 'No'}" />
-
-                                        <h:outputLabel value="Started" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.startedAt}">
-                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-                                        </h:outputText>
-
-                                        <h:outputLabel value="Ended" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.endedAt}">
-                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
-                                        </h:outputText>
-
-                                        <h:outputLabel value="Duration (ms)" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.durationMillis}" />
-
-                                        <h:outputLabel value="Message" />
-                                        <h:outputText value="#{itemBatchArchivalController.lastResult.message}" />
-                                    </p:panelGrid>
+                                <p:panel id="lastDryRunResultPanel" header="Last Dry Run"
+                                         rendered="#{not itemBatchArchivalController.tracker.running}" styleClass="mt-2">
+                                    <ui:include src="/dataAdmin/archive_result_details.xhtml">
+                                        <ui:param name="archiveResult" value="#{itemBatchArchivalController.lastDryRunResult}" />
+                                        <ui:param name="emptyText" value="No dry run since the server started." />
+                                    </ui:include>
                                 </p:panel>
 
                                 <p:panel header="Preview"

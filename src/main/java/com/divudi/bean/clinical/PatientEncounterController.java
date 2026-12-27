@@ -856,17 +856,19 @@ public class PatientEncounterController implements Serializable {
             }
             fileName += "_" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm").format(new Date()) + ".docx";
 
-            // Create StreamedContent
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(outputStream.toByteArray());
+            // Create StreamedContent. Make a new stream for each read,
+            // so that a second read does not get a used stream.
+            byte[] documentBytes = outputStream.toByteArray();
             return DefaultStreamedContent.builder()
                     .name(fileName)
                     .contentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                    .stream(() -> inputStream)
+                    .stream(() -> new ByteArrayInputStream(documentBytes))
                     .build();
 
         } catch (IOException e) {
+            Logger.getLogger(PatientEncounterController.class.getName())
+                    .log(Level.SEVERE, "Error generating Word document", e);
             JsfUtil.addErrorMessage("Error generating Word document: " + e.getMessage());
-            e.printStackTrace();
             return null;
         }
     }

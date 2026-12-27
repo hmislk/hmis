@@ -1,0 +1,37 @@
+{
+ "case": "special-orders-control-number",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "special-orders-control-number",
+   "address": "POST /api/middleware/test_orders_for_sample_requests",
+   "response": {"status": 500, "contentType": "application/json", "body": "Patient sample not found"},
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM indiko", "component": "MWSIM indiko main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM indiko",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

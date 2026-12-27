@@ -6927,7 +6927,7 @@ public class ReportController implements Serializable, ControllerWithReportFilte
     }
 
     public String navigateToExpiryItem() {
-
+        pharmacyReportController.initExpiryReportDefaults();
         return "/reports/inventoryReports/expiry_item?faces-redirect=true";
     }
 

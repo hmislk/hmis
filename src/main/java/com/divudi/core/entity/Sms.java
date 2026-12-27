@@ -20,6 +20,7 @@ import javax.persistence.Id;
 import javax.persistence.Lob;
 import javax.persistence.ManyToOne;
 import javax.persistence.Temporal;
+import javax.persistence.Transient;
 
 /**
  *
@@ -53,6 +54,9 @@ public class Sms implements Serializable {
     private MessageType smsType;
     //Sending Properties
     private Boolean sentSuccessfully;
+    /** Not saved. Set by the gateway call: no answer came, so delivery is not known (#27097). */
+    @Transient
+    private boolean deliveryNotKnown;
     private boolean pending;
     @Temporal(javax.persistence.TemporalType.DATE)
     private Date sentAt;
@@ -240,6 +244,14 @@ public class Sms implements Serializable {
 
     public void setSmsType(MessageType smsType) {
         this.smsType = smsType;
+    }
+
+    public boolean isDeliveryNotKnown() {
+        return deliveryNotKnown;
+    }
+
+    public void setDeliveryNotKnown(boolean deliveryNotKnown) {
+        this.deliveryNotKnown = deliveryNotKnown;
     }
 
     public Boolean getSentSuccessfully() {

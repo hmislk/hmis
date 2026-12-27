@@ -29,7 +29,9 @@ public enum RequestType {
     PHARMACY_RETAIL_SALE_RETURN_APPROVAL("Pharmacy Retail Sale Return Approval", RequestCategory.APROVEL, "PH-RET-APV"),
     PHARMACY_STOCK_QTY_ADJUSTMENT_APPROVAL("Pharmacy Stock Quantity Adjustment Approval", RequestCategory.APROVEL, "PH-QTY-APV"),
     PHARMACY_PRICE_ADJUSTMENT_APPROVAL("Pharmacy Price Adjustment Approval", RequestCategory.APROVEL, "PH-PRC-APV"),
-    PHARMACY_EXPIRY_DATE_ADJUSTMENT_APPROVAL("Pharmacy Expiry Date Adjustment Approval", RequestCategory.APROVEL, "PH-EXP-APV");
+    PHARMACY_EXPIRY_DATE_ADJUSTMENT_APPROVAL("Pharmacy Expiry Date Adjustment Approval", RequestCategory.APROVEL, "PH-EXP-APV"),
+    // Record of a GRN sent back for correction. It needs no approval.
+    GRN_SEND_BACK("GRN Send Back", RequestCategory.EDIT, "GRN-SB");
     
     private final String displayName;
     private final RequestCategory category;

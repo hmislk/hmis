@@ -58,11 +58,11 @@
 
                                         </div>
                                         <div class="d-flex align-items-center w-100">
-                                            <p:commandButton value="Today" action="#{bookingControllerViewScopeMonth.addToDayToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+1" action="#{bookingControllerViewScopeMonth.addSingleDateToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+2" action="#{bookingControllerViewScopeMonth.addTwoDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+7" action="#{bookingControllerViewScopeMonth.addSevenDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
-                                            <p:commandButton value="+1 Month" action="#{bookingControllerViewScopeMonth.addMonthNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-day" value="Today" action="#{bookingControllerViewScopeMonth.addToDayToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-plus" value="+1" action="#{bookingControllerViewScopeMonth.addSingleDateToToDateNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-plus" value="+2" action="#{bookingControllerViewScopeMonth.addTwoDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar-week" value="+7" action="#{bookingControllerViewScopeMonth.addSevenDaysNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
+                                            <p:commandButton icon="fa fa-calendar" value="+1 Month" action="#{bookingControllerViewScopeMonth.addMonthNew()}" ajax="false" class="mx-1 ui-button-info" ></p:commandButton>
                                         </div>
                                     </div>
 
@@ -360,7 +360,7 @@
                                                             #{ps.person.mobile}
                                                         </p:column>
                                                         <p:column>
-                                                            <p:commandButton 
+                                                            <p:commandButton class="ui-button-secondary" icon="fa fa-check" 
                                                                 action="#{bookingControllerViewScopeMonth.selectQuickOneFromQuickSearchPatient}" 
                                                                 id="btnSelectPt"
                                                                 process="btnSelectPt tblPatients"
@@ -675,8 +675,8 @@
                                                     <ui:repeat  value="#{bookingControllerViewScopeMonth.itemsAddedToBooking}" var="item" rendered="#{not empty bookingControllerViewScopeMonth.itemsAddedToBooking}">
                                                         <div class="row">
                                                             <div class="d-flex justify-content-between align-items-center my-2">
-                                                                <h6>#{item.name}</h6>
-                                                                <h6>#{item.itemFee.fee}</h6>
+                                                                <h:outputText value="#{item.name}" styleClass="fw-bold mx-2" />
+                                                                <h:outputText value="#{item.itemFee.fee}" styleClass="fw-bold mx-2" />
                                                                 <p:commandButton 
                                                                     id="btnRemoveAdditem" 
                                                                     icon="fas fa-trash" 
@@ -774,7 +774,7 @@
 
                                                 <h:outputLabel value="Foriegner"/>
                                                 <h:panelGroup id="gpLocalForeign"  class="col-md-6" rendered="#{configOptionApplicationController.getBooleanValueByKey('Show Mark Foreigner and Mark Local Buttons in Billing', true)}">
-                                                    <p:commandButton 
+                                                    <p:commandButton class="ui-button-secondary" icon="fa fa-globe" 
                                                         value="Mark Foreigner" 
                                                         action="#{bookingControllerViewScopeMonth.markAsForeigner}" 
                                                         rendered="#{!bookingControllerViewScopeMonth.foriegn}" 
@@ -782,7 +782,7 @@
                                                         update="gpLocalForeign totalsPanel panelBookingDetails gdManageBookings" 
                                                         >
                                                     </p:commandButton>
-                                                    <p:commandButton 
+                                                    <p:commandButton class="ui-button-secondary" icon="fa fa-home" 
                                                         value="Mark Local" 
                                                         action="#{bookingControllerViewScopeMonth.markAsLocal}" 
                                                         rendered="#{bookingControllerViewScopeMonth.foriegn}" 
@@ -1048,7 +1048,7 @@
                                                 <p:panelGrid columns="1" rendered="#{bookingControllerViewScopeMonth.paymentMethod eq 'MultiplePaymentMethods'}">
                                                     <p:row>
                                                         <p:column>
-                                                            <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" class="w-100" />
+                                                            <pa:multiple_payment_methods controller="#{bookingControllerViewScopeMonth}" paymentMethods="#{bookingControllerViewScopeMonth.settleSplitPaymentMethods}" class="w-100" />
                                                         </p:column>
                                                     </p:row>
                                                 </p:panelGrid>
@@ -1062,9 +1062,9 @@
                                                                     <div class="row">
                                                                         <div class="col-12 d-flex">
                                                                             <p:autoComplete id="creditCompany" class="w-100 -mx-2" inputStyleClass="form-control" forceSelection="true"
-                                                                                            value="#{bookingControllerViewScopeMonthMonth.creditCompany}" completeMethod="#{creditCompanyController.completeCredit}" var="ix"
+                                                                                            value="#{bookingControllerViewScopeMonth.creditCompany}" completeMethod="#{creditCompanyController.completeCredit}" var="ix"
                                                                                             minQueryLength="4" placeholder="Company (Type at least 4 letters to search)" itemLabel="#{ix.name}" itemValue="#{ix}" size="10">
-                                                                                <f:ajax event="itemSelect" listener="#{bookingControllerViewScopeMonth.calTotals()}" execute="@this" render=":#{p:resolveFirstComponentWithId('paymentDetails',view).clientId}" />
+                                                                                <f:ajax event="itemSelect" execute="@this" />
                                                                             </p:autoComplete>
                                                                             <p:commandLink id="btnAddNewCreditCom" value="(+)" class="mx-3 mt-1" title="Add New Credit Company"
                                                                                            ajax="false" action="#{navigationController.navigateToCreditCompany()}" actionListener="#{creditCompanyController.prepareAdd()}" />
@@ -1289,12 +1289,12 @@
                                             <p:outputLabel id="lblQuaD" value="Qualification" ></p:outputLabel>
                                             <p:inputText autocomplete="off" id="txtQuaD" value="#{doctorController.current.qualification}"  ></p:inputText>   
 
-                                            <p:commandButton 
+                                            <p:commandButton icon="fa fa-save" 
                                                 id="btnDocSave" 
                                                 value="Add New" 
                                                 ajax="false"
                                                 process="btnDocSave panDoc" 
-                                                update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="buttons" oncomplete="dlg.hide();">
+                                                update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="ui-button-success" oncomplete="dlg.hide();">
                                             </p:commandButton>
                                         </h:panelGrid>  
                                     </p:dialog> 

@@ -64,4 +64,37 @@ class ChannelSettleDefaultMethodRulesTest {
         cancelled.setCancelled(true);
         assertFalse(BookingControllerViewScopeMonth.isUnpaidCreditBooking(cancelled));
     }
+
+    private static final String MANAGE_BY_MONTH = "/channel/manage_booking_by_month.xhtml";
+
+    @Test
+    void settleTotalsAreForTheByMonthManagePageOnly() {
+        Bill unpaid = booking(BillType.ChannelOnCall);
+        assertTrue(BookingControllerViewScopeMonth.needsSettleTotals(MANAGE_BY_MONTH, unpaid));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals("/channel/channel_booking_by_month.xhtml", unpaid));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals("/channel/session_instance_by_month.xhtml", unpaid));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals("/channel/manage_booking_by_date.xhtml", unpaid));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals(null, unpaid));
+    }
+
+    @Test
+    void settledCancelledOrNewBookingGetsNoSettleTotals() {
+        Bill settled = booking(BillType.ChannelOnCall);
+        settled.setPaidAmount(1500.0);
+        Bill cancelled = booking(BillType.ChannelOnCall);
+        cancelled.setCancelled(true);
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals(MANAGE_BY_MONTH, settled));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals(MANAGE_BY_MONTH, cancelled));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals(MANAGE_BY_MONTH, new BilledBill()));
+        assertFalse(BookingControllerViewScopeMonth.needsSettleTotals(MANAGE_BY_MONTH, null));
+    }
+
+    @Test
+    void balanceIsZeroWhileTheNetTotalIsNotKnown() {
+        assertEquals(0.0, BookingControllerViewScopeMonth.cashBalanceOf(null, 2000.0));
+        // The page shows the opposite sign: 500 change.
+        assertEquals(-500.0, BookingControllerViewScopeMonth.cashBalanceOf(1500.0, 2000.0));
+        assertEquals(1500.0, BookingControllerViewScopeMonth.cashBalanceOf(1500.0, 0.0));
+        assertEquals(-2000.0, BookingControllerViewScopeMonth.cashBalanceOf(0.0, 2000.0));
+    }
 }

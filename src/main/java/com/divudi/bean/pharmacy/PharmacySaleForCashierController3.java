@@ -18,6 +18,7 @@ import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SearchController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.TokenController;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.membership.MembershipSchemeController;
 import com.divudi.bean.membership.PaymentSchemeController;
@@ -2966,7 +2967,7 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
                     JsfUtil.addErrorMessage("Please enter the paid amount");
                     return true;
                 }
-                if (cashPaid < getPreBill().getNetTotal()) {
+                if (!CashTenderCheck.isTenderEnough(cashPaid, getPreBill().getNetTotal())) {
                     JsfUtil.addErrorMessage("Please select tendered amount correctly");
                     return true;
                 }

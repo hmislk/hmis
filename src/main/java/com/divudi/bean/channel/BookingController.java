@@ -85,6 +85,7 @@ import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.SessionInstanceFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.SessionBookingLock;
+import com.divudi.service.channel.ChannelMoveRefusedException;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -127,6 +128,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     private StaffFacade staffFacade;
     @EJB
     private com.divudi.service.ChannelService channelService;
+    @EJB
+    private com.divudi.service.channel.ChannelMoveService channelMoveService;
     @EJB
     private ServiceSessionFacade serviceSessionFacade;
     @EJB
@@ -751,7 +754,9 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         }
 
         if (selectedBillSession.getReferenceBillSession() == null) {
-            createBillSessionForReschedule(selectedBillSession, getSelectedSessionInstanceForRechedule());
+            if (!moveUnderLock(selectedBillSession, getSelectedSessionInstanceForRechedule())) {
+                return;
+            }
             JsfUtil.addSuccessMessage("Reschedule Successfully");
             sendSmsOnChannelBookingReschedule();
         } else {
@@ -823,17 +828,42 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         sessionInstanceFacade.edit(selectedSessionInstance);
     }
 
-    private void createBillSessionForReschedule(BillSession bs, SessionInstance si) {
+    /**
+     * Moves the booking in one transaction under a row lock on the old booking. It is read again
+     * under the lock and refused when it is already moved. The page copy is never saved; it only
+     * shows the result. The counts are recounted after the commit.
+     */
+    private boolean moveUnderLock(BillSession selected, SessionInstance si) {
+        boolean done;
+        // Lock order: session-booking lock, then the move transaction (booking Bill row, then BillSession row).
+        // The session-booking lock is released only after the move has committed (#27187).
+        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(si)) {
+            done = channelMoveService.moveOnce(selected.getId(), (lockedBill, fresh) -> createBillSessionForReschedule(lockedBill, fresh, si));
+        } catch (ChannelMoveRefusedException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return false;
+        }
+        if (!done) {
+            return false;
+        }
+        selected.setRecheduledSession(true);
+        selected.setReferenceBillSession(recheduledBillSession);
+        selected.setRescheduledToBillSession(recheduledBillSession);
+        recountSessionsAfterMove(selected.getSessionInstance(), si);
+        return true;
+    }
+
+    private boolean createBillSessionForReschedule(Bill lockedBill, BillSession bs, SessionInstance si) {
         BillSession newBillSession = new BillSession();
         if (bs == null) {
-            return;
+            return false;
         }
         if (si == null) {
-            return;
+            return false;
         }
 
         newBillSession.copy(bs);
-        newBillSession.setBill(bs.getBill());
+        newBillSession.setBill(lockedBill);
         newBillSession.setBillItem(bs.getBillItem());
         newBillSession.setReferenceBillSession(bs);
         newBillSession.setRescheduledFromBillSession(bs);
@@ -848,14 +878,14 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
-        try (SessionBookingLock.Hold hold = SessionBookingLock.acquire(getSelectedSessionInstanceForRechedule())) {
+        { // the session-booking lock is held by moveUnderLock until the move has committed (#27187)
             Integer count = null;
             boolean reservedSession;
 
-            if (selectedBillSession.isReservedBooking()) {
+            if (bs.isReservedBooking()) {
                 if (lastSessionReservedNumbers.isEmpty()) {
                     JsfUtil.addErrorMessage("No Reserved Numbers FInd !");
-                    return;
+                    return false;
                 }
                 for (Integer rn : lastSessionReservedNumbers) {
                     if (bs.getSerialNo() == rn) {
@@ -882,7 +912,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
         recheduledBillSession = newBillSession;
-        recountSessionsAfterMove(bs.getSessionInstance(), si);
+        return true;
     }
 
     // After a move the list must show the right P and B at once (#27090). A failed recount is logged and never undoes the move.

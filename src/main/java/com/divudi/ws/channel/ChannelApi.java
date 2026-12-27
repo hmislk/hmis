@@ -74,12 +74,12 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Random;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Collectors;
@@ -952,14 +952,21 @@ public class ChannelApi {
         }
     }
 
-    private boolean validateForeignStatus(String status) {
-        if (Integer.parseInt(status) == 1) {
+    // The request map can hold a boolean or a number, not only a string.
+    static String readPatientValue(Map<?, ?> patient, String key) {
+        Object value = patient.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    static boolean validateForeignStatus(String status) {
+        String value = status == null ? "" : status.trim();
+        if ("1".equals(value) || "true".equalsIgnoreCase(value)) {
             return true;
-        } else if (Integer.parseInt(status) == 0) {
-            return false;
-        } else {
-            throw new ValidationException("Foreigner Status : ", "Invalid patient status(Foreign/Local) data.");
         }
+        if ("0".equals(value) || "false".equalsIgnoreCase(value)) {
+            return false;
+        }
+        throw new ValidationException("Foreigner Status : ", "Invalid patient status(Foreign/Local) data.");
     }
 
     private void validatePhoneNumber(String patientPhoneNo) {
@@ -1160,7 +1167,7 @@ public class ChannelApi {
         boolean isForeigner = false;
         String patientPhoneNo = patientDetails.get("teleNo");
         String patientName = patientDetails.get("patientName");
-        String patientType = patientDetails.get("foreign");
+        String patientType = readPatientValue(patientDetails, "foreign");
         String patientTitle = patientDetails.get("title");
         String nic = patientDetails.get("nid");
         String clientsReferanceNo = patientDetails.get("clientRefNumber");
@@ -2437,29 +2444,41 @@ public class ChannelApi {
             return Response.status(Response.Status.UNAUTHORIZED).entity(response.toString()).build();
         }
 
-        List<ApiKey> apiKeyList = channelService.listApiKeysForUser(user);
+        Map<String, String> response = tokenKeyReply(user, userName);
 
-        if (apiKeyList != null && !apiKeyList.isEmpty()) {
-            Random rand = new Random();
-            int size = apiKeyList.size();
-            ApiKey apiKey = apiKeyList.get(rand.nextInt(size));
-            Map<String, String> response = new HashMap();
-            response.put("key", apiKey.getKeyType().toString());
-            response.put("value", apiKey.getKeyValue());
-            response.put("userName", userName);
-            response.put("expiryDate", apiKey.getDateOfExpiary().toString());
-
-            return Response.status(Response.Status.ACCEPTED).entity(response).build();
+        if (response == null) {
+            JSONObject error = commonFunctionToErrorResponse("Ask the hospital to create an API key");
+            return Response.status(Response.Status.NOT_ACCEPTABLE).entity(error.toString()).build();
         }
-
-        ApiKey apiKey = channelService.createNewApiKeyForApiResponse(user);
-        Map<String, String> response = new HashMap<>();
-        response.put("key", apiKey.getKeyType().toString());
-        response.put("value", apiKey.getKeyValue());
-        response.put("userName", userName);
 
         return Response.status(Response.Status.ACCEPTED).entity(response).build();
 
+    }
+
+    // Hardening. The reply for a user whose password was accepted, or null when no key may be given.
+    Map<String, String> tokenKeyReply(WebUser user, String userName) {
+        // An account that is not activated has no usable key.
+        List<ApiKey> tokenKeys = user.isActivated()
+                ? channelService.listTokenApiKeysForUser(user)
+                : Collections.emptyList();
+
+        Map<String, String> response = new HashMap<>();
+        ApiKey apiKey = ChannelService.findUsableTokenKey(tokenKeys, new Date());
+
+        if (apiKey != null) {
+            response.put("expiryDate", apiKey.getDateOfExpiary().toString());
+        } else {
+            ApiKey previous = ChannelService.findPreviousTokenKey(tokenKeys);
+            if (previous == null) {
+                return null;
+            }
+            apiKey = channelService.createNewApiKeyForApiResponse(user, previous.getInstitution());
+        }
+
+        response.put("key", apiKey.getKeyType().toString());
+        response.put("value", apiKey.getKeyValue());
+        response.put("userName", userName);
+        return response;
     }
 
 //    /sessions/DR0001
@@ -2523,7 +2542,7 @@ public class ChannelApi {
                 for (ServiceSession s : sessions) {
                     object = new JSONObject();
                     object.put("session_id", s.getId());
-                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "YYYY-MM-dd"));
+                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "yyyy-MM-dd"));
                     object.put("session_starting_time", CommonFunctions.getTimeFormat24(s.getStartingTime()));
                     object.put("session_ending_time", CommonFunctions.getTimeFormat24(s.getEndingTime()));
                     object.put("session_max_no", s.getMaxNo());
@@ -2957,7 +2976,7 @@ public class ChannelApi {
                 for (ServiceSession s : sessions) {
                     object = new JSONObject();
                     object.put("session_id", s.getId());
-                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "YYYY-MM-dd"));
+                    object.put("session_date", CommonFunctions.formatDate(s.getSessionDate(), "yyyy-MM-dd"));
                     object.put("session_starting_time", CommonFunctions.getTimeFormat24(s.getStartingTime()));
                     object.put("session_ending_time", CommonFunctions.getTimeFormat24(s.getEndingTime()));
                     object.put("session_max_no", s.getMaxNo());
@@ -3347,7 +3366,7 @@ public class ChannelApi {
                 map.put("bill_patient_name", billObjects.get(0).getBill().getPatient().getPerson().getName());
                 map.put("bill_phone", billObjects.get(0).getBill().getPatient().getPerson().getPhone());
                 map.put("bill_doc_name", billObjects.get(0).getBill().getStaff().getPerson().getName());
-                map.put("bill_session_date", CommonFunctions.formatDate(billObjects.get(0).getBill().getSingleBillSession().getSessionDate(), "YYYY-MM-dd"));
+                map.put("bill_session_date", CommonFunctions.formatDate(billObjects.get(0).getBill().getSingleBillSession().getSessionDate(), "yyyy-MM-dd"));
                 map.put("bill_session_start_time", CommonFunctions.getTimeFormat24(billObjects.get(0).getBill().getSingleBillSession().getServiceSession().getStartingTime()));
                 map.put("bill_created_at", CommonFunctions.getDateTimeFormat24(billObjects.get(0).getBill().getCreatedAt()));
                 map.put("bill_total", CommonFunctions.getDouble(billObjects.get(0).getBill().getNetTotal()));
@@ -3398,7 +3417,7 @@ public class ChannelApi {
                 map.put("bill_patient_name", o.getBill().getPatient().getPerson().getName());
                 map.put("bill_phone", o.getBill().getPatient().getPerson().getPhone());
                 map.put("bill_doc_name", o.getBill().getStaff().getPerson().getName());
-                map.put("bill_session_date", CommonFunctions.formatDate(o.getBill().getSingleBillSession().getSessionDate(), "YYYY-MM-dd"));
+                map.put("bill_session_date", CommonFunctions.formatDate(o.getBill().getSingleBillSession().getSessionDate(), "yyyy-MM-dd"));
                 map.put("bill_session_start_time", CommonFunctions.getTimeFormat24(o.getBill().getSingleBillSession().getServiceSession().getStartingTime()));
                 map.put("bill_created_at", CommonFunctions.getDateTimeFormat24(o.getBill().getCreatedAt()));
                 map.put("bill_total", CommonFunctions.getDouble(o.getBill().getNetTotal() + o.getBill().getVat()));

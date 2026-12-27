@@ -1,0 +1,426 @@
+{
+ "analyzerTypes": {
+  "Sysmex_XS_Series": {
+   "cases": [
+    "results-sysmex-xs-series"
+   ]
+  },
+  "Dimension_Clinical_Chemistry_System": {
+   "cases": [
+    "results-dimension"
+   ],
+   "note": "The program sends this analyzer to mwapi.xhtml: see the mwapi-dimension cases."
+  },
+  "Gallery_Indiko": {
+   "cases": [
+    "results-gallery-indiko"
+   ],
+   "note": "No program was found that sends it. The case is derived."
+  },
+  "Celltac_MEK": {
+   "cases": [
+    "results-celltac-mek"
+   ],
+   "note": "No program was found that sends it. The case is derived."
+  },
+  "BA400": {
+   "cases": [
+    "results-ba400"
+   ],
+   "note": "The program sends this analyzer to limsProcessAnalyzerMessage: see the limsmw-oul cases."
+  },
+  "IndikoPlus": {
+   "cases": [
+    "results-indiko-plus",
+    "orders-indiko-plus"
+   ]
+  },
+  "BioRadD10": {
+   "cases": [
+    "results-bio-rad-d10"
+   ],
+   "note": "The programs send this analyzer to /observation: see the observation cases."
+  },
+  "MindrayBC5150": {
+   "cases": [
+    "results-mindray-bc5150"
+   ]
+  },
+  "MindrayCL1000i": {
+   "cases": [
+    "results-mindray-cl1000i-astm",
+    "results-mindray-cl1000i-hl7",
+    "orders-mindray-cl1000i-astm",
+    "orders-mindray-cl1000i-hl7"
+   ]
+  },
+  "SmartLytePlus": {
+   "cases": [
+    "results-smartlyte-plus"
+   ]
+  },
+  "SwelabLumi": {
+   "cases": [
+    "results-swelab-lumi"
+   ]
+  },
+  "HumaCount5D": {
+   "cases": [
+    "results-humacount5d",
+    "results-humacount5d-second-value"
+   ]
+  },
+  "HumaLyte": {
+   "cases": [
+    "results-humalyte"
+   ]
+  },
+  "HumaStar600": {
+   "cases": [
+    "results-humastar600"
+   ]
+  },
+  "MaglumiX3HL7": {
+   "cases": [
+    "results-maglumi-ccmw",
+    "results-maglumi-x3",
+    "orders-maglumi"
+   ]
+  },
+  "XL_200": {
+   "cases": [
+    "results-xl-200",
+    "orders-xl-200",
+    "orders-xl-200-with-codes"
+   ]
+  },
+  "AIA_360": {
+   "cases": [
+    "results-aia-360"
+   ],
+   "note": "No program was found that sends it. The case is derived."
+  },
+  "AutoLumo": {
+   "cases": [
+    "results-autolumo-cmd5-patient",
+    "results-autolumo-cmd5-no-patient",
+    "results-autolumo-cmd7",
+    "orders-autolumo"
+   ]
+  }
+ },
+ "addresses": {
+  "/api/middleware/test_results": {
+   "cases": [
+    "results-indiko-plus"
+   ]
+  },
+  "/api/middleware/test_orders_for_sample_requests": {
+   "cases": [
+    "orders-indiko-plus"
+   ]
+  },
+  "/api/limsmw/observation": {
+   "cases": [
+    "observation-d10-a1c"
+   ]
+  },
+  "/api/limsmw/sysmex": {
+   "cases": [
+    "sysmex-tcpip-full-count"
+   ]
+  },
+  "/api/limsmw/limsProcessAnalyzerMessage": {
+   "cases": [
+    "limsmw-oul-r22-ba400"
+   ]
+  },
+  "/api/limsmw/login": {
+   "cases": [
+    "limsmw-login"
+   ]
+  },
+  "/faces/requests/mwapi.xhtml": {
+   "cases": [
+    "mwapi-dimension-result",
+    "mwapi-sysmex-255-bytes"
+   ]
+  }
+ },
+ "requestFormats": {
+  "test_results, one value for each call": {
+   "cases": [
+    "results-humacount5d",
+    "results-humacount5d-second-value",
+    "results-mindray-bc5150",
+    "results-swelab-lumi"
+   ]
+  },
+  "test_results, Sysmex XS": {
+   "cases": [
+    "results-sysmex-xs-series"
+   ]
+  },
+  "test_results, Indiko Plus and ccmw-maglumi": {
+   "cases": [
+    "results-indiko-plus",
+    "results-maglumi-ccmw"
+   ]
+  },
+  "test_results, Maglumi X3": {
+   "cases": [
+    "results-maglumi-x3"
+   ]
+  },
+  "test_results, CL-1000i ASTM": {
+   "cases": [
+    "results-mindray-cl1000i-astm"
+   ]
+  },
+  "test_results, CL-1000i HL7": {
+   "cases": [
+    "results-mindray-cl1000i-hl7"
+   ]
+  },
+  "test_results, AutoLumo command 5": {
+   "cases": [
+    "results-autolumo-cmd5-patient",
+    "results-autolumo-cmd5-no-patient"
+   ]
+  },
+  "test_results, AutoLumo command 7": {
+   "cases": [
+    "results-autolumo-cmd7"
+   ]
+  },
+  "test_results, XL 200": {
+   "cases": [
+    "results-xl-200"
+   ]
+  },
+  "test_results, SmartLyte Plus and HumaLyte": {
+   "cases": [
+    "results-smartlyte-plus",
+    "results-humalyte"
+   ]
+  },
+  "test_results, HumaStar 600": {
+   "cases": [
+    "results-humastar600"
+   ]
+  },
+  "orders with empty test id": {
+   "cases": [
+    "orders-indiko-plus",
+    "orders-maglumi",
+    "orders-mindray-cl1000i-astm"
+   ]
+  },
+  "orders with the sample number as test id": {
+   "cases": [
+    "orders-mindray-cl1000i-hl7",
+    "orders-xl-200"
+   ]
+  },
+  "orders with no test id": {
+   "cases": [
+    "orders-autolumo"
+   ]
+  },
+  "orders with test codes": {
+   "cases": [
+    "orders-xl-200-with-codes"
+   ]
+  },
+  "observation": {
+   "cases": [
+    "observation-d10-a1c",
+    "observation-d10-peak-time",
+    "observation-d10-peak-height",
+    "observation-d10-peak-area",
+    "observation-d10-peak-areapct",
+    "observation-d10-peak-total-area",
+    "observation-d10-header-number",
+    "observation-d10-header-text",
+    "observation-d10-chromatogram"
+   ]
+  },
+  "limsProcessAnalyzerMessage, OUL^R22": {
+   "cases": [
+    "limsmw-oul-r22-ba400",
+    "limsmw-oul-r22-name-and-number"
+   ]
+  },
+  "limsProcessAnalyzerMessage, QBP^Q11": {
+   "cases": [
+    "limsmw-qbp-q11-ba400"
+   ]
+  },
+  "limsProcessAnalyzerMessage, ASTM text": {
+   "cases": [
+    "limsmw-astm-text"
+   ]
+  },
+  "login": {
+   "cases": [
+    "limsmw-login"
+   ]
+  },
+  "sysmex, ASTM text": {
+   "cases": [
+    "sysmex-tcpip-full-count"
+   ]
+  },
+  "mwapi, Dimension": {
+   "cases": [
+    "mwapi-dimension-result",
+    "mwapi-dimension-query",
+    "mwapi-dimension-poll-ready",
+    "mwapi-dimension-calibration",
+    "mwapi-dimension-request-acceptance"
+   ]
+  },
+  "mwapi, SysMex": {
+   "cases": [
+    "mwapi-sysmex-255-bytes",
+    "mwapi-sysmex-191-bytes"
+   ]
+  },
+  "library v1.0.0": {
+   "cases": [
+    "library-v1.0.0"
+   ]
+  },
+  "library v1.0.1 to 1.0.6": {
+   "cases": [
+    "library-v1.0.1-to-1.0.6"
+   ]
+  },
+  "library 1.0.7 and 1.0.8": {
+   "cases": [
+    "library-1.0.7-1.0.8"
+   ]
+  },
+  "library 1.0.9": {
+   "cases": [
+    "library-1.0.9"
+   ]
+  },
+  "library 1.1.0": {
+   "cases": [
+    "library-1.1.0"
+   ]
+  },
+  "library 1.1.1 to 1.1.3": {
+   "cases": [
+    "library-1.1.1-to-1.1.3"
+   ]
+  },
+  "library 1.1.4": {
+   "cases": [
+    "results-indiko-plus"
+   ]
+  }
+ },
+ "specialCases": {
+  "the same message again": {
+   "cases": [
+    "scenario-results-same-message-again",
+    "scenario-observation-same-message-again",
+    "scenario-limsmw-oul-same-message-again",
+    "scenario-sysmex-tcpip-same-message-again",
+    "scenario-mwapi-dimension-same-message-again"
+   ]
+  },
+  "a repeat with a new value": {
+   "cases": [
+    "scenario-results-repeat-new-value",
+    "scenario-observation-repeat-new-value",
+    "scenario-limsmw-oul-repeat-new-value"
+   ]
+  },
+  "a repeat with the same value": {
+   "cases": [
+    "scenario-results-repeat-same-value"
+   ]
+  },
+  "an unknown sample": {
+   "cases": [
+    "special-results-unknown-sample",
+    "special-orders-unknown-sample",
+    "special-observation-unknown-sample",
+    "special-limsmw-oul-r22-unknown-sample",
+    "special-sysmex-tcpip-unknown-sample",
+    "scenario-mwapi-sysmex-unknown-sample",
+    "scenario-mwapi-dimension-unknown-sample"
+   ]
+  },
+  "a text result": {
+   "cases": [
+    "special-results-text-value",
+    "special-observation-text-value",
+    "results-humastar600",
+    "scenario-limsmw-oul-text-value"
+   ]
+  },
+  "a wrong login": {
+   "cases": [
+    "special-results-wrong-login",
+    "special-orders-wrong-login",
+    "special-observation-wrong-login",
+    "special-limsmw-wrong-login",
+    "special-limsmw-login-wrong",
+    "special-sysmex-tcpip-wrong-login",
+    "special-mwapi-wrong-login"
+   ]
+  },
+  "one value for each call": {
+   "cases": [
+    "scenario-results-one-value-per-call"
+   ]
+  },
+  "a control number on observation": {
+   "cases": [
+    "special-observation-control-number"
+   ]
+  },
+  "a control number on test_results": {
+   "cases": [
+    "special-results-control-number"
+   ]
+  },
+  "a control number in an OUL message": {
+   "cases": [
+    "special-limsmw-oul-r22-control"
+   ]
+  },
+  "two investigations on one sample": {
+   "cases": [
+    "scenario-results-two-investigations"
+   ]
+  },
+  "a result after approval": {
+   "cases": [
+    "scenario-results-after-approval",
+    "scenario-results-same-message-after-approval",
+    "scenario-observation-after-approval"
+   ]
+  },
+  "an unknown analyzer name": {
+   "cases": [
+    "special-results-unknown-analyzer-name"
+   ]
+  },
+  "a missing resultValueString": {
+   "cases": [
+    "library-1.1.0",
+    "library-1.1.1-to-1.1.3"
+   ]
+  },
+  "a letter that is not ASCII": {
+   "cases": [
+    "scenario-results-non-ascii-unit"
+   ]
+  }
+ }
+}

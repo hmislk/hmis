@@ -3064,6 +3064,9 @@ public class ExcelController {
     private int addDataToExcelForPatientDepositUtilization(XSSFSheet dataSheet, int startRow, ReportTemplateRowBundle addingBundle) {
         CellStyle numberStyle = dataSheet.getWorkbook().createCellStyle();
         numberStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("#,##0.00"));
+        // Create the date style one time and use it for all rows.
+        CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
+        dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
 
         if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
             Row noDataRow = dataSheet.createRow(startRow++);
@@ -3097,8 +3100,6 @@ public class ExcelController {
                 // Date & Time
                 Cell dateCell = excelRow.createCell(1);
                 if (row.getPayment() != null && row.getPayment().getBill() != null && row.getPayment().getBill().getCreatedAt() != null) {
-                    CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
-                    dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
                     dateCell.setCellValue(row.getPayment().getBill().getCreatedAt());
                     dateCell.setCellStyle(dateStyle);
                 }
@@ -3135,6 +3136,9 @@ public class ExcelController {
     private int addDataToExcelForOpdPatientDepositPayments(XSSFSheet dataSheet, int startRow, ReportTemplateRowBundle addingBundle) {
         CellStyle numberStyle = dataSheet.getWorkbook().createCellStyle();
         numberStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("#,##0.00"));
+        // Create the date style one time and use it for all rows.
+        CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
+        dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
 
         if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
             Row noDataRow = dataSheet.createRow(startRow++);
@@ -3163,8 +3167,6 @@ public class ExcelController {
 
                 Cell dateCell = excelRow.createCell(1);
                 if (row.getPayment() != null && row.getPayment().getCreatedAt() != null) {
-                    CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
-                    dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
                     dateCell.setCellValue(row.getPayment().getCreatedAt());
                     dateCell.setCellStyle(dateStyle);
                 }
@@ -3198,6 +3200,9 @@ public class ExcelController {
     private int addDataToExcelForInwardPatientDepositPayments(XSSFSheet dataSheet, int startRow, ReportTemplateRowBundle addingBundle) {
         CellStyle numberStyle = dataSheet.getWorkbook().createCellStyle();
         numberStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("#,##0.00"));
+        // Create the date style one time and use it for all rows.
+        CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
+        dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
 
         if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
             Row noDataRow = dataSheet.createRow(startRow++);
@@ -3232,8 +3237,6 @@ public class ExcelController {
 
                 Cell dateCell = excelRow.createCell(2);
                 if (row.getPayment() != null && row.getPayment().getCreatedAt() != null) {
-                    CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
-                    dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
                     dateCell.setCellValue(row.getPayment().getCreatedAt());
                     dateCell.setCellStyle(dateStyle);
                 }

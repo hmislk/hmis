@@ -2264,9 +2264,6 @@ public class BillService {
         }
 
         jpql += " order by b.createdAt desc";
-        // Debug logging
-        // Debug logging
-
         return (List<OpdIncomeReportDTO>) billFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
     }
     
@@ -2315,9 +2312,6 @@ public class BillService {
         params.put("createrId", createrId);
 
         jpql += " order by b.createdAt desc";
-        // Debug logging
-        // Debug logging
-
         return (List<OpdIncomeReportDTO>) billFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
     }
 

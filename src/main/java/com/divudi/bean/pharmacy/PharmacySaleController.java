@@ -18,6 +18,7 @@ import com.divudi.bean.common.SearchController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.TokenController;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.membership.MembershipSchemeController;
 import com.divudi.bean.membership.PaymentSchemeController;
@@ -2312,7 +2313,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
                     JsfUtil.addErrorMessage("Please enter the paid amount");
                     return true;
                 }
-                if (cashPaid < getPreBill().getNetTotal()) {
+                if (!CashTenderCheck.isTenderEnough(cashPaid, getPreBill().getNetTotal())) {
                     JsfUtil.addErrorMessage("Please select tendered amount correctly");
                     return true;
                 }
@@ -4065,7 +4066,7 @@ public class PharmacySaleController implements Serializable, ControllerWithPatie
         double newNet = getPreBill().getNetTotal();
         if (paymentMethod == PaymentMethod.Cash) {
             return !configOptionApplicationController.getBooleanValueByKey("Need to Enter the Cash Tendered Amount to Settle Pharmacy Retail Bill", true)
-                    || cashPaid >= newNet;
+                    || CashTenderCheck.isTenderEnough(cashPaid, newNet);
         }
         return DiscountSchemeValidationService.nonCashPaymentMatchesNewNetTotal(paymentMethod, getPaymentMethodData(), newNet);
     }

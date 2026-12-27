@@ -91,6 +91,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -99,6 +100,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Random;
 import java.util.Set;
 import java.util.UUID;
@@ -2952,6 +2954,71 @@ public class ChannelService {
         return countPaidFees(billIds) > 0;
     }
 
+    /**
+     * Same check, for a cancel on the channel pages: the booking bill, its paid bill and
+     * every bill of the reschedule chain. Reads only ids from the database; the page only
+     * says which booking it is, and no bill is loaded or refreshed in the shared cache.
+     */
+    public boolean isDoctorPaidForCancel(BillSession selected) {
+        if (selected == null || selected.getBill() == null || selected.getBill().getId() == null) {
+            return false;
+        }
+        Set<Long> billIds = new LinkedHashSet<>();
+        addSavedBillIds(billIds, selected.getBill().getId());
+
+        Object[] session = savedSessionLinks(selected.getId());
+        // forward to the session that holds the booking now, then back over the whole chain
+        for (int guard = 0; session != null && session[2] != null && guard < 10; guard++) {
+            session = savedSessionLinks((Long) session[2]);
+        }
+        for (int guard = 0; session != null && guard < 20; guard++) {
+            addSavedBillIds(billIds, (Long) session[0]);
+            if (session[1] != null) {
+                billIds.add((Long) session[1]);
+            }
+            session = savedSessionLinks((Long) session[3]);
+        }
+        return countPaidFees(billIds) > 0;
+    }
+
+    /** Adds the bill, its paid bill and its reference bill, as saved now. */
+    private void addSavedBillIds(Set<Long> ids, Long billId) {
+        if (billId == null) {
+            return;
+        }
+        ids.add(billId);
+        for (Object[] row : savedIds("select pb.id, rb.id from Bill b left join b.paidBill pb"
+                + " left join b.referenceBill rb where b.id = :id", billId)) {
+            for (Object id : row) {
+                if (id != null) {
+                    ids.add((Long) id);
+                }
+            }
+        }
+    }
+
+    /** Bill id, bill id of the paid session, session moved to, session moved from; null when not found. */
+    private Object[] savedSessionLinks(Long sessionId) {
+        if (sessionId == null) {
+            return null;
+        }
+        List<Object[]> rows = savedIds("select b.id, pb.id, nextBs.id, prevBs.id from BillSession s"
+                + " left join s.bill b left join s.paidBillSession ps left join ps.bill pb"
+                + " left join s.rescheduledToBillSession nextBs left join s.rescheduledFromBillSession prevBs"
+                + " where s.id = :id", sessionId);
+        return rows.isEmpty() ? null : rows.get(0);
+    }
+
+    private List<Object[]> savedIds(String jpql, Long id) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("id", id);
+        List<Object[]> rows = new ArrayList<>();
+        for (Object row : getBillFacade().findLightsByJpqlStrict(jpql, params)) {
+            rows.add((Object[]) row);
+        }
+        return rows;
+    }
+
     static Set<Long> collectBookingBillIds(Bill bookingBill) {
         Set<Long> ids = new LinkedHashSet<>();
         if (bookingBill == null) {
@@ -3125,8 +3192,6 @@ public class ChannelService {
         cb.setDeptId(deptId);
         getBillFacade().create(cb);
         cb.setPaymentMethod(bill.getPaymentMethod());
-
-        createPaymentForCancellations(cb, cb.getPaymentMethod());
 
         getBillFacade().edit(cb);
         return cb;
@@ -3545,21 +3610,44 @@ public class ChannelService {
     @EJB
     ApiKeyFacade apiKeyFacade;
 
-    public List<ApiKey> listApiKeysForUser(WebUser user) {
+    // Hardening. All non-retired Token keys of the user, expired ones included.
+    // The facade gives an empty list on a query error, so no key is created then.
+    public List<ApiKey> listTokenApiKeysForUser(WebUser user) {
         String j;
         j = "select a "
                 + " from ApiKey a "
                 + " where a.retired=false "
                 + " and a.webUser=:wu "
-                + " and a.dateOfExpiary > :ed "
-                + " order by a.dateOfExpiary";
-        Map m = new HashMap();
+                + " and a.keyType=:kt ";
+        Map<String, Object> m = new HashMap<>();
         m.put("wu", user);
-        m.put("ed", new Date());
-        return apiKeyFacade.findByJpql(j, m, TemporalType.DATE);
+        m.put("kt", ApiKeyType.Token);
+        return apiKeyFacade.findByJpql(j, m);
     }
 
-    public ApiKey createNewApiKeyForApiResponse(WebUser user) {
+    // Hardening. The valid Token key with the latest expiry, or null.
+    // "Expired" is the same test as the normal key check: expiry before now.
+    public static ApiKey findUsableTokenKey(List<ApiKey> keys, Date now) {
+        return latestTokenKey(keys).filter(k -> k.getDateOfExpiary() != null
+                && !k.getDateOfExpiary().before(now)).orElse(null);
+    }
+
+    // Hardening. The non-retired Token key with the latest expiry, expired or not, or null.
+    public static ApiKey findPreviousTokenKey(List<ApiKey> keys) {
+        return latestTokenKey(keys).orElse(null);
+    }
+
+    private static Optional<ApiKey> latestTokenKey(List<ApiKey> keys) {
+        if (keys == null) {
+            return Optional.empty();
+        }
+        return keys.stream()
+                .filter(k -> k != null && !k.isRetired() && k.getKeyType() == ApiKeyType.Token)
+                .max(Comparator.comparing(ApiKey::getDateOfExpiary, Comparator.nullsFirst(Comparator.naturalOrder()))
+                        .thenComparing(ApiKey::getId, Comparator.nullsFirst(Comparator.naturalOrder())));
+    }
+
+    public ApiKey createNewApiKeyForApiResponse(WebUser user, Institution institution) {
         UUID uuid = UUID.randomUUID();
         ApiKey newOne = new ApiKey();
         newOne.setWebUser(user);
@@ -3568,6 +3656,9 @@ public class ChannelService {
         Calendar c = Calendar.getInstance();
         c.add(Calendar.MONTH, 12);
         newOne.setDateOfExpiary(c.getTime());
+        newOne.setInstitution(institution);
+        newOne.setCreater(user);
+        newOne.setCreatedAt(new Date());
         apiKeyFacade.create(newOne);
         return newOne;
     }

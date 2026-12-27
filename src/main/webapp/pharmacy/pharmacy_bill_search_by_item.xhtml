@@ -51,7 +51,7 @@
                                     inputStyleClass="w-100"
                                     minQueryLength="3"
                                     queryDelay="300"
-                                    completeMethod="#{itemController.completeAmpItem}"
+                                    completeMethod="#{itemController.completeAmpItemForReport}"
                                     var="vt"
                                     itemLabel="#{vt.name}"
                                     itemValue="#{vt}"
@@ -61,6 +61,9 @@
                                     </p:column>
                                     <p:column headerText="Code">
                                         <h:outputText value="#{vt.code}"/>
+                                    </p:column>
+                                    <p:column headerText="Status">
+                                        <p:badge value="#{vt.inactive ? 'Inactive' : 'Active'}" severity="#{vt.inactive ? 'danger' : 'success'}" style="font-size: 0.65em;"/>
                                     </p:column>
                                 </p:autoComplete>
                             </div>

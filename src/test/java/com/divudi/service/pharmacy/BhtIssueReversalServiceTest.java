@@ -1,8 +1,11 @@
 package com.divudi.service.pharmacy;
 
+import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
+import com.divudi.core.facade.BillFacade;
+import java.lang.reflect.Field;
 import java.math.BigDecimal;
 import org.junit.jupiter.api.Test;
 
@@ -84,5 +87,53 @@ public class BhtIssueReversalServiceTest {
         BillItem reversal = new BillItem();
         BhtIssueReversalService.applyNegatedFinanceDetails(reversal, new BillItem());
         assertFalse(reversal.hasBillItemFinanceDetails());
+    }
+
+    private static final String ORIGINAL_COMMENTS = "ward note\n\n[Bill Data Correction] changed a field";
+
+    private static Bill reverse(Bill original, String reason) throws ReflectiveOperationException {
+        original.setBillType(BillType.PharmacyBhtPre);
+        original.setBillTypeAtomic(BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE);
+        original.setComments(ORIGINAL_COMMENTS);
+        BhtIssueReversalService service = new BhtIssueReversalService();
+        Field billFacade = BhtIssueReversalService.class.getDeclaredField("billFacade");
+        billFacade.setAccessible(true);
+        billFacade.set(service, new BillFacade() {
+            @Override
+            public Bill findWithLock(Object id) {
+                return original;
+            }
+
+            @Override
+            public void create(Bill bill) {
+            }
+
+            @Override
+            public void edit(Bill bill) {
+            }
+        });
+        return service.reverse(1L, null, null, null, "R1", reason);
+    }
+
+    @Test
+    public void reversalWithoutAReasonHasNoComments() throws ReflectiveOperationException {
+        for (String reason : new String[]{null, "", "   "}) {
+            Bill original = new Bill();
+
+            Bill reversal = reverse(original, reason);
+
+            assertNull(reversal.getComments());
+            assertEquals(ORIGINAL_COMMENTS, original.getComments());
+        }
+    }
+
+    @Test
+    public void reversalCarriesOnlyItsOwnReason() throws ReflectiveOperationException {
+        Bill original = new Bill();
+
+        Bill reversal = reverse(original, "wrong patient");
+
+        assertEquals("wrong patient", reversal.getComments());
+        assertEquals(ORIGINAL_COMMENTS, original.getComments());
     }
 }

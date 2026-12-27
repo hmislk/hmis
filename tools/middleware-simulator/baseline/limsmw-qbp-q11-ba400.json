@@ -1,0 +1,41 @@
+{
+ "case": "limsmw-qbp-q11-ba400",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "limsmw-qbp-q11-ba400",
+   "address": "POST /api/limsmw/limsProcessAnalyzerMessage",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"result\":\"base64 of [MSH|^~\\&|oHIMS|{{loginDepartment}}|{{loginInstitution}}|sample id||RSP^K11^RSP_K11|{{queryTag}}:{{time yyyyMMddHHmmss}}|P|2.5.1|||ER|NE||UNICODE UTF-8|||LAB27^IHE\nMSA|AA|{{messageControlId}}\nQAK|{{queryTag}}:{{time yyyyMMddHHmmss}}|OK|WOS^Work Order Step^IHE_LABTF\nQPD|WOS^Work Order Step^IHE_LABTF|{{queryTag}}:{{time yyyyMMddHHmmss}}|SPM01]\"}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM ba400", "component": "MWSIM ba400 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM ba400",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

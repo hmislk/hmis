@@ -72,6 +72,25 @@ public class ComponentDetailTest {
     }
 
     @Test
+    public void amountForPaymentMethodReadsStaffWelfareField() {
+        ComponentDetail cd = row(PaymentMethod.Staff_Welfare);
+        cd.setPaymentMethodData(new PaymentMethodData());
+        cd.getPaymentMethodData().getStaffWelfare().setTotalValue(400);
+        Assertions.assertEquals(400, cd.amountForPaymentMethod(), 0.0001);
+    }
+
+    @Test
+    public void amountForPaymentMethodIsZeroForMethodsWithoutAmountField() {
+        for (PaymentMethod m : new PaymentMethod[]{PaymentMethod.Agent,
+            PaymentMethod.Voucher, PaymentMethod.PatientPoints}) {
+            ComponentDetail cd = row(m);
+            cd.setPaymentMethodData(new PaymentMethodData());
+            cd.getPaymentMethodData().getCash().setTotalValue(50);
+            Assertions.assertEquals(0, cd.amountForPaymentMethod(), 0.0001, m.name());
+        }
+    }
+
+    @Test
     public void autoFillTargetIssueCaseFillsChangedRow() {
         List<ComponentDetail> rows = new ArrayList<>();
         ComponentDetail first = cashRow(0);

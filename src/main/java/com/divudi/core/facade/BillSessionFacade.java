@@ -52,4 +52,19 @@ public class BillSessionFacade extends AbstractFacade<BillSession> {
         return updateByJpql(jpql, params, TemporalType.TIME);
     }
 
+    /**
+     * Reads only the id of the bill of a booking, with no lock. It returns no entity, so the
+     * shared cache is not used. Returns null when the booking or its bill is missing.
+     */
+    public Long findBillIdOfSession(Long billSessionId) {
+        if (billSessionId == null) {
+            return null;
+        }
+        java.util.List<Long> ids = getEntityManager()
+                .createQuery("select bs.bill.id from BillSession bs where bs.id=:id", Long.class)
+                .setParameter("id", billSessionId)
+                .getResultList();
+        return ids.isEmpty() ? null : ids.get(0);
+    }
+
 }
