@@ -126,6 +126,7 @@ class ChannelStaffPaymentResetTest {
         assertSame(nextDoctor, controller.getCurrentStaff());
         assertSame(nextDoctor, controller.getSessionPaymentStaff(), "The session paid before must be cleared");
         assertEquals(1, controller.getDueBillFees().size());
+        assertEquals(500.0, controller.getTotalDue());
         assertTrue(flash.keepMessages);
     }
 

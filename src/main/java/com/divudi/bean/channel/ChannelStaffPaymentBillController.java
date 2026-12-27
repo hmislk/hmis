@@ -1725,6 +1725,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         selectedServiceSession = null;
         considerDate = false;
         setBillFee(dueBillFee);
+        calculateTotalDue();
         if (currentStaff != null) {
             fillSessions();
         }
