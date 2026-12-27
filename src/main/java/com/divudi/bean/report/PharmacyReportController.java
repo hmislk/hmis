@@ -38,6 +38,7 @@ import com.divudi.core.data.dto.StockConsumptionItemDto;
 import com.divudi.core.data.dto.OpDrugReturnRowDto;
 import com.divudi.core.data.dto.ExpiryItemListDto;
 import com.divudi.core.data.dto.ExpiryItemStockListDto;
+import com.divudi.core.data.dto.GoodInTransitDTO;
 import com.divudi.core.data.dto.StockLedgerDTO;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.ejb.PharmacyBean;
@@ -129,7 +130,6 @@ import java.util.HashSet;
 
 import java.text.DecimalFormat;
 import java.util.LinkedHashMap;
-import java.util.function.BinaryOperator;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.logging.Level;
@@ -180,8 +180,6 @@ public class PharmacyReportController implements Serializable {
     PharmacyBean pharmacyBean;
     @EJB
     ItemFacade itemFacade;
-    @EJB
-    private ItemBatchFacade itemBatchFacade;
 
     @Inject
     private InstitutionController institutionController;
@@ -395,7 +393,7 @@ public class PharmacyReportController implements Serializable {
 
     private boolean consignmentItem;
     private boolean includeArchived = false;
-    private List<PharmacyRow> pharmacyRows;
+    private List<GoodInTransitDTO> goodInTransitRows;
     private List<BillItemDTO> billItemsDtos;
     private List<CostOfGoodSoldBillDTO> cogsBillDtos;
     private double totalCostValue;
@@ -419,10 +417,6 @@ public class PharmacyReportController implements Serializable {
     private boolean opDrugReturnPrintAll;
 
     // Maps to store remaining quantities and values for Good In Transit report
-    private Map<Long, Double> billItemRemainingQuantities = new HashMap<>();
-    private Map<Long, Double> billItemRemainingRetailValues = new HashMap<>();
-    private Map<Long, Double> billItemRemainingPurchaseValues = new HashMap<>();
-    private Map<Long, Double> billItemRemainingCostValues = new HashMap<>();
 
     @PostConstruct
     public void init() {
@@ -10155,270 +10149,142 @@ public class PharmacyReportController implements Serializable {
 
     public void processGoodInTransistReport() {
         reportTimerController.trackReportExecution(() -> {
-            if (reportType != null && reportType.equals("pending")) {
-                // Use BillItem-level logic for pending items (items with remaining quantity in transit)
-                billItems = findPendingGoodInTransitItems();
-            } else if (reportType != null && reportType.equals("accepted")) {
-                // Use BillItem-level logic for accepted items (received items)
-                billItems = findAcceptedGoodInTransitItems();
+            if ("pending".equals(reportType)) {
+                goodInTransitRows = findPendingGoodInTransitRows();
+            } else if ("accepted".equals(reportType)) {
+                goodInTransitRows = findAcceptedGoodInTransitRows();
             } else {
-                // Use original Bill-level logic for other report types
-                Map parameters = new HashMap();
-                StringBuilder sql = new StringBuilder();
-                sql.append("select bi from BillItem bi"
-                        + " where bi.bill.billType = :bt"
-                        + " and bi.retired = :ret"
-                        + " and bi.bill.billedBill is null "
-                        + " and bi.bill.createdAt between :fd and :td"
-                        + " and bi.bill.toStaff is not null"
-                        + " and bi.bill.fromDepartment is not null");
-
-                parameters.put("bt", BillType.PharmacyTransferIssue);
-                parameters.put("ret", false);
-                parameters.put("fd", fromDate);
-                parameters.put("td", toDate);
-
-                addFilter(sql, parameters, "bi.bill.fromInstitution", "institution", fromInstitution);
-                addFilter(sql, parameters, "bi.bill.fromDepartment.site", "fSite", fromSite);
-                addFilter(sql, parameters, "bi.bill.fromDepartment", "fDept", fromDepartment);
-                addFilter(sql, parameters, "bi.bill.toInstitution", "tIns", toInstitution);
-                addFilter(sql, parameters, "bi.bill.toDepartment.site", "tSite", toSite);
-                addFilter(sql, parameters, "bi.bill.toDepartment", "tDept", toDepartment);
-                addFilter(sql, parameters, "bi.item", "item", item);
-                addFilter(sql, parameters, "bi.item.category", "cat", category);
-                addFilter(sql, parameters, "bi.item.dosageForm", "df", dosageForm);
-                addFilter(sql, parameters, "bi.bill.toStaff", "user", toStaff);
-                if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                    sql.append(" and bi.item.departmentType IN :departmentTypes ");
-                    parameters.put("departmentTypes", selectedDepartmentTypes);
-                }
-
-                if (reportType != null) {
-                    if (reportType.equals("issueCancel")) {
-                        addFilter(sql, "and bi.bill.cancelled = true");
-                    }
-                    // "any" or null - no additional status filtering
-                }
-
-                sql.append(" order by bi.bill.id ");
-
-                billItems = billItemFacade.findByJpql(sql.toString(), parameters, TemporalType.TIMESTAMP);
+                goodInTransitRows = findIssuedGoodInTransitRows();
             }
 
-            // Calculate totals for footer
             totalRetailValue = 0.0;
             totalPurchaseValue = 0.0;
             totalCostValue = 0.0;
-
-            if (reportType != null && (reportType.equals("pending") || reportType.equals("accepted"))) {
-                // For pending and accepted items, use values from maps (remaining for pending, received for accepted)
-                for (BillItem billItem : billItems) {
-                    Long itemId = billItem.getId();
-
-                    Double remainingRetail = billItemRemainingRetailValues.get(itemId);
-                    if (remainingRetail != null) {
-                        totalRetailValue += remainingRetail;
-                    }
-
-                    Double remainingPurchase = billItemRemainingPurchaseValues.get(itemId);
-                    if (remainingPurchase != null) {
-                        totalPurchaseValue += remainingPurchase;
-                    }
-
-                    Double remainingCost = billItemRemainingCostValues.get(itemId);
-                    if (remainingCost != null) {
-                        totalCostValue += remainingCost;
-                    }
-                }
-            } else {
-                // For other report types, use total issued values from BIFD
-                for (BillItem billItem : billItems) {
-                    if (billItem.getBillItemFinanceDetails() != null) {
-                        BillItemFinanceDetails bifd = billItem.getBillItemFinanceDetails();
-
-                        // Retail Value calculation using BIFD
-                        if (bifd.getValueAtRetailRate() != null) {
-                            totalRetailValue += Math.abs(bifd.getValueAtRetailRate().doubleValue());
-                        }
-
-                        // Purchase Value calculation using BIFD
-                        if (bifd.getValueAtPurchaseRate() != null) {
-                            totalPurchaseValue += Math.abs(bifd.getValueAtPurchaseRate().doubleValue());
-                        }
-
-                        // Cost Value calculation using BIFD
-                        if (bifd.getValueAtCostRate() != null) {
-                            totalCostValue += Math.abs(bifd.getValueAtCostRate().doubleValue());
-                        }
-                    }
-                }
-            }
-
-            if (billItems.isEmpty()) {
-                pharmacyRows = new ArrayList<>();
-                return;
-            }
-
-            List<Item> items = billItems.stream()
-                    .map(BillItem::getItem)
-                    .filter(Objects::nonNull)
-                    .distinct()
-                    .collect(Collectors.toList());
-
-            if (!items.isEmpty()) {
-                List<ItemBatch> allBatches = getItemBatchesByItems(items);
-                pharmacyRows = createPharmacyRowsByBillItemsAndItemBatch(billItems, allBatches);
+            for (GoodInTransitDTO row : goodInTransitRows) {
+                totalRetailValue += row.getDisplayRetailValue() != null ? row.getDisplayRetailValue() : 0.0;
+                totalPurchaseValue += row.getDisplayPurchaseValue() != null ? row.getDisplayPurchaseValue() : 0.0;
+                totalCostValue += row.getDisplayCostValue() != null ? row.getDisplayCostValue() : 0.0;
             }
         }, InventoryReports.GOOD_IN_TRANSIT_REPORT, sessionController.getLoggedUser());
     }
 
     /**
-     * Finds pending Good In Transit items using BillItem-level logic. Uses a
-     * two-query approach: 1. First query: Get all received quantities grouped
-     * by issue item ID 2. Second query: Get issue items and filter in Java for
-     * items with remaining quantity
-     *
-     * This approach correctly handles partially delivered items where
-     * (issued_qty - received_qty) > 0
+     * Start of every Good In Transit query. The optional relationships are
+     * LEFT JOINs, so an item with a missing detail is not dropped.
      */
-    /**
-     * Finds accepted Good In Transit items (received items). Queries receive
-     * BillItems (BillType.PharmacyTransferReceive) to show what was actually
-     * received/accepted.
-     *
-     * This method: 1. Queries receive BillItems with billTypeAtomic =
-     * PHARMACY_RECEIVE 2. Shows received quantities and values (positive, as
-     * stock comes in) 3. Applies filters to both receive bills and referenced
-     * issue bills 4. Stores received values in the same maps used for pending
-     * items
-     */
-    private List<BillItem> findAcceptedGoodInTransitItems() {
-        try {
-            // Clear previous calculations
-            billItemRemainingQuantities.clear();
-            billItemRemainingRetailValues.clear();
-            billItemRemainingPurchaseValues.clear();
-            billItemRemainingCostValues.clear();
+    private StringBuilder goodInTransitSelect() {
+        return new StringBuilder("SELECT new com.divudi.core.data.dto.GoodInTransitDTO(")
+                .append("bi.id, b.id, b.deptId, sp.name, ")
+                .append("i.name, i.code, df.name, i.clazz, ")
+                .append("bi.qty, pbi.qty, f.unitsPerPack, ib.dateOfExpire, ")
+                .append("fd.name, td.name, b.createdAt, ")
+                .append("f.valueAtRetailRate, f.valueAtPurchaseRate, f.valueAtCostRate, ")
+                .append("b.comments) ")
+                .append("FROM BillItem bi JOIN bi.bill b ")
+                .append("LEFT JOIN b.toStaff s ")
+                .append("LEFT JOIN s.person sp ")
+                .append("LEFT JOIN b.fromDepartment fd ")
+                .append("LEFT JOIN b.toDepartment td ")
+                .append("LEFT JOIN bi.item i ")
+                .append("LEFT JOIN i.dosageForm df ")
+                .append("LEFT JOIN bi.pharmaceuticalBillItem pbi ")
+                .append("LEFT JOIN pbi.itemBatch ib ")
+                .append("LEFT JOIN bi.billItemFinanceDetails f ");
+    }
 
-            // Query receive BillItems
-            StringBuilder receiveSql = new StringBuilder();
-            receiveSql.append("SELECT receiveBi ")
-                    .append("FROM BillItem receiveBi ")
-                    .append("WHERE receiveBi.bill.billTypeAtomic = :receiveType ")
-                    .append("AND receiveBi.bill.retired = false ")
-                    .append("AND receiveBi.retired = false ")
-                    .append("AND receiveBi.bill.cancelled = false ")
-                    .append("AND receiveBi.referanceBillItem IS NOT NULL ")
-                    .append("AND receiveBi.pharmaceuticalBillItem IS NOT NULL ")
-                    .append("AND receiveBi.bill.createdAt BETWEEN :fromDate AND :toDate ");
-
-            Map<String, Object> receiveParameters = new HashMap<>();
-            receiveParameters.put("receiveType", BillTypeAtomic.PHARMACY_RECEIVE);
-            receiveParameters.put("fromDate", fromDate);
-            receiveParameters.put("toDate", toDate);
-
-            // Apply filters for receive bills (to/destination side)
-            if (toInstitution != null) {
-                receiveSql.append("AND receiveBi.bill.toInstitution = :tIns ");
-                receiveParameters.put("tIns", toInstitution);
-            }
-            if (toSite != null) {
-                receiveSql.append("AND receiveBi.bill.toDepartment.site = :tSite ");
-                receiveParameters.put("tSite", toSite);
-            }
-            if (toDepartment != null) {
-                receiveSql.append("AND receiveBi.bill.toDepartment = :tDept ");
-                receiveParameters.put("tDept", toDepartment);
-            }
-
-            // Apply filters for issue bills through referanceBillItem (from/source side)
-            if (fromInstitution != null) {
-                receiveSql.append("AND receiveBi.referanceBillItem.bill.fromInstitution = :fIns ");
-                receiveParameters.put("fIns", fromInstitution);
-            }
-            if (fromSite != null) {
-                receiveSql.append("AND receiveBi.referanceBillItem.bill.fromDepartment.site = :fSite ");
-                receiveParameters.put("fSite", fromSite);
-            }
-            if (fromDepartment != null) {
-                receiveSql.append("AND receiveBi.referanceBillItem.bill.fromDepartment = :fDept ");
-                receiveParameters.put("fDept", fromDepartment);
-            }
-
-            // Apply item/category filters
-            if (item != null) {
-                receiveSql.append("AND receiveBi.item = :item ");
-                receiveParameters.put("item", item);
-            }
-            if (category != null) {
-                receiveSql.append("AND receiveBi.item.category = :cat ");
-                receiveParameters.put("cat", category);
-            }
-            if (dosageForm != null) {
-                receiveSql.append("AND receiveBi.item.dosageForm = :df ");
-                receiveParameters.put("df", dosageForm);
-            }
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                receiveSql.append("AND receiveBi.item.departmentType IN :departmentTypes ");
-                receiveParameters.put("departmentTypes", selectedDepartmentTypes);
-            }
-
-            // Apply user filter (from issue bill)
-            if (toStaff != null) {
-                receiveSql.append("AND receiveBi.referanceBillItem.bill.toStaff = :user ");
-                receiveParameters.put("user", toStaff);
-            }
-
-            receiveSql.append("ORDER BY receiveBi.bill.id");
-
-            List<BillItem> receivedItems = billItemFacade.findByJpql(
-                    receiveSql.toString(), receiveParameters, TemporalType.TIMESTAMP);
-
-            // Store received quantities and values in maps
-            for (BillItem receiveItem : receivedItems) {
-                if (receiveItem.getPharmaceuticalBillItem() == null) {
-                    continue;
-                }
-
-                Double receivedQty = receiveItem.getPharmaceuticalBillItem().getQty();
-                if (receivedQty != null) {
-                    // Received quantities are positive (stock comes in)
-                    double receivedQtyAbs = Math.abs(receivedQty);
-                    billItemRemainingQuantities.put(receiveItem.getId(), receivedQtyAbs);
-                }
-
-                // Store received values from BillItemFinanceDetails
-                BillItemFinanceDetails bifd = receiveItem.getBillItemFinanceDetails();
-                if (bifd != null) {
-                    // Store retail value
-                    if (bifd.getValueAtRetailRate() != null) {
-                        double retailValue = Math.abs(bifd.getValueAtRetailRate().doubleValue());
-                        billItemRemainingRetailValues.put(receiveItem.getId(), retailValue);
-                    }
-
-                    // Store purchase value
-                    if (bifd.getValueAtPurchaseRate() != null) {
-                        double purchaseValue = Math.abs(bifd.getValueAtPurchaseRate().doubleValue());
-                        billItemRemainingPurchaseValues.put(receiveItem.getId(), purchaseValue);
-                    }
-
-                    // Store cost value
-                    if (bifd.getValueAtCostRate() != null) {
-                        double costValue = Math.abs(bifd.getValueAtCostRate().doubleValue());
-                        billItemRemainingCostValues.put(receiveItem.getId(), costValue);
-                    }
-                }
-            }
-
-            return receivedItems;
-
-        } catch (Exception e) {
-            e.printStackTrace();
-            return new ArrayList<>();
+    private void addGoodInTransitItemFilters(StringBuilder sql, Map<String, Object> parameters) {
+        addFilter(sql, parameters, "bi.item", "item", item);
+        addFilter(sql, parameters, "i.category", "cat", category);
+        addFilter(sql, parameters, "i.dosageForm", "df", dosageForm);
+        if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
+            sql.append(" AND i.departmentType IN :departmentTypes ");
+            parameters.put("departmentTypes", selectedDepartmentTypes);
         }
     }
 
-    private List<BillItem> findPendingGoodInTransitItems() {
+    private void addGoodInTransitIssueFilters(StringBuilder sql, Map<String, Object> parameters) {
+        addFilter(sql, parameters, "b.fromInstitution", "fIns", fromInstitution);
+        addFilter(sql, parameters, "fd.site", "fSite", fromSite);
+        addFilter(sql, parameters, "b.fromDepartment", "fDept", fromDepartment);
+        addFilter(sql, parameters, "b.toInstitution", "tIns", toInstitution);
+        addFilter(sql, parameters, "td.site", "tSite", toSite);
+        addFilter(sql, parameters, "b.toDepartment", "tDept", toDepartment);
+        addFilter(sql, parameters, "b.toStaff", "user", toStaff);
+        addGoodInTransitItemFilters(sql, parameters);
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<GoodInTransitDTO> loadGoodInTransitRows(StringBuilder sql, Map<String, Object> parameters) {
+        sql.append(" ORDER BY b.id, bi.id");
+        return (List<GoodInTransitDTO>) billItemFacade.findLightsByJpql(
+                sql.toString(), parameters, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * Issued items for the statuses Any and Cancelled by Issuing, with the
+     * full issued quantity and values.
+     */
+    private List<GoodInTransitDTO> findIssuedGoodInTransitRows() {
+        Map<String, Object> parameters = new HashMap<>();
+        StringBuilder sql = goodInTransitSelect()
+                .append("WHERE b.billType = :bt ")
+                .append("AND bi.retired = false ")
+                .append("AND b.billedBill IS NULL ")
+                .append("AND b.createdAt BETWEEN :fromDate AND :toDate ")
+                .append("AND b.toStaff IS NOT NULL ")
+                .append("AND b.fromDepartment IS NOT NULL ");
+        parameters.put("bt", BillType.PharmacyTransferIssue);
+        parameters.put("fromDate", fromDate);
+        parameters.put("toDate", toDate);
+        if ("issueCancel".equals(reportType)) {
+            sql.append("AND b.cancelled = true ");
+        }
+        addGoodInTransitIssueFilters(sql, parameters);
+
+        List<GoodInTransitDTO> rows = loadGoodInTransitRows(sql, parameters);
+        rows.forEach(GoodInTransitDTO::showIssuedValues);
+        return rows;
+    }
+
+    /**
+     * Accepted items: the receive bill items that refer to an issue item, with
+     * the received quantity and values. The issuing side filters use the
+     * referred issue bill.
+     */
+    private List<GoodInTransitDTO> findAcceptedGoodInTransitRows() {
+        Map<String, Object> parameters = new HashMap<>();
+        StringBuilder sql = goodInTransitSelect()
+                .append("WHERE b.billTypeAtomic = :receiveType ")
+                .append("AND b.retired = false ")
+                .append("AND bi.retired = false ")
+                .append("AND b.cancelled = false ")
+                .append("AND bi.referanceBillItem IS NOT NULL ")
+                .append("AND bi.pharmaceuticalBillItem IS NOT NULL ")
+                .append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
+        parameters.put("receiveType", BillTypeAtomic.PHARMACY_RECEIVE);
+        parameters.put("fromDate", fromDate);
+        parameters.put("toDate", toDate);
+
+        addFilter(sql, parameters, "b.toInstitution", "tIns", toInstitution);
+        addFilter(sql, parameters, "td.site", "tSite", toSite);
+        addFilter(sql, parameters, "b.toDepartment", "tDept", toDepartment);
+        addFilter(sql, parameters, "bi.referanceBillItem.bill.fromInstitution", "fIns", fromInstitution);
+        addFilter(sql, parameters, "bi.referanceBillItem.bill.fromDepartment.site", "fSite", fromSite);
+        addFilter(sql, parameters, "bi.referanceBillItem.bill.fromDepartment", "fDept", fromDepartment);
+        addFilter(sql, parameters, "bi.referanceBillItem.bill.toStaff", "user", toStaff);
+        addGoodInTransitItemFilters(sql, parameters);
+
+        List<GoodInTransitDTO> rows = loadGoodInTransitRows(sql, parameters);
+        rows.forEach(GoodInTransitDTO::showReceivedValues);
+        return rows;
+    }
+
+    /**
+     * Pending items: issued items with a quantity that is not received yet.
+     * The received quantities are loaded first, grouped by issue item, so a
+     * partly received item is shown with its remaining quantity and values.
+     */
+    private List<GoodInTransitDTO> findPendingGoodInTransitRows() {
         try {
             // Step 1: Get received quantities per issue item ID
             Map<Long, Double> receivedQuantitiesMap = new HashMap<>();
@@ -10487,171 +10353,33 @@ public class PharmacyReportController implements Serializable {
                 }
             }
 
-            // Step 2: Get issue items
-            StringBuilder issueSql = new StringBuilder();
-            issueSql.append("SELECT issueBi ")
-                    .append("FROM BillItem issueBi ")
-                    .append("WHERE issueBi.retired = false ")
-                    .append("AND issueBi.bill.retired = false ")
-                    .append("AND issueBi.bill.cancelled = false ")
-                    .append("AND issueBi.bill.billType = :bt ")
-                    .append("AND issueBi.bill.billedBill is null ")
-                    .append("AND issueBi.bill.createdAt BETWEEN :fromDate AND :toDate ")
-                    .append("AND issueBi.bill.toStaff is not null ")
-                    .append("AND issueBi.bill.fromDepartment is not null ")
-                    .append("AND issueBi.pharmaceuticalBillItem IS NOT NULL ");
-
+            // Step 2: Get issue items and keep those with a remaining quantity
             Map<String, Object> issueParameters = new HashMap<>();
+            StringBuilder issueSql = goodInTransitSelect()
+                    .append("WHERE bi.retired = false ")
+                    .append("AND b.retired = false ")
+                    .append("AND b.cancelled = false ")
+                    .append("AND b.billType = :bt ")
+                    .append("AND b.billedBill IS NULL ")
+                    .append("AND b.createdAt BETWEEN :fromDate AND :toDate ")
+                    .append("AND b.toStaff IS NOT NULL ")
+                    .append("AND b.fromDepartment IS NOT NULL ")
+                    .append("AND bi.pharmaceuticalBillItem IS NOT NULL ");
             issueParameters.put("bt", BillType.PharmacyTransferIssue);
             issueParameters.put("fromDate", fromDate);
             issueParameters.put("toDate", toDate);
+            addGoodInTransitIssueFilters(issueSql, issueParameters);
 
-            // Apply filters for issue bills
-            if (fromInstitution != null) {
-                issueSql.append("AND issueBi.bill.fromInstitution = :fIns ");
-                issueParameters.put("fIns", fromInstitution);
-            }
-            if (fromSite != null) {
-                issueSql.append("AND issueBi.bill.fromDepartment.site = :fSite ");
-                issueParameters.put("fSite", fromSite);
-            }
-            if (fromDepartment != null) {
-                issueSql.append("AND issueBi.bill.fromDepartment = :fDept ");
-                issueParameters.put("fDept", fromDepartment);
-            }
-            if (toInstitution != null) {
-                issueSql.append("AND issueBi.bill.toInstitution = :tIns ");
-                issueParameters.put("tIns", toInstitution);
-            }
-            if (toSite != null) {
-                issueSql.append("AND issueBi.bill.toDepartment.site = :tSite ");
-                issueParameters.put("tSite", toSite);
-            }
-            if (toDepartment != null) {
-                issueSql.append("AND issueBi.bill.toDepartment = :tDept ");
-                issueParameters.put("tDept", toDepartment);
-            }
-            if (item != null) {
-                issueSql.append("AND issueBi.item = :item ");
-                issueParameters.put("item", item);
-            }
-            if (category != null) {
-                issueSql.append("AND issueBi.item.category = :cat ");
-                issueParameters.put("cat", category);
-            }
-            if (dosageForm != null) {
-                issueSql.append("AND issueBi.item.dosageForm = :df ");
-                issueParameters.put("df", dosageForm);
-            }
-            if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                issueSql.append("AND issueBi.item.departmentType IN :departmentTypes ");
-                issueParameters.put("departmentTypes", selectedDepartmentTypes);
-            }
-            if (toStaff != null) {
-                issueSql.append("AND issueBi.bill.toStaff = :user ");
-                issueParameters.put("user", toStaff);
-            }
-
-            issueSql.append("ORDER BY issueBi.bill.id");
-
-            List<BillItem> allIssueItems = billItemFacade.findByJpql(
-                    issueSql.toString(), issueParameters, TemporalType.TIMESTAMP);
-
-            // Step 3: Filter items with remaining quantity in transit and calculate remaining values
-            List<BillItem> pendingItems = new ArrayList<>();
-
-            // Clear previous calculations
-            billItemRemainingQuantities.clear();
-            billItemRemainingRetailValues.clear();
-            billItemRemainingPurchaseValues.clear();
-            billItemRemainingCostValues.clear();
-
-            for (BillItem issueItem : allIssueItems) {
-                if (issueItem.getPharmaceuticalBillItem() == null) {
-                    continue;
-                }
-
-                Double issuedQty = issueItem.getPharmaceuticalBillItem().getQty();
-                if (issuedQty == null) {
-                    continue;
-                }
-
-                // Get received quantity for this issue item (default to 0 if not received)
-                Double receivedQty = receivedQuantitiesMap.getOrDefault(issueItem.getId(), 0.0);
-
-                // Calculate quantity in transit using absolute values
-                // Issue quantities are negative (stock goes out), receive quantities are positive (stock comes in)
-                double issuedQtyAbs = Math.abs(issuedQty);
-                double receivedQtyAbs = Math.abs(receivedQty);
-                double qtyInTransit = issuedQtyAbs - receivedQtyAbs;
-
-                // Only include if quantity in transit is positive (with tolerance for floating point)
-                if (qtyInTransit > 0.001) {
-                    pendingItems.add(issueItem);
-
-                    // Store remaining quantity
-                    billItemRemainingQuantities.put(issueItem.getId(), qtyInTransit);
-
-                    // Calculate remaining values proportionally
-                    // Formula: remainingValue = (remainingQty / issuedQty) * totalIssuedValue
-                    double proportionRemaining = qtyInTransit / issuedQtyAbs;
-
-                    BillItemFinanceDetails bifd = issueItem.getBillItemFinanceDetails();
-                    if (bifd != null) {
-                        // Calculate remaining retail value
-                        if (bifd.getValueAtRetailRate() != null) {
-                            double totalRetailValue = Math.abs(bifd.getValueAtRetailRate().doubleValue());
-                            double remainingRetailValue = totalRetailValue * proportionRemaining;
-                            billItemRemainingRetailValues.put(issueItem.getId(), remainingRetailValue);
-                        }
-
-                        // Calculate remaining purchase value
-                        if (bifd.getValueAtPurchaseRate() != null) {
-                            double totalPurchaseValue = Math.abs(bifd.getValueAtPurchaseRate().doubleValue());
-                            double remainingPurchaseValue = totalPurchaseValue * proportionRemaining;
-                            billItemRemainingPurchaseValues.put(issueItem.getId(), remainingPurchaseValue);
-                        }
-
-                        // Calculate remaining cost value
-                        if (bifd.getValueAtCostRate() != null) {
-                            double totalCostValue = Math.abs(bifd.getValueAtCostRate().doubleValue());
-                            double remainingCostValue = totalCostValue * proportionRemaining;
-                            billItemRemainingCostValues.put(issueItem.getId(), remainingCostValue);
-                        }
-                    }
-                }
-            }
-
-            return pendingItems;
+            return loadGoodInTransitRows(issueSql, issueParameters).stream()
+                    .filter(row -> row.showRemainingValues(
+                            receivedQuantitiesMap.getOrDefault(row.getBillItemId(), 0.0)))
+                    .collect(Collectors.toList());
 
         } catch (Exception e) {
-            e.printStackTrace();
+            Logger.getLogger(PharmacyReportController.class.getName())
+                    .log(Level.SEVERE, "Error loading pending Good In Transit items", e);
             return new ArrayList<>();
         }
-    }
-
-    private List<ItemBatch> getItemBatchesByItems(List<Item> items) {
-        Map<String, Object> batchParams = new HashMap<>();
-        batchParams.put("items", items);
-
-        String batchQuery = "SELECT ib FROM ItemBatch ib WHERE ib.item IN :items";
-        return itemBatchFacade.findByJpql(batchQuery, batchParams);
-    }
-
-    private List<PharmacyRow> createPharmacyRowsByBillItemsAndItemBatch(List<BillItem> billItems, List<ItemBatch> itemBatches) {
-        Map<Long, ItemBatch> latestBatchMap = itemBatches.stream()
-                .filter(ib -> ib.getItem() != null)
-                .collect(Collectors.toMap(ib -> ib.getItem().getId(), Function.identity(),
-                        BinaryOperator.maxBy(Comparator.comparing(ItemBatch::getId))));
-
-        return billItems.stream()
-                .map(bi -> {
-                    ItemBatch latestBatch = latestBatchMap.get(
-                            bi.getItem() != null ? bi.getItem().getId() : null
-                    );
-                    return new PharmacyRow(bi, latestBatch);
-                })
-                .collect(Collectors.toList());
     }
 
     private List<DirectPurchaseReportDto> dtoList;
@@ -17604,12 +17332,12 @@ public class PharmacyReportController implements Serializable {
         this.stockCorrectionRows = stockCorrectionRows;
     }
 
-    public List<PharmacyRow> getPharmacyRows() {
-        return pharmacyRows;
+    public List<GoodInTransitDTO> getGoodInTransitRows() {
+        return goodInTransitRows;
     }
 
-    public void setPharmacyRows(List<PharmacyRow> pharmacyRows) {
-        this.pharmacyRows = pharmacyRows;
+    public void setGoodInTransitRows(List<GoodInTransitDTO> goodInTransitRows) {
+        this.goodInTransitRows = goodInTransitRows;
     }
 
     public Map<String, Object> getCogsRows() {
@@ -17634,38 +17362,6 @@ public class PharmacyReportController implements Serializable {
 
     public void setCogsBillDtos(List<CostOfGoodSoldBillDTO> cogsBillDtos) {
         this.cogsBillDtos = cogsBillDtos;
-    }
-
-    public Map<Long, Double> getBillItemRemainingQuantities() {
-        return billItemRemainingQuantities;
-    }
-
-    public void setBillItemRemainingQuantities(Map<Long, Double> billItemRemainingQuantities) {
-        this.billItemRemainingQuantities = billItemRemainingQuantities;
-    }
-
-    public Map<Long, Double> getBillItemRemainingRetailValues() {
-        return billItemRemainingRetailValues;
-    }
-
-    public void setBillItemRemainingRetailValues(Map<Long, Double> billItemRemainingRetailValues) {
-        this.billItemRemainingRetailValues = billItemRemainingRetailValues;
-    }
-
-    public Map<Long, Double> getBillItemRemainingPurchaseValues() {
-        return billItemRemainingPurchaseValues;
-    }
-
-    public void setBillItemRemainingPurchaseValues(Map<Long, Double> billItemRemainingPurchaseValues) {
-        this.billItemRemainingPurchaseValues = billItemRemainingPurchaseValues;
-    }
-
-    public Map<Long, Double> getBillItemRemainingCostValues() {
-        return billItemRemainingCostValues;
-    }
-
-    public void setBillItemRemainingCostValues(Map<Long, Double> billItemRemainingCostValues) {
-        this.billItemRemainingCostValues = billItemRemainingCostValues;
     }
 
     public List<DepartmentType> getSelectedDepartmentTypes() {
@@ -18128,7 +17824,7 @@ public class PharmacyReportController implements Serializable {
 
     // PDF Export: good_in_transit
     public void exportGoodInTransitToPDF() {
-        if (pharmacyRows == null || pharmacyRows.isEmpty()) {
+        if (goodInTransitRows == null || goodInTransitRows.isEmpty()) {
             JsfUtil.addErrorMessage("No data to export. Please process the report first.");
             return;
         }
@@ -18187,113 +17883,21 @@ public class PharmacyReportController implements Serializable {
                 addCellToPdfTable(table, header, boldFont, BaseColor.LIGHT_GRAY, Element.ALIGN_LEFT);
             }
 
-            for (PharmacyRow deptEntry : pharmacyRows) {
-                BillItem billItem = deptEntry.getBillItem() != null ? deptEntry.getBillItem() : null;
-                Item item = billItem != null ? billItem.getItem() : null;
-                Bill bill = billItem != null ? billItem.getBill() : null;
-
-                addCellToPdfTable(table, (bill != null && bill.getDeptId() != null) ? bill.getDeptId() : "", normalFont);
-                addCellToPdfTable(table, (bill != null && bill.getToStaff() != null && bill.getToStaff().getPerson() != null && bill.getToStaff().getPerson().getName() != null) ? billItem.getBill().getToStaff().getPerson().getName() : "", normalFont);
-                addCellToPdfTable(table, (item != null && item.getName() != null) ? item.getName() : "", normalFont);
-                addCellToPdfTable(table, (item != null && item.getCode() != null) ? item.getCode() : "", normalFont);
-                addCellToPdfTable(table, (item != null && item.getDosageForm() != null && item.getDosageForm().getName() != null) ? item.getDosageForm().getName() : "", normalFont);
-
-                Paragraph p = new Paragraph();
-                p.setFont(normalFont);
-                double displayQty = 0;
-
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        Double remaining = billItemRemainingQuantities.get(billItem.getId());
-                        displayQty = remaining != null ? Math.abs(remaining) : 0;
-
-                        p.add(new Chunk(df.format(displayQty), normalFont));
-                    } else {
-                        double qty = Math.abs(billItem.getQty());
-
-                        if (item instanceof Ampp) {
-                            BigDecimal unitsPerPack = (billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getUnitsPerPack() != null) ? billItem.getBillItemFinanceDetails().getUnitsPerPack() : null;
-
-                            if (unitsPerPack != null) {
-                                double totalUnits = Math.abs(qty * unitsPerPack.doubleValue());
-
-                                p.add(new Chunk(df.format(totalUnits), normalFont));
-                                p.add(new Chunk(" (", normalFont));
-                                p.add(new Chunk(df.format(qty), normalFont));
-                                p.add(new Chunk(" pack x ", normalFont));
-                                p.add(new Chunk(df.format(unitsPerPack), normalFont));
-                                p.add(new Chunk(") ", normalFont));
-                            } else {
-                                p.add(new Chunk("", normalFont));
-                            }
-
-                        } else {
-                            if (billItem.getPharmaceuticalBillItem() != null) {
-                                p.add(new Chunk(df.format(Math.abs(billItem.getPharmaceuticalBillItem().getQty())), normalFont));
-
-                            } else {
-                                p.add(new Chunk("", normalFont));
-                            }
-                        }
-                    }
-                } else {
-                    p.add(new Chunk("", normalFont));
-                }
-                PdfPCell qtyCell = new PdfPCell(p);
-                qtyCell.setHorizontalAlignment(Element.ALIGN_RIGHT);
-                table.addCell(qtyCell);
-
-                addCellToPdfTable(table, (billItem != null && billItem.getPharmaceuticalBillItem() != null && billItem.getPharmaceuticalBillItem().getItemBatch() != null && billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire() != null) ? sdf.format(billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire()) : "", normalFont);
-                addCellToPdfTable(table, (bill != null && bill.getFromDepartment() != null && bill.getFromDepartment().getName() != null) ? bill.getFromDepartment().getName() : "", normalFont);
-                addCellToPdfTable(table, (bill != null && bill.getToDepartment() != null && bill.getToDepartment().getName() != null) ? bill.getToDepartment().getName() : "", normalFont);
-                addCellToPdfTable(table, (bill != null && bill.getCreatedAt() != null) ? sdf.format(bill.getCreatedAt()) : "", normalFont);
-
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        if (billItemRemainingRetailValues.get(billItem.getId()) != null) {
-                            addCellToPdfTable(table, (String.format("%,.2f", billItemRemainingRetailValues.get(billItem.getId()))), normalFont, null, Element.ALIGN_RIGHT);
-                        } else {
-                            addCellToPdfTable(table, "", normalFont, null, Element.ALIGN_RIGHT);
-                        }
-
-                    } else {
-                        addCellToPdfTable(table, ((billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getValueAtRetailRate() != null) ? String.format("%,.2f", billItem.getBillItemFinanceDetails().getValueAtRetailRate().abs()) : "0.00"), normalFont, null, Element.ALIGN_RIGHT);
-                    }
-                } else {
-                    addCellToPdfTable(table, "", normalFont, null, Element.ALIGN_RIGHT);
-                }
-
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        if (billItemRemainingPurchaseValues.get(billItem.getId()) != null) {
-                            addCellToPdfTable(table, String.format("%,.2f", billItemRemainingPurchaseValues.get(billItem.getId())), normalFont, null, Element.ALIGN_RIGHT);
-                        } else {
-                            addCellToPdfTable(table, "", normalFont, null, Element.ALIGN_RIGHT);
-                        }
-
-                    } else {
-                        addCellToPdfTable(table, ((billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getValueAtPurchaseRate() != null) ? String.format("%,.2f", billItem.getBillItemFinanceDetails().getValueAtPurchaseRate().abs()) : "0.00"), normalFont, null, Element.ALIGN_RIGHT);
-                    }
-                } else {
-                    addCellToPdfTable(table, "", normalFont, null, Element.ALIGN_RIGHT);
-                }
-
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        if (billItemRemainingCostValues.get(billItem.getId()) != null) {
-                            addCellToPdfTable(table, (String.format("%,.2f", billItemRemainingCostValues.get(billItem.getId()))), normalFont, null, Element.ALIGN_RIGHT);
-                        } else {
-                            addCellToPdfTable(table, "", normalFont, null, Element.ALIGN_RIGHT);
-                        }
-
-                    } else {
-                        addCellToPdfTable(table, ((billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getValueAtCostRate() != null) ? String.format("%,.2f", billItem.getBillItemFinanceDetails().getValueAtCostRate().abs()) : "0.00"), normalFont, null, Element.ALIGN_RIGHT);
-                    }
-                } else {
-                    addCellToPdfTable(table, "", normalFont, null, Element.ALIGN_RIGHT);
-                }
-
-                addCellToPdfTable(table, ((bill != null) ? bill.getComments() : ""), normalFont);
+            for (GoodInTransitDTO row : goodInTransitRows) {
+                addCellToPdfTable(table, row.getBillDeptId() != null ? row.getBillDeptId() : "", normalFont);
+                addCellToPdfTable(table, row.getStaffName() != null ? row.getStaffName() : "", normalFont);
+                addCellToPdfTable(table, row.getItemName() != null ? row.getItemName() : "", normalFont);
+                addCellToPdfTable(table, row.getItemCode() != null ? row.getItemCode() : "", normalFont);
+                addCellToPdfTable(table, row.getDosageFormName() != null ? row.getDosageFormName() : "", normalFont);
+                addCellToPdfTable(table, goodInTransitStockText(row, df), normalFont, null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getDateOfExpire() != null ? sdf.format(row.getDateOfExpire()) : "", normalFont);
+                addCellToPdfTable(table, row.getFromDepartmentName() != null ? row.getFromDepartmentName() : "", normalFont);
+                addCellToPdfTable(table, row.getToDepartmentName() != null ? row.getToDepartmentName() : "", normalFont);
+                addCellToPdfTable(table, row.getBillCreatedAt() != null ? sdf.format(row.getBillCreatedAt()) : "", normalFont);
+                addCellToPdfTable(table, row.getDisplayRetailValue() != null ? String.format("%,.2f", row.getDisplayRetailValue()) : "", normalFont, null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getDisplayPurchaseValue() != null ? String.format("%,.2f", row.getDisplayPurchaseValue()) : "", normalFont, null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getDisplayCostValue() != null ? String.format("%,.2f", row.getDisplayCostValue()) : "", normalFont, null, Element.ALIGN_RIGHT);
+                addCellToPdfTable(table, row.getComments() != null ? row.getComments() : "", normalFont);
             }
             PdfPCell totalLabelCell = new PdfPCell(new Phrase("Total", boldFont));
             totalLabelCell.setColspan(10);
@@ -18316,7 +17920,7 @@ public class PharmacyReportController implements Serializable {
     }
 
     public void exportGoodInTransitReportToExcel() {
-        if (pharmacyRows == null || pharmacyRows.isEmpty()) {
+        if (goodInTransitRows == null || goodInTransitRows.isEmpty()) {
             JsfUtil.addErrorMessage("No data to export. Please process the report first.");
             return;
         }
@@ -18363,96 +17967,24 @@ public class PharmacyReportController implements Serializable {
             SimpleDateFormat sdf = new SimpleDateFormat("dd MM yyyy hh:mm:ss a");
             DecimalFormat df = new DecimalFormat("#,##0.##");
 
-            for (PharmacyRow deptEntry : pharmacyRows) {
+            for (GoodInTransitDTO row : goodInTransitRows) {
                 Row dataRow = sheet.createRow(rowIndex++);
                 int colIndex = 0;
 
-                BillItem billItem = deptEntry.getBillItem() != null ? deptEntry.getBillItem() : null;
-                Item item = billItem != null ? billItem.getItem() : null;
-                Bill bill = billItem != null ? billItem.getBill() : null;
-
-                dataRow.createCell(colIndex++).setCellValue((bill != null && bill.getDeptId() != null) ? bill.getDeptId() : "");
-                dataRow.createCell(colIndex++).setCellValue((bill != null && bill.getToStaff() != null && bill.getToStaff().getPerson() != null && bill.getToStaff().getPerson().getName() != null) ? bill.getToStaff().getPerson().getName() : "");
-                dataRow.createCell(colIndex++).setCellValue((item != null && item.getName() != null) ? item.getName() : "");
-                dataRow.createCell(colIndex++).setCellValue((item != null && item.getCode() != null) ? item.getCode() : "");
-                dataRow.createCell(colIndex++).setCellValue((item != null && item.getDosageForm() != null && item.getDosageForm().getName() != null) ? item.getDosageForm().getName() : "");
-
-                // Stock / Quantity cell
-                String stockStr = "";
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        Double remaining = billItemRemainingQuantities.get(billItem.getId());
-                        double displayQty = remaining != null ? Math.abs(remaining) : 0;
-                        stockStr = df.format(displayQty);
-                    } else {
-                        double qty = Math.abs(billItem.getQty());
-                        if (item instanceof Ampp) {
-                            BigDecimal unitsPerPack = (billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getUnitsPerPack() != null) ? billItem.getBillItemFinanceDetails().getUnitsPerPack() : null;
-                            if (unitsPerPack != null) {
-                                double totalUnits = Math.abs(qty * unitsPerPack.doubleValue());
-                                stockStr = df.format(totalUnits) + " (" + df.format(qty) + " pack x " + df.format(unitsPerPack) + ")";
-                            } else {
-                                stockStr = "";
-                            }
-                        } else {
-                            if (billItem.getPharmaceuticalBillItem() != null) {
-                                stockStr = df.format(Math.abs(billItem.getPharmaceuticalBillItem().getQty()));
-                            } else {
-                                stockStr = "";
-                            }
-                        }
-                    }
-                }
-                dataRow.createCell(colIndex++).setCellValue(stockStr);
-
-                // Expiry
-                String expiryStr = "";
-                if (billItem != null && billItem.getPharmaceuticalBillItem() != null && billItem.getPharmaceuticalBillItem().getItemBatch() != null && billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire() != null) {
-                    expiryStr = sdf.format(billItem.getPharmaceuticalBillItem().getItemBatch().getDateOfExpire());
-                }
-                dataRow.createCell(colIndex++).setCellValue(expiryStr);
-
-                dataRow.createCell(colIndex++).setCellValue((bill != null && bill.getFromDepartment() != null && bill.getFromDepartment().getName() != null) ? bill.getFromDepartment().getName() : "");
-                dataRow.createCell(colIndex++).setCellValue((bill != null && bill.getToDepartment() != null && bill.getToDepartment().getName() != null) ? bill.getToDepartment().getName() : "");
-                dataRow.createCell(colIndex++).setCellValue((bill != null && bill.getCreatedAt() != null) ? sdf.format(bill.getCreatedAt()) : "");
-
-                // Retail value
-                double retailVal = 0.0;
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        Double v = billItemRemainingRetailValues.get(billItem.getId());
-                        retailVal = v != null ? v : 0.0;
-                    } else {
-                        retailVal = (billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getValueAtRetailRate() != null) ? billItem.getBillItemFinanceDetails().getValueAtRetailRate().abs().doubleValue() : 0.0;
-                    }
-                }
-                dataRow.createCell(colIndex++).setCellValue(retailVal);
-
-                // Purchase value
-                double purchaseVal = 0.0;
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        Double v = billItemRemainingPurchaseValues.get(billItem.getId());
-                        purchaseVal = v != null ? v : 0.0;
-                    } else {
-                        purchaseVal = (billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getValueAtPurchaseRate() != null) ? billItem.getBillItemFinanceDetails().getValueAtPurchaseRate().abs().doubleValue() : 0.0;
-                    }
-                }
-                dataRow.createCell(colIndex++).setCellValue(purchaseVal);
-
-                // Cost value
-                double costVal = 0.0;
-                if (billItem != null) {
-                    if ("pending".equals(reportType) || "accepted".equals(reportType)) {
-                        Double v = billItemRemainingCostValues.get(billItem.getId());
-                        costVal = v != null ? v : 0.0;
-                    } else {
-                        costVal = (billItem.getBillItemFinanceDetails() != null && billItem.getBillItemFinanceDetails().getValueAtCostRate() != null) ? billItem.getBillItemFinanceDetails().getValueAtCostRate().abs().doubleValue() : 0.0;
-                    }
-                }
-                dataRow.createCell(colIndex++).setCellValue(costVal);
-
-                dataRow.createCell(colIndex++).setCellValue((bill != null) ? bill.getComments() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getBillDeptId() != null ? row.getBillDeptId() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getStaffName() != null ? row.getStaffName() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getItemName() != null ? row.getItemName() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getItemCode() != null ? row.getItemCode() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getDosageFormName() != null ? row.getDosageFormName() : "");
+                dataRow.createCell(colIndex++).setCellValue(goodInTransitStockText(row, df));
+                dataRow.createCell(colIndex++).setCellValue(row.getDateOfExpire() != null ? sdf.format(row.getDateOfExpire()) : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getFromDepartmentName() != null ? row.getFromDepartmentName() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getToDepartmentName() != null ? row.getToDepartmentName() : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getBillCreatedAt() != null ? sdf.format(row.getBillCreatedAt()) : "");
+                dataRow.createCell(colIndex++).setCellValue(row.getDisplayRetailValue() != null ? row.getDisplayRetailValue() : 0.0);
+                dataRow.createCell(colIndex++).setCellValue(row.getDisplayPurchaseValue() != null ? row.getDisplayPurchaseValue() : 0.0);
+                dataRow.createCell(colIndex++).setCellValue(row.getDisplayCostValue() != null ? row.getDisplayCostValue() : 0.0);
+                dataRow.createCell(colIndex++).setCellValue(row.getComments() != null ? row.getComments() : "");
             }
             Row footerRow = sheet.createRow(rowIndex++);
             footerRow.createCell(10).setCellValue(totalRetailValue);
@@ -18466,6 +17998,14 @@ public class PharmacyReportController implements Serializable {
             Logger.getLogger(PharmacyController.class
                     .getName()).log(Level.SEVERE, "Error exporting Good In Transit Report to Excel", e);
         }
+    }
+
+    private String goodInTransitStockText(GoodInTransitDTO row, DecimalFormat format) {
+        String units = format.format(row.getDisplayQty() != null ? row.getDisplayQty() : 0.0);
+        if (!row.isPackDetailsShown()) {
+            return units;
+        }
+        return units + " (" + format.format(row.getPackQty()) + " pack x " + format.format(row.getUnitsPerPack()) + ")";
     }
 
     // PDF Export: slow/fast movement report
