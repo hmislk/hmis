@@ -3,6 +3,7 @@ package com.divudi.core.entity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
@@ -57,6 +58,8 @@ class PersonAgeSettersKeepBirthDateTest {
                 p.setAgeYearsComponent(years);
                 p.setAgeMonthsComponent(months);
                 p.setAgeDaysComponent(days);
+                // The pharmacy sale pages call this after each age field
+                p.calDobFromAge();
 
                 if (!before.equals(p.getDob())) {
                     moved.add(birth + " -> " + new LocalDate(p.getDob()));
@@ -84,9 +87,57 @@ class PersonAgeSettersKeepBirthDateTest {
                 LocalDate expected = today.minusYears(years).minusMonths(months).minusDays(days);
                 assertEquals(expected, new LocalDate(p.getDob()), "today " + today + ", born " + birth);
 
+                p.calDobFromAge();
+                assertEquals(expected, new LocalDate(p.getDob()), "second calculation, today " + today + ", born " + birth);
+
                 // The date field of the form is applied after the age fields
                 p.setDob(expected.toDate());
                 assertEquals(expected, new LocalDate(p.getDob()));
+            }
+        }
+    }
+
+    @Test
+    void unchangedYearsThenDirectCalculationMovesNoBirthDate() {
+        for (LocalDate today : TODAYS) {
+            fixToday(today);
+            for (LocalDate birth = today.minusYears(90); !birth.isAfter(today); birth = birth.plusDays(1)) {
+                Person p = bornOn(birth);
+                Date before = p.getDob();
+
+                p.setAgeYearsComponent(p.getAgeYearsComponent());
+                p.calDobFromAge();
+                p.setAgeMonthsComponent(p.getAgeMonthsComponent());
+                p.calDobFromAge();
+                p.setAgeDaysComponent(p.getAgeDaysComponent());
+                p.calDobFromAge();
+
+                assertEquals(before, p.getDob(), "today " + today + ", born " + birth);
+            }
+        }
+    }
+
+    /**
+     * A person just loaded from the database: the age components are not stored,
+     * so they are 0 until a getter runs.
+     */
+    @Test
+    void unchangedAgeOnAJustLoadedPersonMovesNoBirthDate() throws Exception {
+        Field dobField = Person.class.getDeclaredField("dob");
+        dobField.setAccessible(true);
+        for (LocalDate today : TODAYS) {
+            fixToday(today);
+            for (LocalDate birth = today.minusYears(90); !birth.isAfter(today); birth = birth.plusDays(1)) {
+                Person shown = bornOn(birth);
+                Person loaded = new Person();
+                dobField.set(loaded, birth.toDate());
+
+                loaded.setAgeYearsComponent(shown.getAgeYearsComponent());
+                loaded.setAgeMonthsComponent(shown.getAgeMonthsComponent());
+                loaded.setAgeDaysComponent(shown.getAgeDaysComponent());
+                loaded.calDobFromAge();
+
+                assertEquals(birth.toDate(), loaded.getDob(), "today " + today + ", born " + birth);
             }
         }
     }

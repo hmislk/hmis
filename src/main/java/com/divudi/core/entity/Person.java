@@ -248,6 +248,14 @@ public class Person implements Serializable, RetirableEntity  {
     }
 
     public void calDobFromAge() {
+        // Pages also call this directly after an age field was left unchanged
+        if (dob != null) {
+            Period age = ageFromDob();
+            if (age.getYears() == ageYearsComponent && age.getMonths() == ageMonthsComponent
+                    && age.getDays() == ageDaysComponent) {
+                return;
+            }
+        }
         LocalDate currentDate = new LocalDate();
         LocalDate ldDob = currentDate.minusYears(ageYearsComponent).minusMonths(ageMonthsComponent).minusDays(ageDaysComponent);
         this.dob = ldDob.toDate();
