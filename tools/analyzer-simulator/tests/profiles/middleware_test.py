@@ -5,8 +5,8 @@ import time
 import unittest
 from datetime import datetime
 
-from ansim import link, profile
-from ansim.runner import PASSED, Runner
+from ansim import link, makers, profile
+from ansim.runner import PASSED
 
 SAMPLE, UNKNOWN = "990000001", "999999999"
 
@@ -18,9 +18,10 @@ class MiddlewareTest(unittest.TestCase):
         self.profile = profile.load(self.profile_name)
         self.listener = link.Listener("127.0.0.1", 0)
         self.lines, self.served = [], 0
-        self.runner = Runner(self.profile, lambda left: link.connect("127.0.0.1", self.listener.port),
-                             profile.Values(SAMPLE, UNKNOWN, datetime(2026, 1, 2, 10, 15)), say=self.lines.append,
-                             wait=1, middleware=self.profile.data["specification"]["middleware"][0])
+        self.runner = makers.runner_class(self.profile)(
+            self.profile, lambda left: link.connect("127.0.0.1", self.listener.port),
+            profile.Values(SAMPLE, UNKNOWN, datetime(2026, 1, 2, 10, 15)), say=self.lines.append,
+            wait=1, middleware=self.profile.data["specification"]["middleware"][0])
         self.thread = threading.Thread(target=self.accept_all, daemon=True)
         self.thread.start()
 

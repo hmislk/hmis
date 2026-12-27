@@ -16,8 +16,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from ansim import SimError, link, peer, profile, wire  # noqa: E402
-from ansim.runner import FAILED, KNOWN, PASSED, Runner  # noqa: E402
+from ansim import SimError, link, makers, peer, profile, wire  # noqa: E402
+from ansim.runner import FAILED, KNOWN, PASSED  # noqa: E402
 
 
 def values(args):
@@ -47,7 +47,7 @@ def choose(chosen, wanted):
 
 
 def run_cases(chosen, cases, open_link, args, after=None):
-    runner = Runner(chosen, open_link, values(args), wait=args.wait, limit=args.limit,
+    runner = makers.runner_class(chosen)(chosen, open_link, values(args), wait=args.wait, limit=args.limit,
                     middleware=getattr(args, "middleware", None))
     found = []
     try:
@@ -97,7 +97,7 @@ def command_try(args):
     one = profile.load(args.profile)
     cases = choose(one, args.cases)
     lines = []
-    helper = peer.Peer(one, values(args), say=lines.append, fault=args.fault, wait=args.wait)
+    helper = makers.peer_class(one)(one, values(args), say=lines.append, fault=args.fault, wait=args.wait)
 
     def show_peer(runner):
         """Closes the connection, so that the peer is ready with the case, and shows what it read."""
@@ -150,7 +150,8 @@ def command_serve(args):
 
 def command_peer(args):
     one = profile.load(args.profile)
-    helper = peer.Peer(one, values(args), say=lambda text: print(text, flush=True), fault=args.fault, wait=args.wait)
+    helper = makers.peer_class(one)(one, values(args), say=lambda text: print(text, flush=True), fault=args.fault,
+                                    wait=args.wait)
     if args.connect:
         host, _, port = args.connect.rpartition(":")
         if not port.isdigit():

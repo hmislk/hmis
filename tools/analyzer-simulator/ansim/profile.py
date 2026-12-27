@@ -10,7 +10,7 @@ import os
 import re
 from datetime import datetime, timedelta
 
-from . import SimError, TOOL_DIR, astm, hl7, hl7_link
+from . import SimError, TOOL_DIR, astm, form, hl7, hl7_link
 from .records import PATH
 
 FOLDER = os.path.join(TOOL_DIR, "profiles")
@@ -25,12 +25,13 @@ SAMPLE_CASES = ("control", "calibrator")  # these have a name in place of a samp
 
 KEYS = {
     "profile": ({"analyzerType", "title", "protocol", "specification", "connection", "fields", "tests", "messages",
-                 "orderAnswer", "peer", "cases"}, {"astm", "hl7", "defaults", "testList", "notes", "notVerified"}),
+                 "orderAnswer", "peer", "cases"}, {"astm", "hl7", "form", "defaults", "testList", "notes", "notVerified"}),
     "specification": ({"middleware", "source", "why"}, set()),
     "connection": ({"role", "port", "session", "encoding"}, set()),
     "astm": ({"recordsPerFrame"}, {"frameText", "replySeconds", "frameSeconds", "contentionSeconds", "busySeconds",
-                                   "tries", "orderAnswerSeconds"}),
+                                   "tries", "orderAnswerSeconds", "link"}),
     "hl7": ({"answer"}, {"answerSeconds", "maxMessageBytes"}),
+    "form": (set(), {"answerSeconds"}),
     "case": ({"title", "steps"}, {"expect", "knownDefects", "note"}),
     "knownDefect": ({"outcome", "middleware"}, {"when"}),
     "step": (set(), {"message", "sample", "sampleText", "results", "values", "minutesLater", "damage", "again"}),
@@ -89,12 +90,12 @@ class Profile:
         self.name, self.data = name, data
         check_keys("profile", data, "Profile %s" % name)
         self.protocol = data["protocol"]
-        if self.protocol not in ("astm", "hl7") or self.protocol not in data:
-            raise SimError("Profile %s: the protocol must be astm or hl7, with a part of the same name." % name)
+        if self.protocol not in ("astm", "hl7", "form") or self.protocol not in data:
+            raise SimError("Profile %s: the protocol must be astm, hl7 or form, with a part of the same name." % name)
         for part in ("specification", "connection", self.protocol):
             check_keys(part, data[part], "Profile %s, %s" % (name, part))
         self.connection, self.options = data["connection"], data[self.protocol]
-        self.codec = astm if self.protocol == "astm" else hl7
+        self.codec = {"astm": astm, "hl7": hl7, "form": form}[self.protocol]
         self.cases, self.tests = data["cases"], {test["code"]: test for test in data["tests"]}
         self.check()
 
@@ -103,19 +104,32 @@ class Profile:
     def check(self):
         where = "Profile %s" % self.name
         choices = [(self.connection["role"], ("client", "server")), (self.connection["session"], ("keep", "message"))]
-        choices.append((self.options["recordsPerFrame"], ("one", "all")) if self.protocol == "astm"
-                       else (self.options["answer"], hl7_link.MODES))
+        if self.protocol == "astm":
+            choices.append((self.options.get("link", "handshake"), ("handshake", "stream")))
+        if self.protocol != "form":
+            choices.append((self.options["recordsPerFrame"], ("one", "all")) if self.protocol == "astm"
+                           else (self.options["answer"], hl7_link.MODES))
         for value, allowed in choices:
             if value not in allowed:
                 raise SimError("%s: %r must be one of: %s." % (where, value, ", ".join(allowed)))
         size = self.options.get("frameText", 1)
         if type(size) is not int or size < 1:
             raise SimError("%s: frameText must be a whole number, 1 or more, not %r." % (where, size))
-        needed = {"astm": {"orders", "noOrders"}, "hl7": {"orders", "noOrders", "answer", "refusal"}}[self.protocol]
-        if set(self.data["fields"]) != {"results", "orders", "query"} or set(self.data["peer"]) != needed:
+        needed = {"astm": {"orders", "noOrders"}, "hl7": {"orders", "noOrders", "answer", "refusal"},
+                  "form": set()}[self.protocol]
+        if self.options.get("answer") == "ack-bytes":
+            needed = set()  # the peer answers with ACK bytes, not with messages
+        if self.protocol == "form":  # a web form has no orders: only the places of the results
+            if set(self.data["fields"]) != {"results"} or self.data["orderAnswer"] or self.data["peer"]:
+                raise SimError("%s: a form profile needs \"fields\" with results only, and empty \"orderAnswer\" "
+                               "and \"peer\"." % where)
+            form.check_places(self.data["fields"]["results"])
+            places = {}
+        elif set(self.data["fields"]) != {"results", "orders", "query"} or set(self.data["peer"]) != needed:
             raise SimError("%s: \"fields\" needs results, orders and query. \"peer\" needs %s."
                            % (where, ", ".join(sorted(needed))))
-        places = dict(self.data["fields"], orderAnswer=dict.fromkeys(self.data["orderAnswer"]))
+        if self.protocol != "form":
+            places = dict(self.data["fields"], orderAnswer=dict.fromkeys(self.data["orderAnswer"]))
         for kind, paths in places.items():
             for path in (paths if kind == "orderAnswer" else paths.values()):
                 if not PATH.match(path):
@@ -206,6 +220,8 @@ class Profile:
 
     def read(self, kind, message):
         """The values of a message at the places of "fields". One row for each result, or for each ordered test."""
+        if self.protocol == "form":
+            return form.read_results(self.data["fields"]["results"], message)
         paths, rows, sample = self.data["fields"][kind], [], ""
         main = "value" if kind == "results" else "code"
         for record in message.records:
@@ -249,7 +265,7 @@ class Profile:
     def common(self, run, sample, minutes=0):
         now = run.time() + timedelta(minutes=minutes)
         return dict(self.data.get("defaults", {}), sampleId=sample, now=now.strftime("%Y%m%d%H%M%S"),
-                    controlId=run.control_id(now))
+                    millis=int(now.timestamp() * 1000), controlId=run.control_id(now))
 
     def build(self, case_id, run):
         """The messages of a case, in the order of its steps."""
@@ -291,7 +307,9 @@ def load(name):
     if name not in names():
         raise SimError("There is no profile %r. The profiles are: %s." % (name, ", ".join(names())))
     try:
+        from . import makers  # the maker protocols have their own profile classes
         with open(os.path.join(FOLDER, name + ".json"), encoding="utf-8") as handle:
-            return Profile(name, json.load(handle))
+            data = json.load(handle)
+        return makers.profile_class(data)(name, data)
     except ValueError as problem:
         raise SimError("Profile %s is not correct JSON: %s" % (name, problem))

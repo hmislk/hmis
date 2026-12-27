@@ -2,7 +2,7 @@
 
 import time
 
-from . import SimError, astm, hl7_link, wire
+from . import SimError, astm, hl7_link, http_link, wire
 from .link import LimitReached, LinkClosed, LinkTimeout
 
 PASSED, KNOWN, FAILED = "passed", "known defect", "failed"
@@ -66,7 +66,7 @@ class Runner:
 
     def deliver(self, message, end):
         """Sends one message on an open connection. All work stops at the time end."""
-        send = self.send_astm if self.profile.protocol == "astm" else self.send_hl7
+        send = getattr(self, "send_" + self.profile.protocol)
         try:
             if self.link:
                 self.link.deadline = end
@@ -144,6 +144,11 @@ class Runner:
             return self.judge_orders(message, astm.parse(text), notes)
         except SimError as problem:
             return Result("not-readable", notes + [str(problem)])
+
+    def send_form(self, message):
+        seconds = self.profile.options.get("answerSeconds", 30) if self.wait is None else self.wait
+        report = http_link.exchange(self.link, wire.form_request(self.profile, self.link, message.records), seconds)
+        return Result(report.outcome, report.notes, close=report.outcome in ("no-answer", "not-readable"))
 
     def send_hl7(self, message):
         options, payload = self.profile.options, wire.hl7_payload(self.profile, message.records)
