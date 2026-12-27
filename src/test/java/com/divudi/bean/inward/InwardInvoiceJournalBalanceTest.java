@@ -5,6 +5,7 @@ import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.dto.InwardInvoiceJournalRowDto;
 import com.divudi.core.data.inward.InwardChargeType;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.facade.EncounterCreditCompanyFacade;
 import com.divudi.core.facade.PatientEncounterFacade;
@@ -268,6 +269,35 @@ class InwardInvoiceJournalBalanceTest {
         assertEquals(0.0, InwardInvoiceJournalRowDto.balanceOf(controller.getGrandTotalCharges(),
                 controller.getGrandTotalDeposit(), controller.getGrandTotalFinalPayment(),
                 controller.getGrandTotalPatientBalance()));
+    }
+
+    @Test
+    void whatOneCompanyPaidIsCountedOnceOverItsCommitmentBills() throws Exception {
+        PatientEncounter encounter = admission(1, 1000);
+        Institution company = new Institution();
+        company.setId(7L);
+        for (double net : new double[]{500, 200}) {
+            Bill bill = new Bill();
+            bill.setPatientEncounter(encounter);
+            bill.setCreditCompany(company);
+            bill.setNetTotal(net);
+            companyBills.add(bill);
+        }
+        inject("inwardBean", new InwardBeanController() {
+            @Override
+            public double fetchCompanyPaidAmount(PatientEncounter pe, Institution cc) {
+                return 300;
+            }
+        });
+        pay(1, BillTypeAtomic.INWARD_DEPOSIT, 100);
+        pay(1, BillTypeAtomic.INPATIENT_CREDIT_COMPANY_PAYMENT_RECEIVED, 300);
+
+        InwardInvoiceJournalRowDto row = onlyRow();
+
+        assertEquals(400.0, row.getCreditCompanyDue());
+        assertEquals(300.0, row.getCreditSettlementTotal());
+        assertEquals(200.0, row.getPatientBalance());
+        assertEquals(200.0, controller.getGrandTotalPatientBalance());
     }
 
     private PatientEncounter admission(long id, double netTotal) {
