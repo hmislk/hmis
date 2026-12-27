@@ -163,8 +163,8 @@ class ReportsTransferDisposalSignTest {
         @SuppressWarnings("unchecked")
         List<BillTypeAtomic> bts = (List<BillTypeAtomic>) capturedParams[0].get("bts");
         assertEquals(Arrays.asList(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE,
-                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN), bts);
-        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, capturedParams[0].get("disposalCancelBta"));
+                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED), bts);
+        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, capturedParams[0].get("returnBta"));
         assertEquals(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED, capturedParams[0].get("issueCancelBta"));
         assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, capturedParams[0].get("disposalBta"));
 
@@ -188,10 +188,10 @@ class ReportsTransferDisposalSignTest {
     }
 
     @Test
-    void bothQueriesLeaveOutDraftsAndKeepOnlyCancellationsOfDisposalIssues() {
+    void bothQueriesLeaveOutDraftReturnsAndKeepOnlyCancellationsOfDisposalIssues() {
         // The complete condition is compared: a bracket in another place selects other bills.
-        String selection = "where ((b.billTypeAtomic in :bts and b.completed = true)"
-                + " or b.billTypeAtomic = :disposalCancelBta"
+        String selection = "where (b.billTypeAtomic in :bts"
+                + " or (b.billTypeAtomic = :returnBta and (b.completed = true or bb.id is not null))"
                 + " or (b.billTypeAtomic = :issueCancelBta"
                 + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta)))"
                 + " and b.createdAt between ";
