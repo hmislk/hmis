@@ -34,7 +34,7 @@
                                                      title="Add a new favourite medicine by age"
                                                      styleClass="ui-button-success ui-button-sm"
                                                      icon="fas fa-plus"
-                                                     process="@this"
+                                                     process="@this acItem"
                                                      update="dlgFavioriteMedicines"
                                                      oncomplete="PF('dlg2').show()"
                                                      action="#{favouriteController.prepareAddingFavouriteItem()}" />
@@ -589,7 +589,7 @@
                                                  process="@this tabEdit"
                                                  action="#{favouriteController.updateFavMedicine}"
                                                  update="favouriteTable :growl"
-                                                 oncomplete="PF('dlgEdit').hide();" />
+                                                 oncomplete="PF('dlgEdit').hide(); refreshFavouriteTable();" />
                                 <p:commandButton styleClass="ui-button-danger ui-button-outlined ml-2"
                                                  icon="fas fa-times" value="Cancel"
                                                  title="Close dialog"
@@ -597,6 +597,13 @@
                                                  onclick="PF('dlgEdit').hide(); return false;" />
                             </f:facet>
                         </p:dialog>
+
+                        <!-- Runs after Update, to show the list of the selected medicine again. A separate request:
+                             the selector in the Update request would change which unit fields of the Edit dialog are read. -->
+                        <p:remoteCommand name="refreshFavouriteTable"
+                                         process="@this acItem"
+                                         action="#{favouriteController.fillFavouriteMedicines()}"
+                                         update="favouriteTable" />
 
                         <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 p-datatable-sm" stripedRows="true" paginator="true" paginatorPosition="bottom" rows="15" rowsPerPageTemplate="10,15,25,50" sortBy="#{fi.createdAt}">
                             <p:column>
@@ -726,7 +733,7 @@
                                     <p:commandButton icon="fas fa-trash"
                                                      styleClass="ui-button-danger ui-button-sm"
                                                      title="Delete"
-                                                     process="@this"
+                                                     process="@this acItem"
                                                      action="#{favouriteController.removeFavouriteMedicine(fi)}"
                                                      update="favouriteTable :growl"
                                                      onclick="return confirm('Are you sure you want to delete this favourite medicine?');">
