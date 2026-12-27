@@ -10,6 +10,8 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content" >
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEmrEditPage}" />
                 <p:panel>
                     <f:facet name="header">
                         <div class="d-flex align-items-center justify-content-between">

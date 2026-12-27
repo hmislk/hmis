@@ -10,6 +10,8 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEditPage}" />
                 <p:growl id="msg"></p:growl>
                 <p:panel class="w-100" style="height: 100vh;">
                     <f:facet name="header" >

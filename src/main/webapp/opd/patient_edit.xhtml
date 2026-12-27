@@ -11,6 +11,8 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEditPage}" />
                 <h:panelGroup rendered="#{!webUserController.hasPrivilege('LabEditPatient') and patientController.current.id ne null}" >
                     <na:not_authorize />
                 </h:panelGroup>

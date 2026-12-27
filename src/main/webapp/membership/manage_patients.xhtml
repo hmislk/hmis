@@ -11,6 +11,8 @@
         <ui:composition template="/resources/template/template.xhtml">
 
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEditPage}" />
 
                 <h:outputStylesheet library="css" name="printing.css" ></h:outputStylesheet>
 

@@ -11,6 +11,8 @@ import javax.faces.component.UIViewRoot;
 import javax.faces.context.ExternalContext;
 import javax.faces.context.ExternalContextWrapper;
 import javax.faces.context.FacesContext;
+import javax.faces.context.Flash;
+import javax.faces.context.FlashWrapper;
 import javax.faces.context.PartialViewContext;
 import javax.faces.context.ResponseStream;
 import javax.faces.context.ResponseWriter;
@@ -27,6 +29,20 @@ public class RecordingFacesContext extends FacesContext {
     public final Map<String, Object> requestMap = new HashMap<>();
     public final Map<String, Object> applicationMap = new HashMap<>();
     public final List<String> redirects = new ArrayList<>();
+    public final Map<String, Object> flashMap = new HashMap<>();
+    public boolean responseCompleteCalled;
+
+    private final Flash flash = new FlashWrapper() {
+        @Override
+        public Flash getWrapped() {
+            return null;
+        }
+
+        @Override
+        public Object put(String key, Object value) {
+            return flashMap.put(key, value);
+        }
+    };
 
     private final ExternalContext externalContext = new ExternalContextWrapper() {
         @Override
@@ -47,6 +63,11 @@ public class RecordingFacesContext extends FacesContext {
         @Override
         public Map<String, Object> getRequestMap() {
             return requestMap;
+        }
+
+        @Override
+        public Flash getFlash() {
+            return flash;
         }
 
         @Override
@@ -184,5 +205,6 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public void responseComplete() {
+        responseCompleteCalled = true;
     }
 }

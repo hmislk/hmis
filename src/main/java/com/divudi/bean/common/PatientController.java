@@ -58,6 +58,7 @@ import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.facade.WebUserFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ShownPageCheck;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.SpecificPatientStatus;
 import com.divudi.core.entity.AuditEvent;
@@ -95,6 +96,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.application.FacesMessage;
 import javax.faces.component.UIComponent;
 import javax.faces.context.FacesContext;
+import javax.faces.event.PhaseEvent;
 import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
 import javax.faces.event.ActionEvent;
@@ -3395,11 +3397,33 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getYearMonthDay();
     }
 
+    private static final String PAGE_OF_ANOTHER_PATIENT = "Nothing was saved. This page was opened for another patient. "
+            + "Search for that patient, open the page again and enter the changes again.";
+    private static final String NEW_PATIENT_NOT_SAVED = "The new patient was NOT saved. "
+            + "Select Add New Patient and enter the details again.";
+    private static final String NEW_PATIENT_IS_SAVED = "Nothing was changed. The new patient of this page is already saved. "
+            + "Search for the patient to make changes.";
+    private static final ShownPageCheck.Refusal REFUSAL_OPD = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
+            NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/opd/patient_search.xhtml");
+    private static final ShownPageCheck.Refusal REFUSAL_EMR = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
+            NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/emr/patient_search.xhtml");
+
+    /** Each page that changes a patient calls this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfEditPage(PhaseEvent event) {
+        ShownPageCheck.check(event, getCurrent(), getCurrent().getId(), REFUSAL_OPD);
+    }
+
+    /** The same for the pages of the EMR menu. */
+    public void checkPatientOfEmrEditPage(PhaseEvent event) {
+        ShownPageCheck.check(event, getCurrent(), getCurrent().getId(), REFUSAL_EMR);
+    }
+
     public String toAddNewPatient() {
         current = null;
         yearMonthDay = null;
         getCurrent();
         getYearMonthDay();
+        patientInsuranceController.initForPatient(current);
         return "/emr/patient?faces-redirect=true";
     }
 

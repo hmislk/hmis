@@ -14,6 +14,8 @@
             <!-- This page shows its own messages (p:messages); skip the template growl so messages do not show twice -->
             <ui:param name="hideTemplateGrowl" value="true" />
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEmrEditPage}" />
                 <h:panelGroup rendered="#{patientController.current ne null}">
                     <h:form>
                         <p:panel >
