@@ -44,7 +44,10 @@ public class PersonRelationshipController implements Serializable {
 
     private PersonRelationship current;
     private List<PersonRelationship> patientRelationships;
+    /** The patient of the Add Relationship dialog. */
     private Patient currentPatient;
+    /** The patient of the list. The list shows the other person of each relationship. */
+    private Patient listPatient;
     private Patient relatedPatient;
 
     public PersonRelationshipController() {
@@ -55,13 +58,9 @@ public class PersonRelationshipController implements Serializable {
         current = new PersonRelationship();
     }
 
-    /**
-     * Loads the relationships of the patient that the page shows. The list shows
-     * the other person of each relationship, so this patient becomes the current
-     * patient too.
-     */
+    /** Loads the relationships of the patient that the page shows. */
     public void loadRelationshipsForPatient(Patient p) {
-        currentPatient = p;
+        listPatient = p;
         if (p == null || p.getPerson() == null) {
             patientRelationships = new ArrayList<>();
             return;
@@ -115,35 +114,35 @@ public class PersonRelationshipController implements Serializable {
         pr.setRetirer(sessionController.getLoggedUser());
         ejbFacade.edit(pr);
         JsfUtil.addSuccessMessage("Relationship removed.");
-        loadRelationshipsForPatient(currentPatient);
+        loadRelationshipsForPatient(listPatient);
     }
 
     /**
-     * Returns the label describing how the current patient relates to the
-     * other person. Inverts the label when the current patient is bperson,
+     * Returns the label describing how the patient of the list relates to the
+     * other person. Inverts the label when the patient of the list is bperson,
      * so directional types like Parent/Child display correctly from either end.
      */
     public String getRelationshipLabel(PersonRelationship pr) {
         if (pr == null || pr.getApToBpRelationship() == null) {
             return "";
         }
-        if (currentPatient != null
-                && currentPatient.getPerson() != null
-                && currentPatient.getPerson().equals(pr.getBperson())) {
+        if (listPatient != null
+                && listPatient.getPerson() != null
+                && listPatient.getPerson().equals(pr.getBperson())) {
             return pr.getApToBpRelationship().getInverseLabel();
         }
         return pr.getApToBpRelationship().getLabel();
     }
 
     /**
-     * Returns the Person in the relationship that is NOT the current patient's
-     * person — i.e. the related person.
+     * Returns the Person in the relationship that is NOT the person of the
+     * patient of the list — i.e. the related person.
      */
     public Person getOtherPerson(PersonRelationship pr) {
-        if (pr == null || currentPatient == null || currentPatient.getPerson() == null) {
+        if (pr == null || listPatient == null || listPatient.getPerson() == null) {
             return null;
         }
-        Person mine = currentPatient.getPerson();
+        Person mine = listPatient.getPerson();
         if (mine.equals(pr.getAperson())) {
             return pr.getBperson();
         }
