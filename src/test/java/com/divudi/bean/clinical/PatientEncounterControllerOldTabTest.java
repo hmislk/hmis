@@ -194,7 +194,10 @@ class PatientEncounterControllerOldTabTest {
 
     @Test
     void visitPageTakesThePatientOnlyFromTheOpenVisit() throws Exception {
-        assertFalse(visitPage().contains("patientController.current"));
+        // The Patient Profile button gives the patient of the visit to the other bean. The page reads nothing from it.
+        String profileButton = "value=\"#{patientEncounterController.current.patient}\" target=\"#{patientController.current}\"";
+        assertTrue(visitPage().contains(profileButton));
+        assertFalse(visitPage().replace(profileButton, "").contains("patientController.current"));
     }
 
     private static String visitPage() throws Exception {

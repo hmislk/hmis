@@ -1026,9 +1026,36 @@ public class PatientEncounterController implements Serializable {
     public void fillListsOfShownPatient(PhaseEvent event, Patient shown) {
         boolean beforeClick = event.getPhaseId() == PhaseId.APPLY_REQUEST_VALUES;
         boolean beforeFullRender = event.getPhaseId() == PhaseId.RENDER_RESPONSE && ShownPageCheck.isFullRender(event.getFacesContext());
-        if ((beforeClick || beforeFullRender) && shown != null && shown.getId() != null && !isSamePatient(patientOfLists, shown)) {
+        if (!beforeClick && !beforeFullRender) {
+            return;
+        }
+        if (shown == null || shown.getId() == null) {
+            emptyPatientLists();
+        } else if (!isSamePatient(patientOfLists, shown)) {
             fillCurrentPatientLists(shown);
         }
+    }
+
+    /** Keeps the patient journey when the patient is the same, because {@link #setPatient} clears it. */
+    public void keepOrSetPatient(Patient shown) {
+        if (!isSamePatient(patient, shown)) {
+            setPatient(shown);
+        }
+    }
+
+    private void emptyPatientLists() {
+        patientOfLists = null;
+        encounters = new ArrayList<>();
+        investigations = new ArrayList<>();
+        patientClinicalFindingValues = new ArrayList<>();
+        opdBills = new ArrayList<>();
+        channelBills = new ArrayList<>();
+        patientAllergies = new ArrayList<>();
+        patientDiagnoses = new ArrayList<>();
+        patientProcedures = new ArrayList<>();
+        patientImages = new ArrayList<>();
+        patientDiagnosticImages = new ArrayList<>();
+        patientMedicines = new ArrayList<>();
     }
 
     private static boolean isSamePatient(Patient a, Patient b) {
@@ -1994,19 +2021,14 @@ public class PatientEncounterController implements Serializable {
     }
 
     public void fillCurrentPatientLists(Patient patient) {
-        patientOfLists = patient;
+        // First, so that a failed query never leaves the lists of another patient.
+        emptyPatientLists();
         encounters = fillPatientEncounters(patient, 10);
 
         investigations = fillPatientInvestigations(patient);
         patientClinicalFindingValues = fillCurrentPatientClinicalFindingValues(patient);
         opdBills = searchController.fillBills(BillType.OpdBill, null, null, patient, 10);
         channelBills = searchController.fillBills(BillType.Channel, null, null, patient, 10);
-        patientAllergies = new ArrayList<>();
-        patientDiagnoses = new ArrayList<>();
-        patientProcedures = new ArrayList<>();
-        patientImages = new ArrayList<>();
-        patientDiagnosticImages = new ArrayList<>();
-        patientMedicines = new ArrayList<>();
 
         if (patientClinicalFindingValues == null) {
             return;
@@ -2040,6 +2062,7 @@ public class PatientEncounterController implements Serializable {
                     break;
             }
         }
+        patientOfLists = patient;
     }
 
     public void fillCurrentEncounterLists(PatientEncounter encounter) {

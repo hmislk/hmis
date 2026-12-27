@@ -25,6 +25,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -131,6 +132,30 @@ class ShownPageCheckTest {
         filled.clear();
         assertTrue(click(page, "j_idt200", patients::checkPatientOfPage));
         assertTrue(filled.isEmpty(), "the lists are filled only when they are of another patient");
+    }
+
+    /** Setting the patient again clears the journey, so a partial update of the same patient must not do it. */
+    @Test
+    void partialUpdateOfTheProfileKeepsThePatientJourney() {
+        Patient shown = patient(1L);
+        set(PatientController.class, patients, "current", shown);
+        openPage(patients::checkPatientOfPage);
+        set(PatientEncounterController.class, visits, "patientJourneyTimelinePatientId", 1L);
+        phase(PhaseId.RENDER_RESPONSE, patients::checkPatientOfPage);
+        assertEquals(1L, get("patientJourneyTimelinePatientId"));
+
+        set(PatientController.class, patients, "current", patient(2L));
+        phase(PhaseId.RENDER_RESPONSE, patients::checkPatientOfPage);
+        assertNull(get("patientJourneyTimelinePatientId"), "the journey of another patient is cleared");
+    }
+
+    @Test
+    void patientWithoutIdShowsNoListOfAnotherPatient() {
+        List<Object> old = new ArrayList<>(List.of("allergy of another patient"));
+        set(PatientEncounterController.class, visits, "patientAllergies", old);
+        visits.setCurrent(visit(10L, patient(null)));
+        openPage(visits::checkVisitOfPage);
+        assertEquals(List.of(), get("patientAllergies"));
     }
 
     private Object get(String name) {

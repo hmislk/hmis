@@ -54,6 +54,7 @@
                                 ajax="false"
                                 icon="fa fa-stethoscope"
                                 class="mx-1">
+                                <f:setPropertyActionListener value="#{pastPatientEncounterController.current.patient}" target="#{patientController.current}" />
                             </p:commandButton>
 
                             <p:commandButton 
@@ -61,7 +62,9 @@
                                 icon="fas fa-address-card"
                                 ajax="false" value="Patient Profile"
                                 action="#{patientController.toEmrPatientProfile()}"
-                                process="panelPt" update="panelPt" ></p:commandButton>
+                                process="panelPt" update="panelPt" >
+                                <f:setPropertyActionListener value="#{pastPatientEncounterController.current.patient}" target="#{patientController.current}" />
+                            </p:commandButton>
 
 
 
@@ -76,7 +79,7 @@
 
                                         <div class="col-md-3">
                                             <emr:patient_photo
-                                                patient="#{patientController.current}"></emr:patient_photo>
+                                                patient="#{pastPatientEncounterController.current.patient}"></emr:patient_photo>
                                         </div>
                                         <div class="col-md-3">
                                             <p:panel>
@@ -84,7 +87,7 @@
                                                     <h:outputText styleClass="fa fa-user-circle" /> 
                                                     <h:outputText value="Patient Details" class="mx-3"></h:outputText>
                                                 </f:facet>
-                                                <emr:patient patient="#{patientController.current}"></emr:patient>
+                                                <emr:patient patient="#{pastPatientEncounterController.current.patient}"></emr:patient>
                                             </p:panel>
                                         </div>
 

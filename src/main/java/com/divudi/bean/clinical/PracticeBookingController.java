@@ -255,7 +255,8 @@ public class PracticeBookingController implements Serializable {
         opdVisitFromServiceSession();
         getPatientEncounterController().setCurrent(opdVisit);
         getPatientEncounterController().setStartedEncounter(opdVisit);
-        getPatientEncounterController().fillCurrentPatientLists(patientController.getCurrent());
+        // Fills the patient lists too, and the visit page opens the profile of this patient.
+        patientController.setCurrent(opdVisit.getPatient());
         getPatientEncounterController().fillCurrentEncounterLists(opdVisit);
         getPatientEncounterController().generateDocumentsFromDocumentTemplates(opdVisit);
         getPatientEncounterController().saveSelected();

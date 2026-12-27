@@ -856,7 +856,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
     public void checkPatientOfPage(PhaseEvent event) {
         Patient shown = getCurrent();
         if (ShownPageCheck.check(event, shown, shown.getId(), PAGE_OF_ANOTHER_PATIENT, "msg")) {
-            patientEncounterController.setPatient(shown);
+            patientEncounterController.keepOrSetPatient(shown);
             patientEncounterController.fillListsOfShownPatient(event, shown);
         }
     }
