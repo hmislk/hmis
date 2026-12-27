@@ -63,32 +63,35 @@ class DisposalCancelConsumptionReportTest {
         cancelFd.setTotalRetailSaleValue(BigDecimal.valueOf(150.0));
         cancel.setBillFinanceDetails(cancelFd);
 
+        // Older cancellation: its type is that of a transfer cancellation and its values have the sign of the issue.
+        CancelledBill oldCancel = new CancelledBill();
+        oldCancel.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+        BillFinanceDetails oldCancelFd = new BillFinanceDetails();
+        oldCancelFd.setTotalPurchaseValue(BigDecimal.valueOf(-7.0));
+        oldCancelFd.setTotalCostValue(BigDecimal.valueOf(-8.0));
+        oldCancelFd.setTotalRetailSaleValue(BigDecimal.valueOf(-9.0));
+        oldCancel.setBillFinanceDetails(oldCancelFd);
+
         BillFacade stubFacade = new BillFacade() {
             @Override
             public List<Bill> findByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
                 capturedJpql.add(jpql);
                 capturedParams.add(parameters);
-                return Arrays.asList(issue, cancel);
+                return Arrays.asList(issue, cancel, oldCancel);
             }
         };
         setField(controller, "billFacade", stubFacade);
         controller.setFromDate(new Date(0));
         controller.setToDate(new Date(1000));
 
-        List<BillTypeAtomic> btas = Arrays.asList(
-                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE,
-                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN,
-                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED
-        );
-        controller.generateConsumptionReportTableByBill(btas);
+        controller.generateConsumptionReportTableByBill(DisposalIssueReportRules.billTypes());
 
         assertEquals(1, capturedJpql.size());
-        assertTrue(capturedJpql.get(0).contains("b.completed = true OR b.billTypeAtomic = :disposalCancelBta"));
-        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, capturedParams.get(0).get("disposalCancelBta"));
-        assertEquals(0.0, controller.getTotalPurchase(), 1e-6);
-        assertEquals(0.0, controller.getTotalCostValue(), 1e-6);
-        assertEquals(0.0, controller.getTotalRetailValue(), 1e-6);
-        assertEquals(2, controller.getPharmacyRows().size());
+        assertCountsOnlySettledBills(capturedJpql.get(0), capturedParams.get(0), "b");
+        assertEquals(-7.0, controller.getTotalPurchase(), 1e-6);
+        assertEquals(-8.0, controller.getTotalCostValue(), 1e-6);
+        assertEquals(-9.0, controller.getTotalRetailValue(), 1e-6);
+        assertEquals(3, controller.getPharmacyRows().size());
         assertEquals(100.0, controller.getPharmacyRows().get(0).getConsumptionPurchaseValue(), 1e-6);
         assertEquals(120.0, controller.getPharmacyRows().get(0).getConsumptionCostValue(), 1e-6);
         assertEquals(150.0, controller.getPharmacyRows().get(0).getConsumptionRetailValue(), 1e-6);
@@ -118,7 +121,76 @@ class DisposalCancelConsumptionReportTest {
         reportController.processStockConsumptionDto();
 
         assertEquals(1, capturedJpql.size());
-        assertTrue(capturedJpql.get(0).contains("b.completed = true OR b.billTypeAtomic = :disposalCancelBta"));
-        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, capturedParams.get(0).get("disposalCancelBta"));
+        assertCountsOnlySettledBills(capturedJpql.get(0), capturedParams.get(0), "b");
+    }
+
+    private static void assertCountsOnlySettledBills(String jpql, Map<String, Object> params, String bill) {
+        assertTrue(jpql.contains(" " + DisposalIssueReportRules.settledCondition(bill) + " "), jpql);
+        assertEquals(Arrays.asList(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,
+                BillTypeAtomic.PHARMACY_ISSUE_CANCELLED), params.get("disposalCancelTypes"));
+        assertEquals(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, params.get("disposalIssueType"));
+    }
+
+    @Test
+    void settledConditionNeedsCompletedIssuesAndFinishedCancellations() {
+        // The complete text is compared: a bracket in another place selects other bills.
+        assertEquals("((b.completed = true AND b.billTypeAtomic NOT IN :disposalCancelTypes)"
+                + " OR (b.billTypeAtomic IN :disposalCancelTypes"
+                + " AND EXISTS (SELECT disposal.id FROM Bill disposal WHERE disposal.cancelledBill = b"
+                + " AND disposal.cancelled = true"
+                + " AND disposal.billTypeAtomic = :disposalIssueType)))",
+                DisposalIssueReportRules.settledCondition("b"));
+    }
+
+    @Test
+    void cancellationSubtractsWithBothStoredSigns() {
+        assertEquals(100.0, DisposalIssueReportRules.consumptionValue(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, -100.0), 1e-6);
+        assertEquals(-30.0, DisposalIssueReportRules.consumptionValue(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, 30.0), 1e-6);
+        for (BillTypeAtomic type : Arrays.asList(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,
+                BillTypeAtomic.PHARMACY_ISSUE_CANCELLED)) {
+            assertEquals(-100.0, DisposalIssueReportRules.consumptionValue(type, -100.0), 1e-6);
+            assertEquals(-100.0, DisposalIssueReportRules.consumptionValue(type, 100.0), 1e-6);
+            assertEquals(5.0, DisposalIssueReportRules.stockQuantity(type, -5.0), 1e-6);
+            assertEquals("SUM(ABS(COALESCE(x.y, 0.0)))", DisposalIssueReportRules.sumJpql(type, "x.y"));
+        }
+        assertEquals("SUM(COALESCE(x.y, 0.0))",
+                DisposalIssueReportRules.sumJpql(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, "x.y"));
+        assertEquals(-5.0, DisposalIssueReportRules.stockQuantity(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, 5.0), 1e-6);
+        assertEquals(5.0, DisposalIssueReportRules.stockQuantity(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, 5.0), 1e-6);
+    }
+
+    @Test
+    void everyViewOfTheConsumptionReportUsesTheSameRule() throws Exception {
+        List<String> capturedJpql = new ArrayList<>();
+        List<Map<String, Object>> capturedParams = new ArrayList<>();
+        PharmacyController controller = new PharmacyController();
+        setField(controller, "billFacade", new BillFacade() {
+            @Override
+            public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                capturedJpql.add(jpql);
+                capturedParams.add(parameters);
+                return Collections.emptyList();
+            }
+        });
+        setField(controller, "billItemFacade", new BillItemFacade() {
+            @Override
+            public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                capturedJpql.add(jpql);
+                capturedParams.add(parameters);
+                return Collections.emptyList();
+            }
+        });
+        controller.setFromDate(new Date(0));
+        controller.setToDate(new Date(1000));
+
+        controller.generateConsumptionByBillDto(DisposalIssueReportRules.billTypes());
+        controller.generateConsumptionByBillItemDto(DisposalIssueReportRules.billTypes());
+        controller.generateConsumptionSummaryAndCategoryDto(DisposalIssueReportRules.billTypes());
+
+        // By Bill, By Bill Item, and one query for each of the four types in the summary.
+        assertEquals(6, capturedJpql.size());
+        for (int i = 0; i < capturedJpql.size(); i++) {
+            assertCountsOnlySettledBills(capturedJpql.get(i), capturedParams.get(i), "b");
+        }
     }
 }

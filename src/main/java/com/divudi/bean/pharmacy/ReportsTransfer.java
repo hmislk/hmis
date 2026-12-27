@@ -2187,10 +2187,7 @@ public class ReportsTransfer implements Serializable {
 
         // Use DTO-based approach with BillTypeAtomic for disposal issues
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        List<BillTypeAtomic> bts = DisposalIssueReportRules.billTypes();
 
         StringBuilder jpql = new StringBuilder();
         jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
@@ -2205,12 +2202,12 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and (bi.bill.completed = true or bi.bill.billTypeAtomic = :disposalCancelBta)");
+        jpql.append(" and " + DisposalIssueReportRules.settledCondition("bi.bill"));
         jpql.append(" and (pbi.retired = false OR pbi IS NULL)");
         jpql.append(" and (ib.retired = false OR ib IS NULL)");
 
         m.put("bts", bts);
-        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+        DisposalIssueReportRules.addSettledParameters(m);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
@@ -2290,10 +2287,7 @@ public class ReportsTransfer implements Serializable {
 
         // Use DTO-based approach with BillTypeAtomic for disposal issues
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        List<BillTypeAtomic> bts = DisposalIssueReportRules.billTypes();
 
         StringBuilder jpql = new StringBuilder();
         jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
@@ -2308,12 +2302,12 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and (bi.bill.completed = true or bi.bill.billTypeAtomic = :disposalCancelBta)");
+        jpql.append(" and " + DisposalIssueReportRules.settledCondition("bi.bill"));
         jpql.append(" and (pbi.retired = false OR pbi IS NULL)");
         jpql.append(" and (ib.retired = false OR ib IS NULL)");
 
         m.put("bts", bts);
-        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+        DisposalIssueReportRules.addSettledParameters(m);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
@@ -2399,10 +2393,7 @@ public class ReportsTransfer implements Serializable {
 
         // Use DTO-based approach with BillTypeAtomic for disposal issues (without margin/batch details)
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        List<BillTypeAtomic> bts = DisposalIssueReportRules.billTypes();
 
         StringBuilder jpql = new StringBuilder();
         jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
@@ -2415,10 +2406,10 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and (bi.bill.completed = true or bi.bill.billTypeAtomic = :disposalCancelBta)");
+        jpql.append(" and " + DisposalIssueReportRules.settledCondition("bi.bill"));
 
         m.put("bts", bts);
-        m.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+        DisposalIssueReportRules.addSettledParameters(m);
         m.put("fd", fromDate);
         m.put("td", toDate);
 

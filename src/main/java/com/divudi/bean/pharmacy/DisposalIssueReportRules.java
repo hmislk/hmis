@@ -1,0 +1,86 @@
+package com.divudi.bean.pharmacy;
+
+import com.divudi.core.data.BillTypeAtomic;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+
+/**
+ * Rules that the disposal issue (consumption) reports have in common: which
+ * bills they count, and how a cancellation changes the totals.
+ */
+public final class DisposalIssueReportRules {
+
+    private DisposalIssueReportRules() {
+    }
+
+    /**
+     * PHARMACY_ISSUE_CANCELLED is the type of older disposal cancellations.
+     * Cancelled transfer issues have it too, so always use it together with
+     * {@link #settledCondition(String)}.
+     */
+    public static List<BillTypeAtomic> billTypes() {
+        return Arrays.asList(
+                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE,
+                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN,
+                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,
+                BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+    }
+
+    public static boolean isCancellation(BillTypeAtomic type) {
+        return type == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED
+                || type == BillTypeAtomic.PHARMACY_ISSUE_CANCELLED;
+    }
+
+    /**
+     * JPQL condition for the bills that count. An issue or return must be
+     * completed, because a draft has the same type. A cancellation counts when
+     * the disposal issue points to it: that link is saved in the last step, so a
+     * cancellation that failed before the end is left out. The completed flag of
+     * a cancellation is not used, because older ones do not have it.
+     *
+     * @param bill alias or path of the bill in the query
+     */
+    public static String settledCondition(String bill) {
+        return "((" + bill + ".completed = true AND " + bill + ".billTypeAtomic NOT IN :disposalCancelTypes)"
+                + " OR (" + bill + ".billTypeAtomic IN :disposalCancelTypes"
+                + " AND EXISTS (SELECT disposal.id FROM Bill disposal WHERE disposal.cancelledBill = " + bill
+                + " AND disposal.cancelled = true"
+                + " AND disposal.billTypeAtomic = :disposalIssueType)))";
+    }
+
+    public static void addSettledParameters(Map<String, Object> parameters) {
+        parameters.put("disposalCancelTypes", Arrays.asList(
+                BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,
+                BillTypeAtomic.PHARMACY_ISSUE_CANCELLED));
+        parameters.put("disposalIssueType", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+    }
+
+    /**
+     * Consumption value of a stored stock value. Issues are stored negative and
+     * returns positive. A cancellation always decreases the consumption: older
+     * ones are stored with the sign of the issue and newer ones with the
+     * opposite sign, so the stored sign is not used.
+     */
+    public static double consumptionValue(BillTypeAtomic type, double storedValue) {
+        return isCancellation(type) ? 0 - Math.abs(storedValue) : 0 - storedValue;
+    }
+
+    /**
+     * JPQL sum of a value. Cancellations use absolute values, because one group
+     * can contain both stored signs.
+     */
+    public static String sumJpql(BillTypeAtomic type, String path) {
+        String value = "COALESCE(" + path + ", 0.0)";
+        return isCancellation(type) ? "SUM(ABS(" + value + "))" : "SUM(" + value + ")";
+    }
+
+    /**
+     * Quantity in the direction of the stock: an issue is negative, a return or
+     * a cancellation is positive. The stored sign is not used.
+     */
+    public static double stockQuantity(BillTypeAtomic type, double storedQuantity) {
+        return type == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE
+                ? 0 - Math.abs(storedQuantity) : Math.abs(storedQuantity);
+    }
+}

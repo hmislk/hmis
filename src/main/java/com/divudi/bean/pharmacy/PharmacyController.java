@@ -3760,10 +3760,7 @@ public class PharmacyController implements Serializable {
     public void createConsumptionReportTable() {
         reportTimerController.trackReportExecution(() -> {
             resetFields();
-            List<BillTypeAtomic> disposalBillTypes = new ArrayList<>();
-            disposalBillTypes.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-            disposalBillTypes.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
-            disposalBillTypes.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            List<BillTypeAtomic> disposalBillTypes = DisposalIssueReportRules.billTypes();
 
             switch (reportType) {
                 case "byBillItem":
@@ -3796,10 +3793,7 @@ public class PharmacyController implements Serializable {
     public void createConsumptionReportTableDto() {
         reportTimerController.trackReportExecution(() -> {
             resetConsumptionDtoFields();
-            List<BillTypeAtomic> disposalBillTypes = new ArrayList<>();
-            disposalBillTypes.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-            disposalBillTypes.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
-            disposalBillTypes.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            List<BillTypeAtomic> disposalBillTypes = DisposalIssueReportRules.billTypes();
 
             switch (reportType) {
                 case "byBill":
@@ -3869,13 +3863,13 @@ public class PharmacyController implements Serializable {
             if (itemLevelFilter) {
                 jpql.append("AND (bi.retired = false OR bi.retired IS NULL) ");
             }
-            jpql.append("AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) ");
+            jpql.append("AND " + DisposalIssueReportRules.settledCondition("b") + " ");
             jpql.append("AND b.billTypeAtomic IN :billTypeAtomics ");
             jpql.append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
             Map<String, Object> params = new HashMap<>();
             params.put("billTypeAtomics", billTypeAtomics);
-            params.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            DisposalIssueReportRules.addSettledParameters(params);
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
@@ -3925,15 +3919,13 @@ public class PharmacyController implements Serializable {
 
             for (Object[] row : rows) {
                 BillTypeAtomic bta = row[18] != null ? (BillTypeAtomic) row[18] : null;
-                double valueSign = consumptionValueSign(bta);
-
                 double rawPurchase = row[12] != null ? ((Number) row[12]).doubleValue() : 0.0;
                 double rawCost = row[13] != null ? ((Number) row[13]).doubleValue() : 0.0;
                 double rawRetail = row[14] != null ? ((Number) row[14]).doubleValue() : 0.0;
 
-                double purchase = valueSign * rawPurchase;
-                double cost = valueSign * rawCost;
-                double retail = valueSign * rawRetail;
+                double purchase = DisposalIssueReportRules.consumptionValue(bta, rawPurchase);
+                double cost = DisposalIssueReportRules.consumptionValue(bta, rawCost);
+                double retail = DisposalIssueReportRules.consumptionValue(bta, rawRetail);
 
                 ConsumptionBillDto dto = new ConsumptionBillDto(
                         row[0] != null ? ((Number) row[0]).longValue() : null,
@@ -3994,13 +3986,13 @@ public class PharmacyController implements Serializable {
             jpql.append("LEFT JOIN cr.webUserPerson wu ");
             jpql.append("WHERE (bi.retired = false OR bi.retired IS NULL) ");
             jpql.append("AND (b.retired = false OR b.retired IS NULL) ");
-            jpql.append("AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) ");
+            jpql.append("AND " + DisposalIssueReportRules.settledCondition("b") + " ");
             jpql.append("AND b.billTypeAtomic IN :billTypeAtomics ");
             jpql.append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
             Map<String, Object> params = new HashMap<>();
             params.put("billTypeAtomics", billTypeAtomics);
-            params.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            DisposalIssueReportRules.addSettledParameters(params);
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
@@ -4047,17 +4039,15 @@ public class PharmacyController implements Serializable {
 
             for (Object[] row : rows) {
                 BillTypeAtomic bta = row[26] != null ? (BillTypeAtomic) row[26] : null;
-                double valueSign = consumptionValueSign(bta);
-
                 double rawPurchaseVal = row[18] != null ? ((Number) row[18]).doubleValue() : 0.0;
                 double rawRetailVal = row[20] != null ? ((Number) row[20]).doubleValue() : 0.0;
                 double rawCostVal = row[22] != null ? ((Number) row[22]).doubleValue() : 0.0;
                 double rawQty = row[8] != null ? ((Number) row[8]).doubleValue() : 0.0;
 
-                double purchaseVal = valueSign * rawPurchaseVal;
-                double retailVal = valueSign * rawRetailVal;
-                double costVal = valueSign * rawCostVal;
-                double qty = consumptionQty(bta, rawQty);
+                double purchaseVal = DisposalIssueReportRules.consumptionValue(bta, rawPurchaseVal);
+                double retailVal = DisposalIssueReportRules.consumptionValue(bta, rawRetailVal);
+                double costVal = DisposalIssueReportRules.consumptionValue(bta, rawCostVal);
+                double qty = DisposalIssueReportRules.stockQuantity(bta, rawQty);
 
                 ConsumptionBillItemDto dto = new ConsumptionBillItemDto(
                         row[0] != null ? ((Number) row[0]).longValue() : null,
@@ -4116,16 +4106,16 @@ public class PharmacyController implements Serializable {
                     + "b.toDepartment.name, "
                     + "bi.item.category.name, "
                     + "bi.item.name, "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.valueAtPurchaseRate, 0.0)), "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.valueAtCostRate, 0.0)), "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.valueAtRetailRate, 0.0)), "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.netTotal, 0.0)), "
-                    + consumptionQtySumJpql(billType) + " "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.valueAtPurchaseRate") + ", "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.valueAtCostRate") + ", "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.valueAtRetailRate") + ", "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.netTotal") + ", "
+                    + "SUM(ABS(bi.qty)) "
                     + "FROM BillItem bi "
                     + "JOIN bi.bill b "
                     + "WHERE (bi.retired = false OR bi.retired IS NULL) "
                     + "AND (b.retired = false OR b.retired IS NULL) "
-                    + "AND (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) "
+                    + "AND " + DisposalIssueReportRules.settledCondition("b") + " "
                     + "AND bi.billItemFinanceDetails IS NOT NULL "
                     + "AND b.createdAt BETWEEN :fromDate AND :toDate "
                     + "AND b.billTypeAtomic = :billTypeAtomic ";
@@ -4133,7 +4123,7 @@ public class PharmacyController implements Serializable {
             parameters.put("fromDate", fromDate);
             parameters.put("toDate", toDate);
             parameters.put("billTypeAtomic", billType);
-            parameters.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            DisposalIssueReportRules.addSettledParameters(parameters);
 
             if (institution != null) {
                 jpql += "AND b.institution = :institution ";
@@ -4173,18 +4163,16 @@ public class PharmacyController implements Serializable {
 
             try {
                 List<Object[]> results = getBillItemFacade().findObjectsArrayByJpql(jpql, parameters, TemporalType.TIMESTAMP);
-                double valueSign = consumptionValueSign(billType);
-
                 for (Object[] row : results) {
                     String sourceDeptName = (String) row[0];
                     String deptName = (String) row[1];
                     String catName = (String) row[2];
                     String iName = (String) row[3];
-                    Double purchase = row[4] != null ? valueSign * ((Number) row[4]).doubleValue() : 0.0;
-                    Double cost = row[5] != null ? valueSign * ((Number) row[5]).doubleValue() : 0.0;
-                    Double retail = row[6] != null ? valueSign * ((Number) row[6]).doubleValue() : 0.0;
-                    Double net = row[7] != null ? ((Number) row[7]).doubleValue() : 0.0;
-                    Double qty = row[8] != null ? consumptionQty(billType, ((Number) row[8]).doubleValue()) : 0.0;
+                    Double purchase = row[4] != null ? DisposalIssueReportRules.consumptionValue(billType, ((Number) row[4]).doubleValue()) : 0.0;
+                    Double cost = row[5] != null ? DisposalIssueReportRules.consumptionValue(billType, ((Number) row[5]).doubleValue()) : 0.0;
+                    Double retail = row[6] != null ? DisposalIssueReportRules.consumptionValue(billType, ((Number) row[6]).doubleValue()) : 0.0;
+                    Double net = row[7] != null ? (DisposalIssueReportRules.isCancellation(billType) ? -1 : 1) * ((Number) row[7]).doubleValue() : 0.0;
+                    Double qty = row[8] != null ? DisposalIssueReportRules.stockQuantity(billType, ((Number) row[8]).doubleValue()) : 0.0;
 
                     ConsumptionCategoryItemDto dto = new ConsumptionCategoryItemDto(
                             sourceDeptName, deptName, catName, iName, qty, purchase, cost, retail, net);
@@ -4399,70 +4387,6 @@ public class PharmacyController implements Serializable {
         }
     }
 
-    /**
-     * Multiplier to convert a stored {@code valueAt*Rate} into consumption-direction value.
-     *
-     * <p>Stored {@code billItemFinanceDetails.valueAt*Rate} (and the matching
-     * {@code billFinanceDetails.total*Value}) use a stock-direction sign: negative when
-     * stock leaves the source department, positive when it comes back. Consumption
-     * accounting is the inverse — an issue adds to consumption, a return/cancel subtracts.
-     * For every disposal-issue bill in this convention the contribution to consumption
-     * value is therefore {@code -valueAt*Rate}.</p>
-     *
-     * <p>See {@code DataAdministrationController.isFinanceValueNegative} for the canonical
-     * sign rules.</p>
-     */
-    private static double consumptionValueSign(BillTypeAtomic bta) {
-        if (bta == null) {
-            return 1.0;
-        }
-        switch (bta) {
-            case PHARMACY_DISPOSAL_ISSUE:
-            case PHARMACY_DISPOSAL_ISSUE_RETURN:
-            case PHARMACY_DISPOSAL_ISSUE_CANCELLED:
-                return -1.0;
-            default:
-                return 1.0;
-        }
-    }
-
-    /**
-     * Consumption-direction quantity for a stored {@code billItem.qty}, decided by bill type
-     * and independent of the stored sign (disposal issues store negative qty, returns store
-     * positive qty since #23448). An issue is negative; a return or cancellation is positive,
-     * matching the Stock Ledger. Other bill types keep the stored quantity.
-     */
-    /**
-     * JPQL aggregate for the quantity column of the grouped consumption queries.
-     * Disposal issues, returns and cancellations sum absolute quantities so a group
-     * with mixed stored signs (rows saved before #23448) still adds up;
-     * {@link #consumptionQty} then applies the direction. Other bill types keep the
-     * signed sum.
-     */
-    private static String consumptionQtySumJpql(BillTypeAtomic bta) {
-        if (bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE
-                || bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN
-                || bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED) {
-            return "SUM(ABS(bi.qty))";
-        }
-        return "SUM(bi.qty)";
-    }
-
-    private static double consumptionQty(BillTypeAtomic bta, double storedQty) {
-        if (bta == null) {
-            return storedQty;
-        }
-        switch (bta) {
-            case PHARMACY_DISPOSAL_ISSUE:
-                return -Math.abs(storedQty);
-            case PHARMACY_DISPOSAL_ISSUE_RETURN:
-            case PHARMACY_DISPOSAL_ISSUE_CANCELLED:
-                return Math.abs(storedQty);
-            default:
-                return storedQty;
-        }
-    }
-
     public void generateConsumptionReportTableByBill(List<BillTypeAtomic> billTypeAtomics) {
         try {
             bills = new ArrayList<>();
@@ -4470,13 +4394,13 @@ public class PharmacyController implements Serializable {
             String jpql = "SELECT b FROM Bill b WHERE b.retired = false"
                     + " and b.billTypeAtomic in :btpAtomics"
                     + " and (b.retired = false OR b.retired IS NULL)  "
-                    + " and (b.completed = true OR b.billTypeAtomic = :disposalCancelBta) "
+                    + " and " + DisposalIssueReportRules.settledCondition("b") + " "
                     + " and b.createdAt between :fromDate and :toDate";
 
             Map<String, Object> tmp = new HashMap<>();
 
             tmp.put("btpAtomics", billTypeAtomics);
-            tmp.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            DisposalIssueReportRules.addSettledParameters(tmp);
             tmp.put("fromDate", getFromDate());
             tmp.put("toDate", getToDate());
 
@@ -4537,14 +4461,12 @@ public class PharmacyController implements Serializable {
                 // Apply consumption-direction sign so returns/cancellations subtract
                 // from net consumption rather than adding (issue #21025).
                 if (b.getBillFinanceDetails() != null) {
-                    double sign = consumptionValueSign(b.getBillTypeAtomic());
-
                     double rowPurchase = b.getBillFinanceDetails().getTotalPurchaseValue() != null
-                            ? sign * b.getBillFinanceDetails().getTotalPurchaseValue().doubleValue() : 0.0;
+                            ? DisposalIssueReportRules.consumptionValue(b.getBillTypeAtomic(), b.getBillFinanceDetails().getTotalPurchaseValue().doubleValue()) : 0.0;
                     double rowCost = b.getBillFinanceDetails().getTotalCostValue() != null
-                            ? sign * b.getBillFinanceDetails().getTotalCostValue().doubleValue() : 0.0;
+                            ? DisposalIssueReportRules.consumptionValue(b.getBillTypeAtomic(), b.getBillFinanceDetails().getTotalCostValue().doubleValue()) : 0.0;
                     double rowRetail = b.getBillFinanceDetails().getTotalRetailSaleValue() != null
-                            ? sign * b.getBillFinanceDetails().getTotalRetailSaleValue().doubleValue() : 0.0;
+                            ? DisposalIssueReportRules.consumptionValue(b.getBillTypeAtomic(), b.getBillFinanceDetails().getTotalRetailSaleValue().doubleValue()) : 0.0;
 
                     row.setConsumptionPurchaseValue(rowPurchase);
                     row.setConsumptionCostValue(rowCost);
@@ -4660,14 +4582,14 @@ public class PharmacyController implements Serializable {
 
             jpql.append("SELECT bi FROM BillItem bi WHERE bi.retired = false ");
             jpql.append("AND bi.bill.retired = false ");
-            jpql.append("AND (bi.bill.completed = true OR bi.bill.billTypeAtomic = :disposalCancelBta) ");
+            jpql.append("AND " + DisposalIssueReportRules.settledCondition("bi.bill") + " ");
             jpql.append("AND bi.bill.createdAt BETWEEN :fromDate AND :toDate ");
             jpql.append("AND bi.bill.billTypeAtomic IN :billTypeAtomics ");
 
             parameters.put("fromDate", fromDate);
             parameters.put("toDate", toDate);
             parameters.put("billTypeAtomics", billTypeAtomics);
-            parameters.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            DisposalIssueReportRules.addSettledParameters(parameters);
 
             if (institution != null) {
                 jpql.append("AND bi.bill.institution = :institution ");
@@ -4747,12 +4669,10 @@ public class PharmacyController implements Serializable {
                     BillTypeAtomic bta = row.getBillItem().getBill() != null
                             ? row.getBillItem().getBill().getBillTypeAtomic()
                             : null;
-                    double valueSign = consumptionValueSign(bta);
-
-                    double rowPurchase = valueAtPurchase != null ? valueSign * valueAtPurchase.doubleValue() : 0.0;
-                    double rowCost = valueAtCost != null ? valueSign * valueAtCost.doubleValue() : 0.0;
-                    double rowRetail = valueAtRetail != null ? valueSign * valueAtRetail.doubleValue() : 0.0;
-                    double rowQty = consumptionQty(bta, row.getBillItem().getQty() != null ? row.getBillItem().getQty() : 0.0);
+                    double rowPurchase = valueAtPurchase != null ? DisposalIssueReportRules.consumptionValue(bta, valueAtPurchase.doubleValue()) : 0.0;
+                    double rowCost = valueAtCost != null ? DisposalIssueReportRules.consumptionValue(bta, valueAtCost.doubleValue()) : 0.0;
+                    double rowRetail = valueAtRetail != null ? DisposalIssueReportRules.consumptionValue(bta, valueAtRetail.doubleValue()) : 0.0;
+                    double rowQty = DisposalIssueReportRules.stockQuantity(bta, row.getBillItem().getQty() != null ? row.getBillItem().getQty() : 0.0);
 
                     row.setConsumptionPurchaseValue(rowPurchase);
                     row.setConsumptionCostValue(rowCost);
@@ -5090,15 +5010,15 @@ public class PharmacyController implements Serializable {
                     + "bi.bill.department, "
                     + "bi.bill.toDepartment, "
                     + "bi.item, "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.valueAtPurchaseRate, 0.0)), "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.valueAtCostRate, 0.0)), "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.valueAtRetailRate, 0.0)), "
-                    + "SUM(COALESCE(bi.billItemFinanceDetails.netTotal, 0.0)), "
-                    + consumptionQtySumJpql(billType) + " "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.valueAtPurchaseRate") + ", "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.valueAtCostRate") + ", "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.valueAtRetailRate") + ", "
+                    + DisposalIssueReportRules.sumJpql(billType, "bi.billItemFinanceDetails.netTotal") + ", "
+                    + "SUM(ABS(bi.qty)) "
                     + "FROM BillItem bi "
                     + "WHERE (bi.retired = false OR bi.retired IS NULL) "
                     + "AND (bi.bill.retired = false OR bi.bill.retired IS NULL)  "
-                    + "AND (bi.bill.completed = true OR bi.bill.billTypeAtomic = :disposalCancelBta) "
+                    + "AND " + DisposalIssueReportRules.settledCondition("bi.bill") + " "
                     + "AND bi.billItemFinanceDetails IS NOT NULL "
                     + "AND bi.bill.createdAt BETWEEN :fromDate AND :toDate "
                     + "AND bi.bill.billTypeAtomic = :billTypeAtomic ";
@@ -5107,7 +5027,7 @@ public class PharmacyController implements Serializable {
             parameters.put("fromDate", fromDate);
             parameters.put("toDate", toDate);
             parameters.put("billTypeAtomic", billType);
-            parameters.put("disposalCancelBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
+            DisposalIssueReportRules.addSettledParameters(parameters);
 
             // Dynamic filters
             if (institution != null) {
@@ -5155,19 +5075,17 @@ public class PharmacyController implements Serializable {
                 // Apply consumption-direction sign so returns/cancellations subtract
                 // from net consumption rather than adding (issue #21025). netTotal is
                 // already stored with the correct sign, so it does not need flipping.
-                double valueSign = consumptionValueSign(billType);
-
                 // Convert Object[] to DepartmentCategoryWiseItems
                 for (Object[] row : results) {
                     Department mainDept = (Department) row[0];
                     Department consumptionDept = (Department) row[1];
                     Item item = (Item) row[2];
                     Category category = (item != null) ? item.getCategory() : null;
-                    Double purchaseValue = row[3] != null ? valueSign * ((Number) row[3]).doubleValue() : 0.0;
-                    Double costValue = row[4] != null ? valueSign * ((Number) row[4]).doubleValue() : 0.0;
-                    Double retailValue = row[5] != null ? valueSign * ((Number) row[5]).doubleValue() : 0.0;
-                    Double netTotal = row[6] != null ? ((Number) row[6]).doubleValue() : 0.0;
-                    Double qty = row[7] != null ? consumptionQty(billType, ((Number) row[7]).doubleValue()) : 0.0;
+                    Double purchaseValue = row[3] != null ? DisposalIssueReportRules.consumptionValue(billType, ((Number) row[3]).doubleValue()) : 0.0;
+                    Double costValue = row[4] != null ? DisposalIssueReportRules.consumptionValue(billType, ((Number) row[4]).doubleValue()) : 0.0;
+                    Double retailValue = row[5] != null ? DisposalIssueReportRules.consumptionValue(billType, ((Number) row[5]).doubleValue()) : 0.0;
+                    Double netTotal = row[6] != null ? (DisposalIssueReportRules.isCancellation(billType) ? -1 : 1) * ((Number) row[6]).doubleValue() : 0.0;
+                    Double qty = row[7] != null ? DisposalIssueReportRules.stockQuantity(billType, ((Number) row[7]).doubleValue()) : 0.0;
 
                     DepartmentCategoryWiseItems dtoItem = new DepartmentCategoryWiseItems(
                             mainDept, consumptionDept, item, category,
