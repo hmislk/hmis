@@ -155,6 +155,7 @@ When the time of a case is over, the outcome is `time-limit`. This is always a f
 Use synthetic data only. This repository is public.
 For a middleware program, name its repository only: no classes, methods or files. You can name the files of this repository.
 Do not describe how a program fails. Write "Known behaviour of PROGRAM, see its source", or add it to `knownDefects`.
+For a program in a private repository, write "(private repository)" and nothing about its faults that the files of this repository do not show already.
 A control name must have no digits, and a sample number must never be the number of a real patient sample.
 
 ## The 18 analyzer types

@@ -7,9 +7,11 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 
 from ansim import astm, frames, profile, wire  # noqa: E402
-from ansim.runner import KNOWN, PASSED  # noqa: E402
+from ansim.runner import PASSED  # noqa: E402
 from middleware_test import SAMPLE, UNKNOWN, MiddlewareTest  # noqa: E402
 from restated_maglumi import MaglumiMiddleware  # noqa: E402
+
+NOT_RESTATED = ("order-request-unknown-sample", "error-checksum")
 
 
 class MaglumiX3(MiddlewareTest):
@@ -58,27 +60,18 @@ class MaglumiX3(MiddlewareTest):
         self.assertEqual(self.middleware.asked, [SAMPLE])
         self.assertIn("orders: TSH for sample %s, FT4 for sample %s" % (SAMPLE, SAMPLE), output)
 
-    def test_order_request_for_an_unknown_sample(self):
-        output = self.run_case("order-request-unknown-sample", KNOWN)
-        self.assertIn("no-answer", output)
-        self.assertNotIn("orders:", output)
-
     def test_error(self):
         self.run_case("error")
         self.assertEqual(self.middleware.pushed, [[None, None]])
 
-    def test_error_checksum(self):
-        output = self.run_case("error-checksum", KNOWN)
-        self.assertIn("accepted a frame with a wrong checksum", output)
-        self.assertEqual(len(self.values()[0]), 2)
-
-    def test_all_cases_in_one_run(self):
+    def test_all_restated_cases_in_one_run(self):
+        # NOT_RESTATED: the tests of these cases need the real program.
         for case_id in [case_id for case_id in self.profile.cases if self.profile.possible(case_id)]:
-            self.assertIn(self.runner.run(case_id), (PASSED, KNOWN), "\n".join(self.lines))
-        # The session is "keep". Only the order request that has no answer ends the connection.
-        self.assertEqual(self.runner.opened, 2)
+            if case_id not in NOT_RESTATED:
+                self.assertEqual(self.runner.run(case_id), PASSED, "\n".join(self.lines))
+        self.assertEqual(self.runner.opened, 1)  # the session is "keep"
         self.finish()
-        self.assertEqual(len(self.middleware.pushed), 10)
+        self.assertEqual(len(self.middleware.pushed), 9)
 
     def test_layout_fits_the_limits_of_the_profile(self):
         for case_id in self.profile.cases:

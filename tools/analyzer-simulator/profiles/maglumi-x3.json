@@ -8,8 +8,8 @@
    "MaglumiX3"
   ],
   "source": [
-   "ccmw-maglumi (public repository)",
-   "MaglumiX3 (public repository, not followed)"
+   "ccmw-maglumi (private repository)",
+   "MaglumiX3 (private repository, not followed)"
   ],
   "why": "ccmw-maglumi is the program that the profile follows. It is the newer one, and it has one clear path for results, for requests for orders and for orders, with one record in each frame. The other program is MaglumiX3. The analyzer type has HL7 in its name, but both programs use ASTM."
  },
@@ -161,8 +161,7 @@
      "message": "results",
      "sample": "unknown"
     }
-   ],
-   "note": "Known behaviour of ccmw-maglumi, see its source."
+   ]
   },
   "control": {
    "title": "A control specimen: name in the sample field, action code Q",
@@ -174,8 +173,7 @@
       "actionCode": "Q"
      }
     }
-   ],
-   "note": "Known behaviour of ccmw-maglumi, see its source."
+   ]
   },
   "calibrator": {
    "notPossible": "The ASTM order record has an action code for a control (Q), but no code for a calibrator. We have no manual that shows a calibrator message of this analyzer."
@@ -213,12 +211,6 @@
    ],
    "expect": [
     "no-orders"
-   ],
-   "knownDefects": [
-    {
-     "outcome": "no-answer",
-     "middleware": "ccmw-maglumi"
-    }
    ]
   },
   "error": {
@@ -227,8 +219,7 @@
     {
      "message": "broken-results"
     }
-   ],
-   "note": "Known behaviour of ccmw-maglumi, see its source."
+   ]
   },
   "error-checksum": {
    "title": "One frame arrives one time with a wrong checksum",
@@ -239,12 +230,6 @@
       "frame": 4,
       "times": 1
      }
-    }
-   ],
-   "knownDefects": [
-    {
-     "outcome": "damage-missed",
-     "middleware": "ccmw-maglumi"
     }
    ]
   }
@@ -259,7 +244,7 @@
   "The real names of the tests in the analyzer. TSH and FT4 are only examples.",
   "The Q record of the real analyzer.",
   "How the analyzer marks a control. Action code Q comes from the standard.",
-  "The known defects of order-request are from reading the source. Nobody ran the program.",
+  "The program ccmw-maglumi: nobody ran it with this profile. When a case fails, ask the owner of the program.",
   "The program MaglumiX3: this profile does not follow it, and nobody ran it.",
   "The port. It is a setting of the middleware. 5004 is only our example."
  ]

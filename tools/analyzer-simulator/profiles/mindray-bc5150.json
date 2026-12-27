@@ -4,12 +4,14 @@
  "protocol": "hl7",
  "specification": {
   "middleware": [
-   "ccmw-mindray-bc5150"
+   "ccmw-mindray-bc5150",
+   "MindrayBC5150"
   ],
   "source": [
-   "ccmw-mindray-bc5150 (public repository)"
+   "ccmw-mindray-bc5150 (private repository)",
+   "MindrayBC5150 (private repository, not followed)"
   ],
-  "why": "It is the only program for this analyzer. It connects to the analyzer, and it reads the sample number and the results of each message."
+  "why": "ccmw-mindray-bc5150 is the program that the profile follows. It connects to the analyzer, and it reads the sample number and the results of each message."
  },
  "connection": {
   "role": "server",
@@ -161,8 +163,7 @@
    ],
    "expect": [
     "sent"
-   ],
-   "note": "Known behaviour of ccmw-mindray-bc5150, see its source."
+   ]
   },
   "control": {
    "title": "A control specimen: name in the sample field",
@@ -174,11 +175,10 @@
    ],
    "expect": [
     "sent"
-   ],
-   "note": "Known behaviour of ccmw-mindray-bc5150, see its source."
+   ]
   },
   "calibrator": {
-   "notPossible": "We have no manual and no sample message that shows a calibrator of this analyzer, and the parser reads no field that marks one."
+   "notPossible": "We have no manual and no sample message that shows a calibrator of this analyzer."
   },
   "text-result": {
    "title": "A value that is not a number",
@@ -211,12 +211,11 @@
    ],
    "expect": [
     "sent"
-   ],
-   "note": "Known behaviour of ccmw-mindray-bc5150, see its source."
+   ]
   }
  },
  "notes": [
-  "This profile is made from the program ccmw-mindray-bc5150.",
+  "This profile is made from the program ccmw-mindray-bc5150. It does not cover the program MindrayBC5150.",
   "The analyzer is the TCP server here. The middleware connects to it. Use the command serve, and then start the middleware.",
   "The program sends no answer. The simulator does not wait for one, and each case ends with the outcome sent.",
   "The sample number is field OBR-3. The test code is component 2 of field OBX-3.",
@@ -225,7 +224,7 @@
  "notVerified": [
   "The real names of the tests in the analyzer. WBC and HGB are only examples.",
   "The message of the real analyzer. The layout follows the parser and the form of other HL7 haematology analyzers.",
-  "How the analyzer marks a control. The program reads no field for this.",
+  "How the analyzer marks a control.",
   "The address and the port of the analyzer. They are settings of the middleware. Port 5007 is only our example."
  ]
 }
