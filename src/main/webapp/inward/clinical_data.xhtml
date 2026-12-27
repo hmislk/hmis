@@ -11,6 +11,9 @@
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content" >
 
+                <!-- Stops a click on an old page of another admission before its values are read. -->
+                <f:view beforePhase="#{inpatientClinicalDataController.checkVisitOfPage}" />
+
                 <style >
                     .ui-tabs-panel {
                         padding: 0 !important;

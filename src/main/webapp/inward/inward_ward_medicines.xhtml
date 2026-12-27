@@ -8,6 +8,10 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+
+                <!-- Stops a click on an old page of another admission before its values are read. -->
+                <f:view beforePhase="#{inpatientClinicalDataController.checkAdmissionOfWardMedicines}" />
+
                 <h:form id="formWardMedicines">
                     <p:growl id="growlWardMedicines" life="4000" />
                     <div class="row">
@@ -323,7 +327,9 @@
                                                      process="@this txtOmitReason"
                                                      update=":formWardMedicines:growlWardMedicines :formWardMedicines:panelActiveMedicines :formWardMedicines:panelPastMedicines"
                                                      oncomplete="PF('dlgOmit').hide()"
-                                                     class="ui-button-danger m-1" />
+                                                     class="ui-button-danger m-1">
+                                        <f:param name="shownEntry" value="#{inpatientClinicalDataController.selectedWardMedicineToOmit.id}" />
+                                    </p:commandButton>
                                 </div>
                             </div>
                         </p:dialog>
@@ -390,7 +396,9 @@
                                                          process=":formWardMedicines:panelAdministerDialog"
                                                          update=":formWardMedicines:growlWardMedicines :formWardMedicines:panelActiveMedicines"
                                                          oncomplete="PF('dlgAdminister').hide()"
-                                                         class="ui-button-success m-1" />
+                                                         class="ui-button-success m-1">
+                                            <f:param name="shownEntry" value="#{medicationAdministrationController.administeringCfv.id}" />
+                                        </p:commandButton>
                                     </div>
                                 </h:panelGroup>
                             </div>
@@ -433,7 +441,9 @@
                                                          process="@this txtRetireReason"
                                                          update=":formWardMedicines:growlWardMedicines :formWardMedicines:panelActiveMedicines"
                                                          oncomplete="PF('dlgRetireAdministration').hide()"
-                                                         class="ui-button-danger m-1" />
+                                                         class="ui-button-danger m-1">
+                                            <f:param name="shownEntry" value="#{medicationAdministrationController.recordToRetire.id}" />
+                                        </p:commandButton>
                                     </div>
                                 </h:panelGroup>
                             </div>
@@ -493,7 +503,9 @@
                                                      process="@this txtNewDose cmbNewDoseUnit cmbNewFrequency"
                                                      update=":formWardMedicines:growlWardMedicines :formWardMedicines:panelActiveMedicines :formWardMedicines:panelPastMedicines"
                                                      oncomplete="PF('dlgChangeDose').hide()"
-                                                     class="ui-button-warning m-1" />
+                                                     class="ui-button-warning m-1">
+                                        <f:param name="shownEntry" value="#{inpatientClinicalDataController.selectedWardMedicineToChange.id}" />
+                                    </p:commandButton>
                                 </div>
                             </div>
                         </p:dialog>

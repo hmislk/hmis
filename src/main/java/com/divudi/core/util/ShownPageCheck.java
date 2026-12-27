@@ -1,5 +1,8 @@
 package com.divudi.core.util;
 
+import java.io.Serializable;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import javax.faces.context.FacesContext;
 import javax.faces.context.PartialViewContext;
@@ -31,10 +34,15 @@ public final class ShownPageCheck {
      * @return false when the click was refused
      */
     public static boolean check(PhaseEvent event, Object record, Long id, String message, String messagesId) {
+        return check(event, message, messagesId, new Shown(record, id));
+    }
+
+    /** For a page that works with more than one open record. One other record is enough to refuse the click. */
+    public static boolean check(PhaseEvent event, String message, String messagesId, Shown... open) {
         FacesContext context = event.getFacesContext();
         if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
             if (isFullRender(context)) {
-                context.getViewRoot().getAttributes().put(KEY_OF_PAGE, id == null ? unsavedKey(record) : id);
+                context.getViewRoot().getAttributes().put(KEY_OF_PAGE, keysOf(open));
             }
             return true;
         }
@@ -42,7 +50,7 @@ public final class ShownPageCheck {
             return true;
         }
         Object keyOfPage = context.getViewRoot().getAttributes().get(KEY_OF_PAGE);
-        if (keyOfPage != null && (keyOfPage.equals(id) || keyOfPage.equals(unsavedKey(record)))) {
+        if (isSame(keyOfPage, open)) {
             return true;
         }
         // First, because JSF goes on with the click when this method fails later.
@@ -75,8 +83,86 @@ public final class ShownPageCheck {
         return false;
     }
 
-    /** A record that is not saved has no id. The object stays the same when it is saved. */
-    private static String unsavedKey(Object record) {
-        return "unsaved " + System.identityHashCode(record);
+    private static ArrayList<Object> keysOf(Shown... open) {
+        ArrayList<Object> keys = new ArrayList<>();
+        for (Shown shown : open) {
+            keys.add(shown.id == null ? shown.unsavedKey() : shown.id);
+        }
+        return keys;
+    }
+
+    private static boolean isSame(Object keysOfPage, Shown... open) {
+        if (!(keysOfPage instanceof List) || ((List<?>) keysOfPage).size() != open.length) {
+            return false;
+        }
+        for (int i = 0; i < open.length; i++) {
+            Object key = ((List<?>) keysOfPage).get(i);
+            if (!key.equals(open[i].id) && !key.equals(open[i].unsavedKey())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Counts how often another record was opened in the session. A page of
+     * record A is old after record B was opened, also when A is open again,
+     * because the entries of the page were removed with the change.
+     */
+    public static final class Opening implements Serializable {
+
+        private static final long serialVersionUID = 1L;
+        private ArrayList<Object> keys;
+        private long number;
+
+        /** @return true when other records are open than at the last call */
+        public boolean isChangedTo(Shown... open) {
+            boolean changed = !isSame(keys, open);
+            keys = keysOf(open);
+            if (changed) {
+                number++;
+            }
+            return changed;
+        }
+
+        public Shown asShown() {
+            return new Shown(null, number);
+        }
+    }
+
+    /** Request parameter of a dialog button: the id of the entry that the dialog shows. */
+    public static final String SHOWN_ENTRY = "shownEntry";
+
+    /**
+     * A dialog works with the entry that was selected last in the session, and
+     * another tab can select another entry of the same record.
+     *
+     * @return false with a message, when the dialog showed another entry
+     */
+    public static boolean isEntryOfDialog(Long selectedId) {
+        FacesContext context = FacesContext.getCurrentInstance();
+        String shown = context == null ? null : context.getExternalContext().getRequestParameterMap().get(SHOWN_ENTRY);
+        if (selectedId != null && selectedId.toString().equals(shown)) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("Nothing was saved. Another entry was selected in another browser tab. Select the entry again.");
+        return false;
+    }
+
+    /** A record that is open now, with its id. */
+    public static final class Shown {
+
+        private final Object record;
+        private final Long id;
+
+        public Shown(Object record, Long id) {
+            this.record = record;
+            this.id = id;
+        }
+
+        /** A record that is not saved has no id. The object stays the same when it is saved. */
+        private String unsavedKey() {
+            return "unsaved " + System.identityHashCode(record);
+        }
     }
 }

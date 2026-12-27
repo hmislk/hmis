@@ -224,8 +224,14 @@ public class PastPatientEncounterController implements Serializable {
     /** The past visit page calls this before each phase. See {@link ShownPageCheck}. */
     public void checkVisitOfPage(PhaseEvent event) {
         PatientEncounter visit = getCurrent();
-        ShownPageCheck.check(event, visit, visit.getId(), PatientEncounterController.PAGE_OF_ANOTHER_VISIT, "growl");
+        ShownPageCheck.Shown shown = new ShownPageCheck.Shown(visit, visit.getId());
+        if (opening.isChangedTo(shown) && encounterReferral != null && !visit.equals(encounterReferral.getEncounter())) {
+            encounterReferral = null;
+        }
+        ShownPageCheck.check(event, PatientEncounterController.PAGE_OF_ANOTHER_VISIT, "growl", shown, opening.asShown());
     }
+
+    private final ShownPageCheck.Opening opening = new ShownPageCheck.Opening();
 
     public String navigateToViewPastEncounter() {
         if (current == null) {

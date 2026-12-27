@@ -246,6 +246,7 @@ public class PatientEncounterController implements Serializable {
     private Patient patient;
     /** The patient of the lists that fillCurrentPatientLists filled. */
     private Patient patientOfLists;
+    private final ShownPageCheck.Opening opening = new ShownPageCheck.Opening();
 
     private List<DocumentTemplate> userDocumentTemplates;
     private DocumentTemplate selectedDocumentTemplate;
@@ -728,6 +729,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a procedure");
             return;
         }
+        takeOpenVisit(encounterProcedure);
         if (encounterProcedure.getId() == null) {
             clinicalFindingValueFacade.create(encounterProcedure);
         } else {
@@ -759,6 +761,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a plan of action");
             return;
         }
+        takeOpenVisit(encounterPlanOfAction);
         if (encounterPlanOfAction.getId() == null) {
             clinicalFindingValueFacade.create(encounterPlanOfAction);
         } else {
@@ -891,6 +894,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
+        takeOpenVisit(encounterInvestigation);
         if (encounterInvestigation.getId() == null) {
             clinicalFindingValueFacade.create(encounterInvestigation);
         } else {
@@ -1013,7 +1017,11 @@ public class PatientEncounterController implements Serializable {
         if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
             rememberVisitOfPage();
         }
-        if (ShownPageCheck.check(event, visit, visit.getId(), PAGE_OF_ANOTHER_VISIT, messagesId)) {
+        ShownPageCheck.Shown shown = new ShownPageCheck.Shown(visit, visit.getId());
+        if (opening.isChangedTo(shown)) {
+            forgetEntriesOfOtherVisits();
+        }
+        if (ShownPageCheck.check(event, PAGE_OF_ANOTHER_VISIT, messagesId, shown, opening.asShown())) {
             fillListsOfShownPatient(event, visit.getPatient());
         }
     }
@@ -1056,6 +1064,35 @@ public class PatientEncounterController implements Serializable {
         patientImages = new ArrayList<>();
         patientDiagnosticImages = new ArrayList<>();
         patientMedicines = new ArrayList<>();
+    }
+
+    /** Entries that are not saved, and selected rows, must not go from one visit to the next. */
+    private void forgetEntriesOfOtherVisits() {
+        encounterInvestigation = keepEntryOfOpenVisit(encounterInvestigation);
+        encounterProcedure = keepEntryOfOpenVisit(encounterProcedure);
+        encounterPlanOfAction = keepEntryOfOpenVisit(encounterPlanOfAction);
+        encounterImage = keepEntryOfOpenVisit(encounterImage);
+        encounterReferral = keepEntryOfOpenVisit(encounterReferral);
+        encounterMedicine = null;
+        diagnosis = null;
+        diagnosisComments = "";
+        removingCfv = null;
+        removingClinicalFindingValue = null;
+    }
+
+    /** The empty entry can be made before the visit is opened, so it takes the open visit when it is saved. */
+    private void takeOpenVisit(ClinicalFindingValue entry) {
+        entry.setEncounter(current);
+        entry.setPatient(current.getPatient());
+        entry.setPerson(current.getPatient() == null ? null : current.getPatient().getPerson());
+    }
+
+    private ClinicalFindingValue keepEntryOfOpenVisit(ClinicalFindingValue entry) {
+        return entry != null && isSameEncounter(entry.getEncounter(), current) ? entry : null;
+    }
+
+    private static boolean isSameEncounter(PatientEncounter a, PatientEncounter b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
     }
 
     private static boolean isSamePatient(Patient a, Patient b) {

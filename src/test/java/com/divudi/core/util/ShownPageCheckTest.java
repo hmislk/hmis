@@ -186,6 +186,26 @@ class ShownPageCheckTest {
         assertEquals(List.of(shown), filled);
     }
 
+    /** One tab: the visit page makes the empty entries when it is drawn. */
+    @Test
+    void entriesOfOneVisitDoNotGoToTheNext() {
+        visits.setCurrent(visit(10L, patient(1L)));
+        UIViewRoot page = openPage(visits::checkVisitOfPage);
+        visits.getEncounterInvestigation();
+        visits.getEncounterProcedure();
+        visits.getEncounterPlanOfAction();
+        PatientEncounter next = visit(20L, patient(2L));
+        visits.setCurrent(next);
+        openPage(visits::checkVisitOfPage);
+        assertSame(next, visits.getEncounterInvestigation().getEncounter());
+        assertSame(next, visits.getEncounterProcedure().getEncounter());
+        assertSame(next, visits.getEncounterPlanOfAction().getEncounter());
+
+        visits.setCurrent(visit(10L, patient(1L)));
+        openPage(visits::checkVisitOfPage);
+        assertFalse(click(page, "formImage", visits::checkVisitOfPage));
+    }
+
     @Test
     void refusedClickDoesNotFillTheLists() {
         visits.setCurrent(visit(10L, patient(1L)));

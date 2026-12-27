@@ -8,6 +8,10 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+
+                <!-- Stops a click on an old page of another admission before its values are read. -->
+                <f:view beforePhase="#{inpatientClinicalDataController.checkVisitOfPage}" />
+
                 <h:form id="formDischargeMedicines" onkeypress="if(event.keyCode == 13 &amp;&amp; event.target.type != 'textarea') { return false; }">
                     <p:growl id="growlDischargeMedicines" showDetail="true" life="4000" />
                     <div class="row">

@@ -11,6 +11,7 @@ import com.divudi.core.entity.pharmacy.Vmp;
 import com.divudi.core.facade.MedicationAdministrationRecordFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ShownPageCheck;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Date;
@@ -113,6 +114,18 @@ public class MedicationAdministrationController implements Serializable {
         administerQty = 1.0;
     }
 
+    /** Another admission is open now, so the selected rows of the dialogs are not valid any more. */
+    public void closeDialogs() {
+        administeringCfv = null;
+        availableWardStocks = new ArrayList<>();
+        selectedStock = null;
+        administerQty = null;
+        administerComments = null;
+        recordToRetire = null;
+        retireReason = null;
+        administrationHistoryByPrescription = null;
+    }
+
     /**
      * Confirms the dialog opened by {@link #openAdministerDialog}, creating a
      * new {@link MedicationAdministrationRecord} for the dose given/refused/held.
@@ -121,6 +134,9 @@ public class MedicationAdministrationController implements Serializable {
     public void recordAdministration() {
         if (administeringCfv == null || administeringCfv.getPrescription() == null) {
             JsfUtil.addErrorMessage("No prescription selected.");
+            return;
+        }
+        if (!ShownPageCheck.isEntryOfDialog(administeringCfv.getId())) {
             return;
         }
         if (administerStatus == null) {
@@ -224,6 +240,9 @@ public class MedicationAdministrationController implements Serializable {
     public void retireAdministration() {
         if (recordToRetire == null || recordToRetire.getId() == null) {
             JsfUtil.addErrorMessage("No record selected.");
+            return;
+        }
+        if (!ShownPageCheck.isEntryOfDialog(recordToRetire.getId())) {
             return;
         }
         MedicationAdministrationRecord current = medicationAdministrationRecordFacade.find(recordToRetire.getId());

@@ -82,12 +82,14 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
 import javax.faces.context.FacesContext;
+import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 import java.io.IOException;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.ShownPageCheck;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.core.entity.AiMessage;
 import com.divudi.service.AnthropicApiService;
@@ -195,6 +197,12 @@ public class InpatientClinicalDataController implements Serializable {
     List<PatientEncounter> encounters;
 
     private PatientEncounter parentAdmission;
+    /** The records of the lists, so that a page never shows the lists of another record. */
+    private PatientEncounter visitOfLists;
+    private PatientEncounter admissionOfWardMedicines;
+    private PatientEncounter admissionOfAssessments;
+    private PatientEncounter admissionOfTimeline;
+    private final ShownPageCheck.Opening opening = new ShownPageCheck.Opening();
     private List<PatientEncounter> clinicalAssessments;
     private boolean viewOnly;
 
@@ -1843,6 +1851,7 @@ public class InpatientClinicalDataController implements Serializable {
             return;
         }
         saveNewClinicalAssessmentBeforeAddingFindings();
+        takeOpenVisit(encounterProcedure);
         if (encounterProcedure.getId() == null) {
             clinicalFindingValueFacade.create(encounterProcedure);
         } else {
@@ -1909,6 +1918,7 @@ public class InpatientClinicalDataController implements Serializable {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
+        takeOpenVisit(encounterInvestigation);
         if (encounterInvestigation.getId() == null) {
             clinicalFindingValueFacade.create(encounterInvestigation);
         } else {
@@ -2325,6 +2335,102 @@ public class InpatientClinicalDataController implements Serializable {
         return "/emr/opd_visit";
     }
 
+    private static final String PAGE_OF_ANOTHER_ADMISSION = "Nothing was saved. This page was opened for another admission. "
+            + "Open that admission again and enter the values again.";
+
+    /** The clinical pages of an admission call this before each phase. See {@link ShownPageCheck}. */
+    public void checkVisitOfPage(PhaseEvent event) {
+        if (isPageOfOpenRecords(event) && isBeforeUse(event) && current != null && current.getId() != null
+                && !isSameEncounter(visitOfLists, current)) {
+            fillCurrentPatientLists(current.getPatient());
+            fillCurrentEncounterLists(current);
+        }
+    }
+
+    /** The ward medicine page calls this before each phase. */
+    public void checkAdmissionOfWardMedicines(PhaseEvent event) {
+        if (isPageOfOpenRecords(event) && isBeforeUse(event) && parentAdmission != null
+                && !isSameEncounter(admissionOfWardMedicines, parentAdmission)) {
+            fillAdmissionWardMedicines(parentAdmission);
+        }
+    }
+
+    /** The timeline of the ward medicines calls this before each phase. */
+    public void checkAdmissionOfTimeline(PhaseEvent event) {
+        if (isPageOfOpenRecords(event) && isBeforeUse(event) && parentAdmission != null) {
+            if (!isSameEncounter(admissionOfWardMedicines, parentAdmission)) {
+                fillAdmissionWardMedicines(parentAdmission);
+            }
+            if (!isSameEncounter(admissionOfTimeline, parentAdmission)) {
+                buildWardMedicineTimeline();
+            }
+        }
+    }
+
+    /** The list of assessments uses only the admission. */
+    public void checkAdmissionOfAssessments(PhaseEvent event) {
+        if (ShownPageCheck.check(event, PAGE_OF_ANOTHER_ADMISSION, "growl", shown(parentAdmission)) && isBeforeUse(event)
+                && !isSameEncounter(admissionOfAssessments, parentAdmission)) {
+            fillClinicalAssessments();
+        }
+    }
+
+    private boolean isPageOfOpenRecords(PhaseEvent event) {
+        ShownPageCheck.Shown visit = shown(getCurrent());
+        ShownPageCheck.Shown admission = shown(parentAdmission);
+        if (opening.isChangedTo(visit, admission)) {
+            forgetEntriesOfOtherRecords();
+        }
+        return ShownPageCheck.check(event, PAGE_OF_ANOTHER_ADMISSION, "growl", visit, admission, opening.asShown());
+    }
+
+    /** Entries that are not saved, and selected rows, must not go from one record to the next. */
+    private void forgetEntriesOfOtherRecords() {
+        encounterInvestigation = keepEntryOfOpenVisit(encounterInvestigation);
+        encounterProcedure = keepEntryOfOpenVisit(encounterProcedure);
+        encounterImage = keepEntryOfOpenVisit(encounterImage);
+        encounterReferral = keepEntryOfOpenVisit(encounterReferral);
+        encounterMedicine = null;
+        dischargeMedicine = null;
+        admissionWardMedicine = null;
+        diagnosis = null;
+        diagnosisComments = "";
+        removingCfv = null;
+        removingClinicalFindingValue = null;
+        selectedDischargeMedicinesToIssue = null;
+        selectedWardMedicinesToRequest = null;
+        selectedWardMedicineToOmit = null;
+        selectedWardMedicineToChange = null;
+        selectedTimelineMedicine = null;
+        selectedTimelineAdministration = null;
+        medicationAdministrationController.closeDialogs();
+    }
+
+    /** The empty entry can be made before the admission is opened, so it takes the open admission when it is saved. */
+    private void takeOpenVisit(ClinicalFindingValue entry) {
+        entry.setEncounter(current);
+        entry.setPatient(current.getPatient());
+        entry.setPerson(current.getPatient() == null ? null : current.getPatient().getPerson());
+    }
+
+    private ClinicalFindingValue keepEntryOfOpenVisit(ClinicalFindingValue entry) {
+        return entry != null && isSameEncounter(entry.getEncounter(), current) ? entry : null;
+    }
+
+    private static ShownPageCheck.Shown shown(PatientEncounter encounter) {
+        return new ShownPageCheck.Shown(encounter, encounter == null ? null : encounter.getId());
+    }
+
+    /** Before the page reads a click, and before it is drawn in full. */
+    private static boolean isBeforeUse(PhaseEvent event) {
+        return event.getPhaseId() == PhaseId.APPLY_REQUEST_VALUES
+                || (event.getPhaseId() == PhaseId.RENDER_RESPONSE && ShownPageCheck.isFullRender(event.getFacesContext()));
+    }
+
+    private static boolean isSameEncounter(PatientEncounter a, PatientEncounter b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
+    }
+
     public String navigateToEncounterClinicalData() {
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing Selected");
@@ -2343,6 +2449,7 @@ public class InpatientClinicalDataController implements Serializable {
     }
 
     public void fillClinicalAssessments() {
+        admissionOfAssessments = null;
         if (parentAdmission == null) {
             clinicalAssessments = new ArrayList<>();
             return;
@@ -2360,6 +2467,7 @@ public class InpatientClinicalDataController implements Serializable {
         if (clinicalAssessments == null) {
             clinicalAssessments = new ArrayList<>();
         }
+        admissionOfAssessments = parentAdmission;
     }
 
     /**
@@ -2496,6 +2604,7 @@ public class InpatientClinicalDataController implements Serializable {
     }
 
     public void fillAdmissionWardMedicines(PatientEncounter admission) {
+        admissionOfWardMedicines = null;
         Map<String, Object> m = new HashMap<>();
         m.put("admission", admission);
         m.put("type", ClinicalFindingValueType.VisitMedicine);
@@ -2510,6 +2619,7 @@ public class InpatientClinicalDataController implements Serializable {
             admissionWardMedicines = new ArrayList<>();
         }
         splitActiveAndPastMedicines();
+        admissionOfWardMedicines = admission;
     }
 
     private void splitActiveAndPastMedicines() {
@@ -2554,8 +2664,9 @@ public class InpatientClinicalDataController implements Serializable {
         }
         List<ClinicalFindingValue> allergies = forPatient == null ? patientAllergies : fillPatientAllergies(forPatient);
         // Refresh the session list only when it belongs to the same patient
-        if (forPatient != null && patient != null && forPatient.getId() != null
-                && forPatient.getId().equals(patient.getId())) {
+        Patient ofLists = visitOfLists == null ? null : visitOfLists.getPatient();
+        if (forPatient != null && ofLists != null && forPatient.getId() != null
+                && forPatient.getId().equals(ofLists.getId())) {
             patientAllergies = allergies;
         }
         if (allergies == null || allergies.isEmpty()) {
@@ -2657,6 +2768,9 @@ public class InpatientClinicalDataController implements Serializable {
     public void omitAdmissionWardMedicine() {
         if (selectedWardMedicineToOmit == null || selectedWardMedicineToOmit.getPrescription() == null) {
             JsfUtil.addErrorMessage("No medicine selected to omit.");
+            return;
+        }
+        if (!ShownPageCheck.isEntryOfDialog(selectedWardMedicineToOmit.getId())) {
             return;
         }
         if (omissionReason == null || omissionReason.trim().isEmpty()) {
@@ -2847,6 +2961,9 @@ public class InpatientClinicalDataController implements Serializable {
     }
 
     private void buildWardMedicineTimeline() {
+        admissionOfTimeline = parentAdmission;
+        selectedTimelineMedicine = null;
+        selectedTimelineAdministration = null;
         wardMedicineTimelineModel = new TimelineModel<>();
         hasWardMedicineTimelineEvents = false;
         if (admissionWardMedicines == null || admissionWardMedicines.isEmpty()) {
@@ -2996,6 +3113,9 @@ public class InpatientClinicalDataController implements Serializable {
     public void changeDoseFrequencyWardMedicine() {
         if (selectedWardMedicineToChange == null || selectedWardMedicineToChange.getPrescription() == null) {
             JsfUtil.addErrorMessage("No medicine selected to change.");
+            return;
+        }
+        if (!ShownPageCheck.isEntryOfDialog(selectedWardMedicineToChange.getId())) {
             return;
         }
         Prescription originalRx = selectedWardMedicineToChange.getPrescription();
@@ -3270,6 +3390,7 @@ public class InpatientClinicalDataController implements Serializable {
     }
 
     public void fillCurrentEncounterLists(PatientEncounter encounter) {
+        visitOfLists = null;
         encounterFindingValues = fillCurrentEncounterFindingValues(encounter, null);
         encounterMedicines = fillEncounterMedicines(encounter);
         dischargeMedicines = fillDischargeMedicines(encounter);
@@ -3280,6 +3401,7 @@ public class InpatientClinicalDataController implements Serializable {
         encounterDiagnosticImages = fillEncounterDiadnosticImages(encounter);
         encounterDocuments = fillEncounterDocuments(encounter);
         encounterPrescreptions = fillEncounterPrescreptions(encounter);
+        visitOfLists = encounter;
     }
 
     public void generateDocumentsFromDocumentTemplates(PatientEncounter encounter) {

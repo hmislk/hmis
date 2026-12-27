@@ -11,6 +11,9 @@
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content" >
 
+                <!-- Stops a click on an old page of another admission before its values are read. -->
+                <f:view beforePhase="#{inpatientClinicalDataController.checkVisitOfPage}" />
+
                 <style >
                     .ui-tabs-panel {
                         padding: 0 !important;
@@ -41,7 +44,9 @@
                             <p:commandButton 
                                 ajax="false" value="To Patient Profile"
                                 action="#{patientController.toEmrPatientProfile()}"
-                                process="panelPt" update="panelPt" ></p:commandButton>
+                                process="panelPt" update="panelPt" >
+                                <f:setPropertyActionListener value="#{inpatientClinicalDataController.current.patient}" target="#{patientController.current}" />
+                            </p:commandButton>
                             <p:commandButton 
                                 id="btnCommentPrint"
                                 ajax="false"
@@ -62,10 +67,10 @@
                                     <div class="ui-g">
                                         <div class="ui-g-12 ui-md-2">
                                             <emr:patient_photo 
-                                                patient="#{patientController.current}"></emr:patient_photo>
+                                                patient="#{inpatientClinicalDataController.current.patient}"></emr:patient_photo>
                                         </div>
                                         <div class="ui-g-12 ui-md-3">
-                                            <emr:patient patient="#{patientController.current}"></emr:patient>
+                                            <emr:patient patient="#{inpatientClinicalDataController.current.patient}"></emr:patient>
                                         </div>
                                         <div class="ui-g-12 ui-md-3">
                                             <emr:patient_allergies 
