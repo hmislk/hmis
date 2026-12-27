@@ -185,11 +185,18 @@ class Exchange(unittest.TestCase):
     def test_peer_does_not_loop_over_a_huge_test_count(self):
         helper = autobio.Peer(profile.load("autolumo"), profile.Values(), say=lambda text: None)
         near, far = link.pair()
-        thread = threading.Thread(target=helper.take, args=(near, ["7", "1", "1", "[S]S1", "1" + "0" * 20, "[S]TSH"]),
-                                  daemon=True)
+        errors = []
+
+        def take():
+            try:
+                helper.take(near, ["7", "1", "1", "[S]S1", "1" + "0" * 20, "[S]TSH"])
+            except Exception as error:  # an error in a thread does not fail a test
+                errors.append(error)
+        thread = threading.Thread(target=take, daemon=True)
         thread.start()
         thread.join(3)
         self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
         near.close()
         far.close()
 

@@ -70,7 +70,11 @@ class FormSession(unittest.TestCase):
                 except SimError:
                     return
                 kept.append(connection)
-                http_link.read_request(connection, 5)
+                try:
+                    http_link.read_request(connection, 5)
+                except link.LinkClosed:  # the runner closed it before a request
+                    connection.close()
+                    continue
                 http_link.write_response(connection, 200, "OK", b"done")
         threading.Thread(target=serve, daemon=True).start()
         found = runner.Runner(one, lambda left: link.connect("127.0.0.1", listener.port), profile.Values(),

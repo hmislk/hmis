@@ -100,10 +100,18 @@ class PeerLimits(unittest.TestCase):
         helper = dimension.Peer(profile.load("dimension"), profile.Values(), say=lambda text: None)
         near, far = link.pair()
         fields = ["R", "1", "1", "S1", "", "", "", "", "", "", "1" + "0" * 20, "GLU", "1"]
-        thread = threading.Thread(target=helper.results, args=(near, "R", fields), daemon=True)
+        errors = []
+
+        def results():
+            try:
+                helper.results(near, "R", fields)
+            except Exception as error:  # an error in a thread does not fail a test
+                errors.append(error)
+        thread = threading.Thread(target=results, daemon=True)
         thread.start()
         thread.join(3)
         self.assertFalse(thread.is_alive())
+        self.assertEqual(errors, [])
         near.close()
         far.close()
 
