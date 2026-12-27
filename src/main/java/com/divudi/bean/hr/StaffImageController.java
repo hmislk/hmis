@@ -48,6 +48,7 @@ public class StaffImageController implements Serializable {
     StreamedContent scCircular;
     StreamedContent scCircularById;
     private UploadedFile file;
+    private Long staffIdOfPage;
     private static final long serialVersionUID = 1L;
     private String viewImageType;
 
@@ -96,16 +97,40 @@ public class StaffImageController implements Serializable {
         staff.setFileType(file.getContentType());
         staff.setBaImage(image);
         getStaffFacade().edit(staff);
-        JsfUtil.addSuccessMessage("Signature saved.");
+        JsfUtil.addSuccessMessage("Signature saved for " + nameOf(staff) + ".");
         return "";
     }
 
     public void removeSignature() {
-        getStaffController().getCurrent().setRetireComments(null);
-        getStaffController().getCurrent().setFileName(null);
-        getStaffController().getCurrent().setFileType(null);
-        getStaffController().getCurrent().setBaImage(null);
-        getStaffFacade().edit(getStaffController().getCurrent());
+        Staff staff = getStaffController().getCurrent();
+        if (staff.getId() == null) {
+            JsfUtil.addErrorMessage("Please select staff member");
+            return;
+        }
+        if (!staff.getId().equals(staffIdOfPage)) {
+            JsfUtil.addErrorMessage("Nothing was removed. This page was opened for another staff member. This page now shows "
+                    + nameOf(staff) + ".");
+            return;
+        }
+        staff.setRetireComments(null);
+        staff.setFileName(null);
+        staff.setFileType(null);
+        staff.setBaImage(null);
+        getStaffFacade().edit(staff);
+        JsfUtil.addSuccessMessage("Signature removed for " + nameOf(staff) + ".");
+    }
+
+    private static String nameOf(Staff staff) {
+        return staff.getPerson() == null ? "" : staff.getPerson().getNameWithTitle();
+    }
+
+    /** Remove sends the id of the staff member. */
+    public Long getStaffIdOfPage() {
+        return getStaffController().getCurrent().getId();
+    }
+
+    public void setStaffIdOfPage(Long staffIdOfPage) {
+        this.staffIdOfPage = staffIdOfPage;
     }
 
     public StreamedContent getSignatureById() {

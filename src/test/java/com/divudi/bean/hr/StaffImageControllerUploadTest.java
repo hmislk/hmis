@@ -8,6 +8,9 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -19,6 +22,7 @@ import org.primefaces.model.file.UploadedFile;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** A new signature is saved also when the staff member already has one. */
 class StaffImageControllerUploadTest {
@@ -30,13 +34,14 @@ class StaffImageControllerUploadTest {
     private final List<Staff> saved = new ArrayList<>();
     private final Staff staff = new Staff();
     private final StaffImageController controller = new StaffImageController();
+    private final StaffController staffController = new StaffController();
 
     @BeforeEach
     void setUp() {
         faces.install();
         staff.setId(5L);
         staff.setPerson(new Person());
-        StaffController staffController = new StaffController();
+        staff.getPerson().setName("First");
         staffController.setCurrent(staff);
         controller.setStaffController(staffController);
         controller.setStaffFacade(new StaffFacade() {
@@ -90,7 +95,7 @@ class StaffImageControllerUploadTest {
         assertEquals("new.jpg", staff.getFileName());
         assertEquals("image/jpeg", staff.getFileType());
         assertEquals(Arrays.asList(staff), saved);
-        assertEquals(Arrays.asList("Signature saved."), faces.messages);
+        assertEquals(Arrays.asList("Signature saved for First."), faces.messages);
     }
 
     @Test
@@ -132,10 +137,53 @@ class StaffImageControllerUploadTest {
     @Test
     void thePageOpensAfterTheSignatureIsRemoved() {
         hasOldSignature();
+        controller.setStaffIdOfPage(controller.getStaffIdOfPage());
 
         controller.removeSignature();
 
         assertEquals(1, saved.size());
+        assertEquals(Arrays.asList("Signature removed for First."), faces.messages);
         assertNull(controller.getSignatureFromStaffController().getStream());
+    }
+
+    @Test
+    void removeSendsTheStaffMemberOfThePage() {
+        hasOldSignature();
+        controller.setStaffIdOfPage(4L);
+
+        controller.removeSignature();
+
+        assertArrayEquals(OLD, staff.getBaImage());
+        assertEquals("old.png", staff.getFileName());
+        assertEquals(0, saved.size());
+        assertEquals(Arrays.asList("Nothing was removed. This page was opened for another staff member. This page now shows First."),
+                faces.messages);
+    }
+
+    @Test
+    void removeWithoutAStaffMemberSavesNothing() {
+        staffController.setCurrent(null);
+        controller.setStaffIdOfPage(null);
+
+        controller.removeSignature();
+
+        assertEquals(0, saved.size());
+        assertEquals(Arrays.asList("Please select staff member"), faces.messages);
+    }
+
+    /** Upload sends the staff member of the name box. Remove is in another form, so it sends the id. */
+    @Test
+    void bothPagesSendTheStaffMember() throws Exception {
+        for (String page : new String[]{"institutions", "staff"}) {
+            String text = new String(Files.readAllBytes(
+                    Paths.get("src/main/webapp/admin", page, "admin_staff_signature.xhtml")), StandardCharsets.UTF_8);
+            assertTrue(formOf(text, "uploadSignature()").contains("completeStaff value=\"#{staffController.current}\""), page);
+            assertTrue(formOf(text, "removeSignature()").contains("<h:inputHidden value=\"#{staffImageController.staffIdOfPage}\""), page);
+        }
+    }
+
+    private static String formOf(String page, String action) {
+        int button = page.indexOf(action);
+        return page.substring(page.lastIndexOf("<h:form", button), page.indexOf("</h:form>", button));
     }
 }
