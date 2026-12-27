@@ -796,6 +796,10 @@ class ChannelRescheduleSessionItemTest {
         assertTrue(moveUnderLock(page, pageCopy));
         assertSame(storedBooking.getBill(), storedBooking.getRescheduledToBillSession().getBill());
         assertFalse(pageCopy.getBill() == storedBooking.getRescheduledToBillSession().getBill());
+        // the new session is saved on the locked bill, and the page copy shows it at once (#27095)
+        assertSame(storedBooking.getRescheduledToBillSession(), storedBooking.getBill().getSingleBillSession());
+        assertTrue(edited.contains(storedBooking.getBill()));
+        assertSame(storedBooking.getRescheduledToBillSession(), pageCopy.getBill().getSingleBillSession());
     }
 
     private void wireOldPage(BookingController page) throws Exception {
@@ -804,6 +808,7 @@ class ChannelRescheduleSessionItemTest {
         set(page, "channelService", channelService);
         set(page, "channelMoveService", moveService);
         set(page, "billSessionFacade", billSessionFacade);
+        set(page, "billFacade", billFacade);
         set(page, "selectedSessionInstance", fromSession);
         set(page, "selectedSessionInstanceForRechedule", toSession);
     }
