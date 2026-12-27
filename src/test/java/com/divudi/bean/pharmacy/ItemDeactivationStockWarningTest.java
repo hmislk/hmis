@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -27,7 +28,7 @@ class ItemDeactivationStockWarningTest {
         Item asked;
         int reads;
         int toggles;
-        int dialogs;
+        DeactivationQuestion question;
 
         @Override
         public double fetchStockQty(Item item) {
@@ -43,13 +44,14 @@ class ItemDeactivationStockWarningTest {
         }
 
         @Override
-        void openDeactivationDialog() {
-            dialogs++;
+        void openDeactivationDialog(DeactivationQuestion asked) {
+            question = asked;
         }
     }
 
     static class FakeAmppController extends AmppController {
         int toggles;
+        DeactivationQuestion question;
 
         @Override
         public void toggleAmppStatus() {
@@ -58,7 +60,8 @@ class ItemDeactivationStockWarningTest {
         }
 
         @Override
-        void openDeactivationDialog() {
+        void openDeactivationDialog(DeactivationQuestion asked) {
+            question = asked;
         }
     }
 
@@ -87,20 +90,28 @@ class ItemDeactivationStockWarningTest {
         return controller;
     }
 
+    /** Clicks the button of a page that shows the item as it is now. */
+    private static DeactivationQuestion click(FakeAmpController controller) {
+        controller.question = null;
+        controller.onToggleStatusClick(controller.getCurrent().getId().toString(),
+                String.valueOf(controller.getCurrent().isInactive()));
+        return controller.question;
+    }
+
     @Test
     void deactivateShowsStockAndWaitsForYes() {
         FakeAmpController controller = new FakeAmpController();
         controller.setCurrent(amp(1L));
         controller.stock = 12.5;
 
-        controller.onToggleStatusClick();
+        DeactivationQuestion question = click(controller);
 
         assertEquals(0, controller.toggles);
-        assertEquals(1, controller.dialogs);
-        assertEquals(12.5, controller.getDeactivationStockQty());
-        assertTrue(controller.isDeactivationStockWarningNeeded());
+        assertEquals(1L, question.getItemId());
+        assertEquals(12.5, question.getStockQty());
+        assertTrue(question.isStockRemaining());
 
-        controller.confirmDeactivate();
+        controller.confirmDeactivate("1");
 
         assertEquals(1, controller.toggles);
         assertTrue(controller.getCurrent().isInactive());
@@ -111,9 +122,7 @@ class ItemDeactivationStockWarningTest {
         FakeAmpController controller = new FakeAmpController();
         controller.setCurrent(amp(1L));
 
-        controller.onToggleStatusClick();
-
-        assertFalse(controller.isDeactivationStockWarningNeeded());
+        assertFalse(click(controller).isStockRemaining());
     }
 
     @Test
@@ -121,37 +130,67 @@ class ItemDeactivationStockWarningTest {
         FakeAmpController controller = new FakeAmpController();
         controller.setCurrent(amp(1L));
         controller.stock = 5;
-        controller.onToggleStatusClick();
+        click(controller);
         controller.stock = 0;
-        controller.onToggleStatusClick();
 
+        assertFalse(click(controller).isStockRemaining());
         assertEquals(2, controller.reads);
-        assertFalse(controller.isDeactivationStockWarningNeeded());
     }
 
     @Test
     void secondYesDoesNotActivateAgain() {
         FakeAmpController controller = new FakeAmpController();
         controller.setCurrent(amp(1L));
-        controller.onToggleStatusClick();
+        click(controller);
 
-        controller.confirmDeactivate();
-        controller.confirmDeactivate();
+        controller.confirmDeactivate("1");
+        controller.confirmDeactivate("1");
 
         assertEquals(1, controller.toggles);
         assertTrue(controller.getCurrent().isInactive());
     }
 
     @Test
-    void yesDoesNothingWhenAnotherItemIsSelected() {
+    void yesOfAnOldDialogDoesNotDeactivateTheItemOfAnotherTab() {
         FakeAmpController controller = new FakeAmpController();
         controller.setCurrent(amp(1L));
-        controller.onToggleStatusClick();
+        click(controller);
         controller.setCurrent(amp(2L));
+        click(controller);
 
-        controller.confirmDeactivate();
+        controller.confirmDeactivate("1");
+        assertEquals(0, controller.toggles);
+        assertFalse(controller.getCurrent().isInactive());
+
+        controller.confirmDeactivate("2");
+        assertEquals(1, controller.toggles);
+        assertTrue(controller.getCurrent().isInactive());
+    }
+
+    @Test
+    void anOldDeactivateButtonDoesNotActivate() {
+        FakeAmpController controller = new FakeAmpController();
+        Amp amp = amp(1L);
+        amp.setInactive(true);
+        controller.setCurrent(amp);
+
+        controller.onToggleStatusClick("1", "false");
 
         assertEquals(0, controller.toggles);
+        assertTrue(amp.isInactive());
+        assertNull(controller.question);
+        assertEquals(1, faces.messages.size());
+    }
+
+    @Test
+    void aButtonOfAnotherItemDoesNothing() {
+        FakeAmpController controller = new FakeAmpController();
+        controller.setCurrent(amp(2L));
+
+        controller.onToggleStatusClick("1", "false");
+
+        assertEquals(0, controller.reads);
+        assertNull(controller.question);
     }
 
     @Test
@@ -161,11 +200,10 @@ class ItemDeactivationStockWarningTest {
         amp.setInactive(true);
         controller.setCurrent(amp);
 
-        controller.onToggleStatusClick();
+        assertNull(click(controller));
 
         assertEquals(1, controller.toggles);
         assertEquals(0, controller.reads);
-        assertEquals(0, controller.dialogs);
     }
 
     @Test
@@ -178,12 +216,16 @@ class ItemDeactivationStockWarningTest {
         ampp.setAmp(amp);
         FakeAmppController controller = amppController(ampp, ampController);
 
-        controller.onToggleStatusClick();
+        controller.onToggleStatusClick("2", "false");
 
         assertSame(amp, ampController.asked);
-        assertEquals(30, controller.getDeactivationStockQty());
+        assertEquals(30, controller.question.getStockQty());
         assertEquals(0, controller.toggles);
-        controller.confirmDeactivate();
+        controller.confirmDeactivate("1");
+        assertEquals(0, controller.toggles);
+        controller.confirmDeactivate("2");
+        assertEquals(1, controller.toggles);
+        controller.onToggleStatusClick("2", "false");
         assertEquals(1, controller.toggles);
     }
 
@@ -193,8 +235,8 @@ class ItemDeactivationStockWarningTest {
         ampp.setId(2L);
         FakeAmppController controller = amppController(ampp, new FakeAmpController());
 
-        controller.onToggleStatusClick();
+        controller.onToggleStatusClick("2", "false");
 
-        assertFalse(controller.isDeactivationStockWarningNeeded());
+        assertFalse(controller.question.isStockRemaining());
     }
 }

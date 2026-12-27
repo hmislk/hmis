@@ -67,7 +67,7 @@
                                 <p:commandButton
                                     id="btnToggleStatus"
                                     value="#{ampController.toggleStatusButtonText}"
-                                    action="#{ampController.onToggleStatusClick()}"
+                                    action="#{ampController.onToggleStatusClick(param.shownItemId, param.shownInactive)}"
                                     icon="#{ampController.toggleStatusButtonIcon}"
                                     update="form:msg acAmp detailPanel actionButtons statusFilterPanel filterStatusLabel deactivateDlg"
                                         oncomplete="if (args &amp;&amp; args.confirmDeactivate) PF('deactivateDlgWidget').show();"
@@ -75,6 +75,8 @@
                                     styleClass="#{ampController.toggleStatusButtonClass} amp-toggle-status"
                                     disabled="#{ampController.editable or ampController.current.id eq null or ampController.current.retired}"
                                     title="Toggle AMP active/inactive status">
+                                    <f:param name="shownItemId" value="#{ampController.current.id}"/>
+                                    <f:param name="shownInactive" value="#{ampController.current.inactive}"/>
                                     <p:confirm
                                             disabled="#{not ampController.current.inactive}"
                                         header="Confirm Status Change"
@@ -525,22 +527,24 @@
                     <!-- Deactivation dialog: shows the stock read when Deactivate was clicked -->
                     <p:dialog id="deactivateDlg" widgetVar="deactivateDlgWidget" header="Confirm Status Change" modal="true" width="480" resizable="false" showEffect="fade" closeOnEscape="true" focus="btnDeactivateCancel">
                         <h:panelGroup layout="block" styleClass="mb-2">
-                            <h:outputText value="Are you sure you want to DEACTIVATE this AMP: #{ampController.current.name}?"/>
+                            <h:outputText value="Are you sure you want to DEACTIVATE this AMP: #{deactivationQuestion.itemName}?"/>
                         </h:panelGroup>
-                        <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{ampController.deactivationStockWarningNeeded}">
+                        <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockRemaining}">
                             <h:outputText value="Remaining stock of this item: "/>
-                            <h:outputText value="#{ampController.deactivationStockQty}" styleClass="fw-bold">
-                                <f:convertNumber pattern="#,##0.##"/>
+                            <h:outputText value="#{deactivationQuestion.stockQty}" styleClass="fw-bold">
+                                <f:convertNumber pattern="#,##0.######"/>
                             </h:outputText>
                             <h:outputText value=". This is the total of all departments, with the stock that staff hold in transit."/>
                         </h:panelGroup>
                         <f:facet name="footer">
                             <p:commandButton id="btnDeactivateConfirm" value="Yes" icon="fas fa-check"
-                                             action="#{ampController.confirmDeactivate()}"
+                                             action="#{ampController.confirmDeactivate(param.shownItemId)}"
                                              process="@this"
                                              update="form:msg acAmp detailPanel actionButtons statusFilterPanel filterStatusLabel"
                                              onclick="PF('deactivateDlgWidget').hide();"
-                                             styleClass="ui-button-danger m-1"/>
+                                             styleClass="ui-button-danger m-1">
+                                <f:param name="shownItemId" value="#{deactivationQuestion.itemId}"/>
+                            </p:commandButton>
                             <p:commandButton id="btnDeactivateCancel" value="No" icon="fas fa-times" type="button"
                                              onclick="PF('deactivateDlgWidget').hide();"
                                              styleClass="ui-button-secondary m-1"/>

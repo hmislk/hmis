@@ -150,7 +150,7 @@
                                     <p:commandButton
                                         id="btnToggleStatus"
                                         value="#{amppController.toggleStatusButtonText}"
-                                        action="#{amppController.onToggleStatusClick()}"
+                                        action="#{amppController.onToggleStatusClick(param.shownItemId, param.shownInactive)}"
                                         icon="#{amppController.toggleStatusButtonIcon}"
                                         update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel deactivateDlg"
                                         oncomplete="if (args &amp;&amp; args.confirmDeactivate) PF('deactivateDlgWidget').show();"
@@ -158,6 +158,8 @@
                                         styleClass="#{amppController.toggleStatusButtonClass} m-1"
                                         disabled="#{amppController.editable or amppController.current.id eq null}"
                                         title="Toggle AMPP active/inactive status">
+                                        <f:param name="shownItemId" value="#{amppController.current.id}"/>
+                                        <f:param name="shownInactive" value="#{amppController.current.inactive}"/>
                                         <p:confirm
                                             disabled="#{not amppController.current.inactive}"
                                             header="Confirm Status Change"
@@ -334,22 +336,24 @@
             <!-- Deactivation dialog: shows the stock read when Deactivate was clicked -->
             <p:dialog id="deactivateDlg" widgetVar="deactivateDlgWidget" header="Confirm Status Change" modal="true" width="480" resizable="false" showEffect="fade" closeOnEscape="true" focus="btnDeactivateCancel">
                 <h:panelGroup layout="block" styleClass="mb-2">
-                    <h:outputText value="Are you sure you want to DEACTIVATE this AMPP: #{amppController.current.name}?"/>
+                    <h:outputText value="Are you sure you want to DEACTIVATE this AMPP: #{deactivationQuestion.itemName}?"/>
                 </h:panelGroup>
-                <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{amppController.deactivationStockWarningNeeded}">
+                <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockRemaining}">
                     <h:outputText value="Remaining stock of the AMP of this pack (in AMP units): "/>
-                    <h:outputText value="#{amppController.deactivationStockQty}" styleClass="fw-bold">
-                        <f:convertNumber pattern="#,##0.##"/>
+                    <h:outputText value="#{deactivationQuestion.stockQty}" styleClass="fw-bold">
+                        <f:convertNumber pattern="#,##0.######"/>
                     </h:outputText>
                     <h:outputText value=". This is the total of all departments, with the stock that staff hold in transit."/>
                 </h:panelGroup>
                 <f:facet name="footer">
                     <p:commandButton id="btnDeactivateConfirm" value="Yes" icon="fas fa-check"
-                                     action="#{amppController.confirmDeactivate()}"
+                                     action="#{amppController.confirmDeactivate(param.shownItemId)}"
                                      process="@this"
                                      update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel"
                                      onclick="PF('deactivateDlgWidget').hide();"
-                                     styleClass="ui-button-danger m-1"/>
+                                     styleClass="ui-button-danger m-1">
+                        <f:param name="shownItemId" value="#{deactivationQuestion.itemId}"/>
+                    </p:commandButton>
                     <p:commandButton id="btnDeactivateCancel" value="No" icon="fas fa-times" type="button"
                                      onclick="PF('deactivateDlgWidget').hide();"
                                      styleClass="ui-button-secondary m-1"/>
