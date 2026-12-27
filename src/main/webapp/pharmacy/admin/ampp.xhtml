@@ -12,7 +12,11 @@
             <p:growl id="messages" life="3000"/>
             <p:focus id="selectFocus" for="acAmpp" />
 
-            <p:panel header="Actual Medicinal Product Package (AMPP) Management" styleClass="w-100 mb-3">
+            <p:panel styleClass="w-100 mb-3">
+                <f:facet name="header">
+                    <h:outputText styleClass="fa fa-boxes me-2"/>
+                    <h:outputText value="Actual Medicinal Product Package (AMPP) Management"/>
+                </f:facet>
 
                 <div class="row">
                     <!-- Left Panel - Filter, Selection and Actions -->
@@ -21,7 +25,7 @@
                         <!-- Status Filter Section -->
                         <h:panelGroup id="statusFilterPanel" layout="block" styleClass="status-filter-section mb-3">
                             <div class="d-flex gap-2 align-items-center">
-                                <label class="form-label mb-0">Filter:</label>
+                                <h:outputText value="Filter:" styleClass="form-label mb-0"/>
                                 <p:commandButton
                                     id="btnFilterActive"
                                     value="Active"
@@ -120,7 +124,7 @@
                                         value="Edit"
                                         icon="fas fa-edit"
                                         action="#{amppController.edit()}"
-                                        class="m-1 ui-button-info"
+                                        class="m-1 ui-button-warning"
                                         update="detailPanel acAmpp actionButtons statusFilterPanel"
                                         process="@this"
                                         disabled="#{amppController.editable or amppController.current.id eq null}"
@@ -166,7 +170,7 @@
                                         value="History"
                                         icon="fas fa-history"
                                         action="#{amppController.navigateToAmppAuditEvents()}"
-                                        class="m-1 ui-button-secondary"
+                                        class="m-1 ui-button-info ui-button-outlined"
                                         process="@this"
                                         ajax="false"
                                         disabled="#{amppController.current.id eq null}"
@@ -175,7 +179,7 @@
                                         id="btnViewList"
                                         value="All AMPPs List"
                                         action="#{amppController.navigateToAmppList()}"
-                                        class="m-1 ui-button-secondary"
+                                        class="m-1 ui-button-info ui-button-outlined"
                                         ajax="false"
                                         icon="fas fa-list"
                                         title="View and download the full list of AMPPs"/>
@@ -302,7 +306,7 @@
                                         value="Save"
                                         icon="fas fa-save"
                                         action="#{amppController.saveSelected()}"
-                                        class="m-1 ui-button-warning w-25"
+                                        class="m-1 ui-button-success w-25"
                                         process="@form"
                                         update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel"
                                         disabled="#{!amppController.editable}"

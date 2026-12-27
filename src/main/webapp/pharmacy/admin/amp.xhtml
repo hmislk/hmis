@@ -111,7 +111,7 @@
                                 <!-- Status Filter Section -->
                                 <h:panelGroup id="statusFilterPanel" layout="block" styleClass="status-filter-section mb-3">
                                     <div class="d-flex gap-2 align-items-center">
-                                        <label class="form-label mb-0">Filter:</label>
+                                        <h:outputText value="Filter:" styleClass="form-label mb-0"/>
                                         <p:commandButton
                                             id="btnFilterActive"
                                             value="Active"
@@ -207,13 +207,13 @@
                                         <div class="d-flex justify-content-between align-items-center w-100">
                                             <!-- Labels - Left -->
                                             <div class="d-flex align-items-center">
-                                                <h:outputLabel value="AMP Details"
+                                                <h:outputText value="AMP Details"
                                                                rendered="#{empty ampController.current}"
                                                                styleClass="fw-bold mb-0"/>
-                                                <h:outputLabel value="Add New AMP"
+                                                <h:outputText value="Add New AMP"
                                                                rendered="#{not empty ampController.current and empty ampController.current.id}"
                                                                styleClass="fw-bold mb-0"/>
-                                                <h:outputLabel value="Edit AMP Details"
+                                                <h:outputText value="Edit AMP Details"
                                                                rendered="#{not empty ampController.current and not empty ampController.current.id}"
                                                                styleClass="fw-bold mb-0"/>
                                             </div>
@@ -221,12 +221,12 @@
                                             <div class="d-flex align-items-center gap-2">
                                                 <h:panelGroup rendered="#{ampController.current ne null and ampController.current.id ne null}"
                                                               styleClass="badge #{ampController.current.inactive ? 'badge-danger' : 'badge-success'}">
-                                                    <h:outputLabel value="#{ampController.current.inactive ? 'Inactive' : 'Active'}"
+                                                    <h:outputText value="#{ampController.current.inactive ? 'Inactive' : 'Active'}"
                                                                    styleClass="mb-0"/>
                                                 </h:panelGroup>
                                                 <h:panelGroup rendered="#{ampController.editable}"
                                                               styleClass="badge badge-warning">
-                                                    <h:outputLabel value="#{ampController.current.id ne null ? 'Editing' : 'Adding New'}"
+                                                    <h:outputText value="#{ampController.current.id ne null ? 'Editing' : 'Adding New'}"
                                                                    styleClass="mb-0"/>
                                                 </h:panelGroup>
                                             </div>
