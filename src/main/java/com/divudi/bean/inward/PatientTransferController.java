@@ -59,6 +59,8 @@ public class PatientTransferController implements Serializable {
     private PatientRoomFacade patientRoomFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private com.divudi.service.AdmissionFinalBillCheck admissionFinalBillCheck;
 
     private Admission current;
     private Institution institution;
@@ -82,6 +84,11 @@ public class PatientTransferController implements Serializable {
     private List<PatientTransferRequest> pendingTheatreRequests;
     private List<PatientTransferRequest> inTheatreRequests;
     private List<PatientTransferRequest> pendingReturnRequests;
+
+    // Search text for the ward Accept Patients page. Filters both the pending
+    // transfers and the theatre returns by part of the patient name or the
+    // BHT number (#26800).
+    private String searchText;
 
     // Focused single-admission theatre status view — the active theatre
     // transfer and any pending return-to-ward request for one admission,
@@ -130,9 +137,46 @@ public class PatientTransferController implements Serializable {
     }
 
     public String navigateToPatientAccept() {
+        searchText = null;
         loadPendingForDepartment();
         loadPendingReturnsForWard();
         return "/inward/inward_patient_accept?faces-redirect=true";
+    }
+
+    /**
+     * Search button on the Accept Patients page — reloads both lists with the
+     * current search text (#26800).
+     */
+    public void searchPatientsToAccept() {
+        loadPendingForDepartment();
+        loadPendingReturnsForWard();
+    }
+
+    /**
+     * Clear button on the Accept Patients page — removes the search text and
+     * shows all rows again (#26800).
+     */
+    public void clearSearchPatientsToAccept() {
+        searchText = null;
+        loadPendingForDepartment();
+        loadPendingReturnsForWard();
+    }
+
+    /**
+     * Adds the patient name / BHT number filter to a PatientTransferRequest
+     * query when the user typed a search text. Uses the stored Person.name
+     * field (nameWithTitle is computed and cannot be used in JPQL).
+     */
+    String searchTextFilter(HashMap<String, Object> params) {
+        if (searchText == null || searchText.trim().isEmpty()) {
+            return "";
+        }
+        // Escape the LIKE wildcards, so that a typed % or _ finds only that character.
+        String escaped = searchText.trim().toLowerCase()
+                .replace("!", "!!").replace("%", "!%").replace("_", "!_");
+        params.put("q", "%" + escaped + "%");
+        return "AND (LOWER(r.admission.bhtNo) LIKE :q ESCAPE '!' "
+                + "OR LOWER(r.admission.patient.person.name) LIKE :q ESCAPE '!') ";
     }
 
     /**
@@ -349,6 +393,28 @@ public class PatientTransferController implements Serializable {
         notes = null;
     }
 
+    /**
+     * Refuses a step that adds room charges when the latest database state of
+     * the admission is discharged or has a saved final bill (issue #26407).
+     * After a refusal the page shows the fresh admission.
+     */
+    private boolean refuseNewRoomCharges(Admission admission) {
+        if (admission == null || !inwardBean.refuseChargesOnLatestState(admission)) {
+            return false;
+        }
+        reloadShownAdmission(admission);
+        return true;
+    }
+
+    /** Loads the admission again when it is the one the page shows. */
+    private void reloadShownAdmission(Admission admission) {
+        PatientEncounter fresh = inwardBean.reloadAdmission(admission);
+        if (fresh instanceof Admission && current != null && current.getId() != null
+                && current.getId().equals(fresh.getId())) {
+            current = (Admission) fresh;
+        }
+    }
+
     public void acceptTransfer(PatientTransferRequest req) {
         if (req == null || req.getId() == null) {
             return;
@@ -364,6 +430,10 @@ public class PatientTransferController implements Serializable {
         }
         if (persisted.getTheatreTransferType() == TheatreTransferType.SEND_TO_THEATRE) {
             JsfUtil.addErrorMessage("This is a theatre transfer request. Use \"Accept Theatre Patient\" instead.");
+            loadPendingForDepartment();
+            return;
+        }
+        if (refuseNewRoomCharges(persisted.getAdmission())) {
             loadPendingForDepartment();
             return;
         }
@@ -542,6 +612,7 @@ public class PatientTransferController implements Serializable {
                 + "AND r.toRoomFacilityCharge.department = :department "
                 + "AND r.theatreTransferType IS NULL "
                 + "AND r.retired = false "
+                + searchTextFilter(params)
                 + "ORDER BY r.initiatedAt";
         pendingRequests = patientTransferRequestFacade.findByJpql(jpql, params);
         if (pendingRequests == null) {
@@ -771,6 +842,10 @@ public class PatientTransferController implements Serializable {
             loadPendingForTheatre();
             return;
         }
+        if (refuseNewRoomCharges(persisted.getAdmission())) {
+            loadPendingForTheatre();
+            return;
+        }
         java.util.Map<String, Object> beforeTheatreAccept = transferAuditMap(persisted);
         persisted.setStatus(TransferRequestStatus.ACCEPTED);
         persisted.setAcceptedAt(new Date());
@@ -880,6 +955,12 @@ public class PatientTransferController implements Serializable {
         }
         if (persisted.getFromPatientRoom() == null || persisted.getFromPatientRoom().getRoomFacilityCharge() == null) {
             JsfUtil.addErrorMessage("Cannot determine the ward room to return patient to.");
+            return;
+        }
+        if (admissionFinalBillCheck.refuseAfterFinalBill(persisted.getAdmission(), "return the patient from theatre")) {
+            reloadShownAdmission(persisted.getAdmission());
+            loadPendingForTheatre();
+            loadInTheatreRequests();
             return;
         }
         PatientTransferRequest returnReq = new PatientTransferRequest();
@@ -992,6 +1073,7 @@ public class PatientTransferController implements Serializable {
                 + "AND r.theatreTransferType = :type "
                 + "AND r.toRoomFacilityCharge.department = :department "
                 + "AND r.retired = false "
+                + searchTextFilter(params)
                 + "ORDER BY r.initiatedAt";
         pendingReturnRequests = patientTransferRequestFacade.findByJpql(jpql, params);
         if (pendingReturnRequests == null) {
@@ -1447,6 +1529,14 @@ public class PatientTransferController implements Serializable {
             pendingReturnRequests = new ArrayList<>();
         }
         return pendingReturnRequests;
+    }
+
+    public String getSearchText() {
+        return searchText;
+    }
+
+    public void setSearchText(String searchText) {
+        this.searchText = searchText;
     }
 
     public List<PatientTransferRequest> getInTheatreRequests() {

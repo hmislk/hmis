@@ -27,8 +27,12 @@ import com.divudi.service.AuditService;
 import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import com.divudi.core.entity.WebUser;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.context.FacesContext;
@@ -46,6 +50,7 @@ import javax.inject.Named;
 public class AdmissionPatientChangeController implements Serializable, ControllerWithPatient {
 
     private static final long serialVersionUID = 1L;
+    private static final Logger logger = Logger.getLogger(AdmissionPatientChangeController.class.getName());
 
     // <editor-fold defaultstate="collapsed" desc="Controller">
     @Inject
@@ -77,6 +82,8 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
     private boolean showConfirmation;
     private List<ClinicalFindingValue> patientAllergies;
     private ClinicalFindingValue currentPatientAllergy;
+    // Saved allergies the user removed on the page. They are retired only at confirm.
+    private List<ClinicalFindingValue> removedPatientAllergies = new ArrayList<>();
     private Institution institution;
     // </editor-fold>
 
@@ -167,6 +174,7 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
 
         // Initialize new patient as null (will be selected by user)
         newPatient = null;
+        clearAllergyState();
         patientDetailsEditable = true;
         showConfirmation = false;
 
@@ -224,6 +232,7 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
             return;
         }
         patientAllergies = new ArrayList<>();
+        removedPatientAllergies = new ArrayList<>();
         Map params = new HashMap<>();
         String s = "SELECT c FROM ClinicalFindingValue c WHERE c.retired = false AND c.patient = :pt AND c.clinicalFindingValueType in :types";
         params.put("pt", pt);
@@ -275,6 +284,9 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
                 "BHT: " + current.getBhtNo() +
                 " is now assigned to " + newPatient.getPerson().getName());
 
+            // The admission change is saved. A failure in the allergy save must not undo it.
+            saveAllergiesAfterPatientChange();
+
             // Explicitly sync admissionController before navigating — when this
             // flow is launched from the search page (not the profile), current may
             // differ from admissionController.current. (Issue #21275)
@@ -291,11 +303,77 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
     }
 
     /**
+     * Save the allergy changes after the admission was changed. Each facade
+     * call commits by itself, so a failure here must not undo the admission
+     * change in memory. The message is kept across the redirect.
+     */
+    private void saveAllergiesAfterPatientChange() {
+        try {
+            saveAllergyChanges(newPatient);
+        } catch (Exception e) {
+            logger.log(Level.SEVERE, "Failed to save allergies after the patient change", e);
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null) {
+                fc.getExternalContext().getFlash().setKeepMessages(true);
+            }
+            JsfUtil.addErrorMessage("The patient was changed, but the allergies were not saved. "
+                    + "Please enter them again on the patient page.");
+        }
+    }
+
+    /**
+     * Write the allergy changes: create the new entries for the patient and
+     * retire the removed saved ones. Entries that already have an id are not
+     * saved again, so a second call writes nothing twice.
+     */
+    void saveAllergyChanges(Patient pt) {
+        WebUser user = sessionController != null ? sessionController.getLoggedUser() : null;
+        if (patientAllergies != null) {
+            for (ClinicalFindingValue al : new ArrayList<>(patientAllergies)) {
+                if (al.getId() != null) {
+                    continue;
+                }
+                al.setPatient(pt);
+                clinicalFindingValueFacade.create(al);
+                Map<String, Object> after = new LinkedHashMap<>();
+                after.put("allergyType", al.getAllergyTypeLabel());
+                after.put("allergy", al.getAllergyName());
+                after.put("retired", al.isRetired());
+                auditService.logEncounterAudit(current, "Patient Allergy Added",
+                        new LinkedHashMap<String, Object>(), after, user,
+                        "ClinicalFindingValue", al.getId());
+            }
+        }
+        for (ClinicalFindingValue pa : new ArrayList<>(removedPatientAllergies)) {
+            Map<String, Object> before = new LinkedHashMap<>();
+            before.put("allergyType", pa.getAllergyTypeLabel());
+            before.put("allergy", pa.getAllergyName());
+            before.put("retired", pa.isRetired());
+            pa.setRetired(true);
+            clinicalFindingValueFacade.edit(pa);
+            Map<String, Object> after = new LinkedHashMap<>();
+            after.put("allergyType", pa.getAllergyTypeLabel());
+            after.put("allergy", pa.getAllergyName());
+            after.put("retired", pa.isRetired());
+            auditService.logEncounterAudit(current, "Patient Allergy Removed",
+                    before, after, user, "ClinicalFindingValue", pa.getId());
+            removedPatientAllergies.remove(pa);
+        }
+    }
+
+    private void clearAllergyState() {
+        patientAllergies = new ArrayList<>();
+        currentPatientAllergy = null;
+        removedPatientAllergies = new ArrayList<>();
+    }
+
+    /**
      * Cancel the patient change operation
      */
     public void cancelChange() {
         showConfirmation = false;
         newPatient = null;
+        clearAllergyState();
         patientDetailsEditable = true;
         JsfUtil.addSuccessMessage("Operation cancelled");
     }
@@ -307,6 +385,7 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
         current = null;
         originalPatient = null;
         newPatient = null;
+        clearAllergyState();
         patientDetailsEditable = false;
         selectText = "";
         showConfirmation = false;
@@ -340,7 +419,12 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
         if (pa == null || patientAllergies == null) {
             return;
         }
-        patientAllergies.remove(pa);
+        // equals() is true for two entries with a null id, so match the clicked object itself.
+        patientAllergies.removeIf(a -> a == pa || (pa.getId() != null && pa.getId().equals(a.getId())));
+        // A saved allergy is retired only at confirm. An unsaved one is just dropped.
+        if (pa.getId() != null && !removedPatientAllergies.contains(pa)) {
+            removedPatientAllergies.add(pa);
+        }
     }
 
     public Title[] getTitle() {
@@ -383,7 +467,27 @@ public class AdmissionPatientChangeController implements Serializable, Controlle
 
     @Override
     public void setPatient(Patient patient) {
+        Patient previous = this.newPatient;
+        boolean samePatient = patient == previous
+                || (patient != null && previous != null
+                && patient.getId() != null && patient.getId().equals(previous.getId()));
         this.newPatient = patient;
+        if (samePatient) {
+            return;
+        }
+        // The allergy list always belongs to the selected patient.
+        clearAllergyState();
+        if (patient != null && patient.getId() != null) {
+            fillCurrentPatientAllergies(patient);
+        }
+    }
+
+    public ClinicalFindingValueFacade getClinicalFindingValueFacade() {
+        return clinicalFindingValueFacade;
+    }
+
+    public void setClinicalFindingValueFacade(ClinicalFindingValueFacade clinicalFindingValueFacade) {
+        this.clinicalFindingValueFacade = clinicalFindingValueFacade;
     }
 
     @Override

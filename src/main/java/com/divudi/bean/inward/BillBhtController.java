@@ -24,6 +24,7 @@ import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.WebUserController;
 import com.divudi.bean.inward.BhtSummeryController;
 
+import com.divudi.core.data.BillCategory;
 import com.divudi.core.data.BillClassType;
 import com.divudi.core.data.BillNumberSuffix;
 import com.divudi.core.data.BillType;
@@ -43,6 +44,7 @@ import com.divudi.core.entity.BillEntry;
 import com.divudi.core.entity.BillFee;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
+import com.divudi.core.entity.CancelledBill;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Doctor;
 import com.divudi.core.entity.Fee;
@@ -464,6 +466,16 @@ public class BillBhtController implements Serializable {
         return "/theater/inward_bill_surgery_service?faces-redirect=true";
     }
 
+    /** Items of retired, cancelled or refunded service bills are not loaded (#26277). */
+    static final String EXISTING_SURGERY_SERVICE_ITEMS_JPQL = "select bi from BillItem bi "
+            + "where bi.bill.forwardReferenceBill = :surgeryBill "
+            + "and bi.bill.surgeryBillType = :surgeryBillType "
+            + "and bi.retired = false "
+            + "and bi.bill.retired = false "
+            + "and bi.bill.cancelled = false "
+            + "and bi.bill.refunded = false "
+            + "order by bi.id";
+
     /**
      * Rebuilds {@link #lstBillEntries} (the "Item Requests" / Bill Items cart
      * shown in inward_bill_surgery_service.xhtml) from the surgery service
@@ -484,13 +496,7 @@ public class BillBhtController implements Serializable {
         Map<String, Object> params = new HashMap<>();
         params.put("surgeryBill", surgeryBill);
         params.put("surgeryBillType", SurgeryBillType.Service);
-        String jpql = "select bi from BillItem bi "
-                + "where bi.bill.forwardReferenceBill = :surgeryBill "
-                + "and bi.bill.surgeryBillType = :surgeryBillType "
-                + "and bi.retired = false "
-                + "and bi.bill.retired = false "
-                + "order by bi.id";
-        List<BillItem> existingBillItems = billItemFacade.findByJpql(jpql, params);
+        List<BillItem> existingBillItems = billItemFacade.findByJpql(EXISTING_SURGERY_SERVICE_ITEMS_JPQL, params);
         if (existingBillItems == null) {
             return;
         }
@@ -737,15 +743,80 @@ public class BillBhtController implements Serializable {
     private BillSearch billSearch;
 
     public void cancellAll() {
-        for (Bill b : getBills()) {
-            getBillSearch().setBill((BilledBill) b);
-            getBillSearch().setPaymentMethod(b.getPaymentMethod());
-            getBillSearch().setComment("Batch Cancell");
-            //////// // System.out.println("ggg : " + getBillSearch().getComment());
-            getBillSearch().cancelOpdBill();
+        // Inward service bills are charged to the admission, not paid, so they
+        // have no payment method. Each bill goes through the same checks as the
+        // single cancel, including cancel approval when it is required (#26279).
+        List<Bill> toCancel = new ArrayList<>(getBills());
+        try {
+            for (Bill b : toCancel) {
+                if (b == null || b.isCancelled()) {
+                    continue;
+                }
+                try {
+                    inwardSearch.cancelBillServiceOf(b, "Batch Cancell");
+                } catch (Exception e) {
+                    JsfUtil.addErrorMessage("Bill " + b.getDeptId() + " was not cancelled: " + e.getMessage());
+                }
+            }
+        } finally {
+            // Reload the bills so the page shows what was saved.
+            List<Bill> shown = getBills();
+            for (int i = 0; i < shown.size(); i++) {
+                Bill old = shown.get(i);
+                if (old != null && old.getId() != null) {
+                    Bill fresh = billFacade.findWithoutCache(old.getId());
+                    if (fresh != null) {
+                        shown.set(i, fresh);
+                    }
+                }
+            }
         }
-
     }
+
+    /**
+     * Returns whether at least one bill in {@link #bills} is still eligible for
+     * Batch Cancel on the surgery service print-preview panel (#26304).
+     */
+    public boolean isHasCancellableBills() {
+        return hasAnyCancellableBill(getBills());
+    }
+
+    boolean hasAnyCancellableBill(List<Bill> candidateBills) {
+        if (candidateBills == null || candidateBills.isEmpty()) {
+            return false;
+        }
+        for (Bill b : candidateBills) {
+            if (isBillCancellable(b)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isBillCancellable(Bill b) {
+        if (b == null || b.getId() == null || b.getId() == 0) {
+            return false;
+        }
+        if (b.isCancelled() || b.isRetired() || b.isRefunded()) {
+            return false;
+        }
+        if (b instanceof CancelledBill
+                || (b.getBillTypeAtomic() != null && b.getBillTypeAtomic().getBillCategory() == BillCategory.CANCELLATION)) {
+            return false;
+        }
+        if (inwardSearch != null) {
+            InwardSearch.CancelApprovalGate gate = inwardSearch.cancelApprovalGateOf(b);
+            if (gate == null
+                    || (gate.state != InwardSearch.CancelApprovalState.NOT_REQUIRED
+                    && gate.state != InwardSearch.CancelApprovalState.APPROVED)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    @Inject
+    private InwardSearch inwardSearch;
 
     @Inject
     PriceMatrixController priceMatrixController;
@@ -811,7 +882,7 @@ public class BillBhtController implements Serializable {
      * {@link #settleBillSurgery()} still operates on the surgery bill
      * afterwards.</p>
      */
-    private void settleBill(Department matrixDepartment, PaymentMethod paymentMethod) {
+    private boolean settleBill(Department matrixDepartment, PaymentMethod paymentMethod) {
         InwardServiceBillRequest request = new InwardServiceBillRequest();
         request.setBillEntries(getLstBillEntries());
         request.setPatientEncounter(patientEncounter);
@@ -829,12 +900,44 @@ public class BillBhtController implements Serializable {
         request.setBillCollector(getBills());
         request.setApplyInwardMargin(true);
 
-        inwardServiceBillService.createServiceBills(request);
+        // One transaction: every bill, item, fee and the batch bill are saved
+        // together or not at all (#17562). On a failure nothing was saved and the
+        // page is as it was, so the user can settle again.
+        try {
+            inwardServiceBillService.createServiceBills(request);
+        } catch (RuntimeException e) {
+            // Not bills = null: the service has already taken the failed attempt's
+            // bills out of this list and kept the ones an earlier settle saved
+            // (a surgery settles many times on one list).
+            printPreview = false;
+            java.util.logging.Logger.getLogger(BillBhtController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Inward service settle rolled back", e);
+            JsfUtil.addErrorMessage(serviceSettleFailureMessage(e));
+            return false;
+        }
 
         printPreview = true;
 
         JsfUtil.addSuccessMessage("Bill Saved");
+        return true;
 
+    }
+
+    /**
+     * A business error (an {@code @ApplicationException}) keeps its own message;
+     * any other failure gets one general message and no partial data.
+     */
+    private String serviceSettleFailureMessage(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t.getClass().isAnnotationPresent(javax.ejb.ApplicationException.class)
+                    && t.getMessage() != null && !t.getMessage().trim().isEmpty()) {
+                return t.getMessage();
+            }
+            if (t.getCause() == t) {
+                break;
+            }
+        }
+        return "The bill was not saved. Please try again.";
     }
 
     /**
@@ -889,10 +992,12 @@ public class BillBhtController implements Serializable {
             return;
         }
 
-        settleBill(getBatchBill().getFromDepartment(), getPatientEncounter().getPaymentMethod());
+        if (!settleBill(getBatchBill().getFromDepartment(), getPatientEncounter().getPaymentMethod())) {
+            return;
+        }
 
         getBillBean().saveEncounterComponents(getBills(), batchBill, getSessionController().getLoggedUser());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
         if (batchBill.getBillType() == BillType.SurgeryBill) {
             surgeryBillController.refreshSurgeryServiceDepartmentItems();
@@ -1429,6 +1534,13 @@ public class BillBhtController implements Serializable {
      *
      * @param bf the fee whose gross value was edited
      */
+    /** The admission type in force on the fee's bill date; the current type for a bill not yet dated (#25814). */
+    private com.divudi.core.entity.inward.AdmissionType admissionTypeOfFeeBill(BillFee bf) {
+        java.util.Date billDate = (bf != null && bf.getBillItem() != null && bf.getBillItem().getBill() != null)
+                ? bf.getBillItem().getBill().getCreatedAt() : null;
+        return getInwardBean().admissionTypeAtDate(getPatientEncounter(), billDate);
+    }
+
     public void feeChanged(BillFee bf) {
         if (bf.getFeeGrossValue() == null) {
             return;
@@ -1449,7 +1561,7 @@ public class BillBhtController implements Serializable {
 
         Department feeDepartment = feeDepartment(getPatientEncounter());
 
-        PriceMatrix priceMatrix = getPriceMatrixController().fetchInwardMargin(bf.getBillItem(), bf.getFeeUnitGrossValue(), feeDepartment, getPatientEncounter().getPaymentMethod(), null, getPatientEncounter().getAdmissionType(), resolveCurrentRoomCategory(getPatientEncounter()));
+        PriceMatrix priceMatrix = getPriceMatrixController().fetchInwardMargin(bf.getBillItem(), bf.getFeeUnitGrossValue(), feeDepartment, getPatientEncounter().getPaymentMethod(), null, admissionTypeOfFeeBill(bf), resolveCurrentRoomCategory(getPatientEncounter()));
 
         getInwardBean().updateBillItemMargin(bf, bf.getFeeGrossValue(), getPatientEncounter(), feeDepartment, priceMatrix);
 
@@ -1474,7 +1586,7 @@ public class BillBhtController implements Serializable {
         lstBillItems = null;
         getLstBillItems();
 
-        PriceMatrix priceMatrix = getPriceMatrixController().fetchInwardMargin(bf.getBillItem(), bf.getFeeGrossValue(), getBatchBill().getFromDepartment(), getPatientEncounter().getPaymentMethod(), null, getPatientEncounter().getAdmissionType(), resolveCurrentRoomCategory(getPatientEncounter()));
+        PriceMatrix priceMatrix = getPriceMatrixController().fetchInwardMargin(bf.getBillItem(), bf.getFeeGrossValue(), getBatchBill().getFromDepartment(), getPatientEncounter().getPaymentMethod(), null, admissionTypeOfFeeBill(bf), resolveCurrentRoomCategory(getPatientEncounter()));
 
         getInwardBean().updateBillItemMargin(bf, bf.getFeeGrossValue(), getPatientEncounter(), getBatchBill().getFromDepartment(), priceMatrix);
 

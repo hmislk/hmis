@@ -108,6 +108,9 @@
             .inst-detail-row i { width: 18px; text-align: center; color: var(--emerald); margin-top: 0.15rem; flex-shrink: 0; }
 
             /* ── COMING SOON PLACEHOLDER CARDS ───────────────────── */
+            .status-card { text-align: center; }
+            .status-card .status-text { font-size: 0.95rem; color: var(--text-muted); line-height: 1.7; margin-top: 0.6rem; }
+            .status-card .status-phn { font-family: 'Syne', sans-serif; font-weight: 700; color: var(--forest-deep); margin-top: 0.6rem; }
             .coming-soon-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 1rem; }
             .coming-soon-tile {
                 background: color-mix(in srgb, var(--forest-mid) 6%, white);
@@ -169,6 +172,25 @@
                         <div class="welcome-name">#{clientPortalSessionController.loggedInAccount.person.nameWithTitle}</div>
                     </div>
 
+                    <!-- Approval status (#25849): shown instead of booking and records until staff approve -->
+                    <h:panelGroup rendered="#{clientPortalSessionController.approvalPending}" layout="block" styleClass="home-card status-card">
+                        <div class="card-title">Registration Pending</div>
+                        <div class="status-text">Staff have not approved your registration yet. You cannot use other services until they do.</div>
+                        <h:panelGroup rendered="#{not empty clientPortalHomeController.phn}" layout="block" styleClass="status-phn">
+                            Your PHN: #{clientPortalHomeController.phn}
+                        </h:panelGroup>
+                    </h:panelGroup>
+                    <h:panelGroup rendered="#{clientPortalSessionController.approvalRejected}" layout="block" styleClass="home-card status-card">
+                        <div class="card-title">Registration Not Approved</div>
+                        <div class="status-text">Staff did not approve your registration.</div>
+                        <h:panelGroup rendered="#{not empty clientPortalSessionController.loggedInAccount.approvalComments}" layout="block" styleClass="status-text">
+                            Reason: #{clientPortalSessionController.loggedInAccount.approvalComments}
+                        </h:panelGroup>
+                        <h:panelGroup rendered="#{not empty clientPortalHomeController.phn}" layout="block" styleClass="status-phn">
+                            Your PHN: #{clientPortalHomeController.phn}
+                        </h:panelGroup>
+                    </h:panelGroup>
+
                     <!-- Institution details card -->
                     <h:panelGroup rendered="#{clientPortalHomeController.institution != null}" layout="block" styleClass="home-card">
                         <div class="card-lead-icon"><i class="fas fa-hospital"/></div>
@@ -196,16 +218,16 @@
                     </h:panelGroup>
 
                     <!-- My complaints -->
-                    <div class="home-card btn-verify">
+                    <h:panelGroup rendered="#{clientPortalSessionController.approved}" layout="block" styleClass="home-card btn-verify">
                         <div class="card-title">Complaints</div>
                         <p:button value="My Complaints"
                                   icon="fas fa-comment-dots"
                                   outcome="/client_portal/complaints"
                                   title="Send a complaint and see the answers to your earlier ones"/>
-                    </div>
+                    </h:panelGroup>
 
                     <!-- Coming soon placeholder cards -->
-                    <div class="home-card">
+                    <h:panelGroup rendered="#{clientPortalSessionController.approved}" layout="block" styleClass="home-card">
                         <div class="card-title">What's Next</div>
                         <div class="coming-soon-grid">
                             <div class="coming-soon-tile">
@@ -224,7 +246,7 @@
                                 <span class="tile-subtext">Coming soon</span>
                             </div>
                         </div>
-                    </div>
+                    </h:panelGroup>
 
                     <!-- Log out -->
                     <div class="home-card btn-verify">

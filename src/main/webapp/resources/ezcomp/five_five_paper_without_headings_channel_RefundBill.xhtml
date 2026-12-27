@@ -49,7 +49,9 @@
                         <td >:</td>
                         <td style="width: 5px;"></td>
                         <td>
-                            <h:outputLabel value="#{cc.attrs.bill.patient.person.nameWithTitle}" class="billDetailsFiveFive" >
+                            <h:outputLabel rendered="#{cc.attrs.bill.patient ne null or cc.attrs.bill.onlineBookingForPrint eq null}" value="#{cc.attrs.bill.patient.person.nameWithTitle}" class="billDetailsFiveFive" >
+                            </h:outputLabel>
+                            <h:outputLabel rendered="#{cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.title}. #{cc.attrs.bill.onlineBookingForPrint.patientName}" class="billDetailsFiveFive" >
                             </h:outputLabel>
 
                         </td>
@@ -134,7 +136,9 @@
                         <td >:</td>
                         <td style="width: 5px;"></td>
                         <td>
-                            <h:outputLabel value="#{cc.attrs.bill.patient.person.phone}" class="billDetailsFiveFive" >
+                            <h:outputLabel rendered="#{cc.attrs.bill.patient ne null or cc.attrs.bill.onlineBookingForPrint eq null}" value="#{cc.attrs.bill.patient.person.phone}" class="billDetailsFiveFive" >
+                            </h:outputLabel>
+                            <h:outputLabel rendered="#{cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.phoneNo}" class="billDetailsFiveFive" >
                             </h:outputLabel>
 
                         </td>

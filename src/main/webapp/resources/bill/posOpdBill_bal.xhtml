@@ -292,7 +292,7 @@
                             <h:outputLabel value="Previous Payments" />
                         </td>
                         <td  class="totalsBlock" style="text-align: right!important; width: 40%; padding-right: 30px;">
-                            <h:outputLabel value="#{cc.attrs.bill.referenceBill.total - cc.attrs.bill.referenceBill.balance-cc.attrs.bill.total}" >
+                            <h:outputLabel value="#{billController.receiptPreviousPaymentsAsAt(cc.attrs.bill)}" >
                                 <f:convertNumber pattern="#,##0.00" />
                             </h:outputLabel>
                         </td>
@@ -313,7 +313,7 @@
                             <h:outputLabel value="Balance To Pay" />
                         </td>
                         <td  class="totalsBlock" style="text-align: right!important; width: 40%; padding-right: 30px;">
-                            <h:outputLabel value="#{cc.attrs.bill.referenceBill.balance}" >
+                            <h:outputLabel value="#{billController.receiptBalanceAsAt(cc.attrs.bill)}" >
                                 <f:convertNumber pattern="#,##0.00" />
                             </h:outputLabel>
                         </td>

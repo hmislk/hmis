@@ -40,6 +40,8 @@ SET @sql = IF(@billfee_table IS NULL,
         CONCAT('ALTER TABLE ', @billfee_table, ' ADD COLUMN COLLECTEDBYDOCTORATBILLING TINYINT(1) NOT NULL DEFAULT 0')
     )
 );
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 SELECT 'Migration v2.22.0 complete' AS status;

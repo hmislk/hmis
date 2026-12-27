@@ -64,7 +64,9 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.PharmacyItemRefundFlags;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.CashTransactionBean;
 import com.divudi.ejb.PharmacyBean;
@@ -261,7 +263,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "b.paid, "
                 + "pb.createdAt, "
                 + "COALESCE(pwp.name, ''), "
-                + "p.paymentMethod) "
+                + "pb.paymentMethod) "
                 + "from Bill b "
                 + "left join b.cancelledBill cb "
                 + "left join b.creater c "
@@ -271,7 +273,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "left join b.paidBill pb "
                 + "left join pb.creater pc "
                 + "left join pc.webUserPerson pwp "
-                + "left join b.payments p "
+                
                 + "where b.billTypeAtomic in :btas "
                 + "and b.institution=:ins "
                 + "and b.createdAt between :fromDate and :toDate "
@@ -336,7 +338,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "b.paid, "
                 + "pb.createdAt, "
                 + "COALESCE(pwp.name, ''), "
-                + "p.paymentMethod) "
+                + "pb.paymentMethod) "
                 + "from Bill b "
                 + "left join b.cancelledBill cb "
                 + "left join b.creater c "
@@ -346,7 +348,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "left join b.paidBill pb "
                 + "left join pb.creater pc "
                 + "left join pc.webUserPerson pwp "
-                + "left join b.payments p "
+                
                 + "where b.billTypeAtomic in :btas "
                 + "and b.institution=:ins "
                 + "and b.createdAt between :fromDate and :toDate "
@@ -412,7 +414,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "b.paid, "
                 + "pb.createdAt, "
                 + "COALESCE(pwp.name, ''), "
-                + "p.paymentMethod) "
+                + "pb.paymentMethod) "
                 + "from Bill b "
                 + "left join b.cancelledBill cb "
                 + "left join b.creater c "
@@ -422,7 +424,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
                 + "left join b.paidBill pb "
                 + "left join pb.creater pc "
                 + "left join pc.webUserPerson pwp "
-                + "left join b.payments p "
+                
                 + "where b.billTypeAtomic in :btas "
                 + "and b.institution=:ins "
                 + "and b.createdAt between :fromDate and :toDate "
@@ -521,7 +523,10 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
             if (arrSize == 0) {
                 return;
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return;
             }
@@ -835,6 +840,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         netTotal = 0;
         balance = 0;
         editingQty = null;
+        refundComment = null;
 
     }
 
@@ -1015,7 +1021,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         if (paymentService.checkPaymentMethodError(getRefundBill().getPaymentMethod(), getPaymentMethodData(), getRefundBill().getNetTotal(), cashPaid, getRefundBill().getPatient(), getRefundBill().getToStaff())) {
             return true;
         }
-        if (getRefundBill().getPaymentMethod() == PaymentMethod.Cash && (getCashPaid() - getRefundBill().getNetTotal()) < 0.0) {
+        if (getRefundBill().getPaymentMethod() == PaymentMethod.Cash && !CashTenderCheck.isTenderEnough(getCashPaid(), getRefundBill().getNetTotal())) {
             JsfUtil.addErrorMessage("Please select tendered amount correctly");
             return true;
         }
@@ -1530,6 +1536,25 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
 
             //        getPharmacyBean().deductFromStock(tbi.getItem(), tbi.getQty(), tbi.getBill().getDepartment());
 //            getRefundBill().getBillItems().add(sbi);
+        }
+    }
+
+    /**
+     * Flags the original sale items as refunded once the refund and the
+     * balances are saved. A failure is logged and never undoes the refund
+     * (#24485).
+     */
+    private void markOriginalItemsRefunded() {
+        try {
+            for (BillItem tbi : itemReturnBill.getBillItems()) {
+                BillItem originalBillItem = tbi.getReferanceBillItem();
+                if (PharmacyItemRefundFlags.markRefunded(originalBillItem)) {
+                    getBillItemFacade().editAndFlush(originalBillItem);
+                }
+            }
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(PharmacyRefundForItemReturnsController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "Could not mark the original items refunded", e);
         }
     }
 
@@ -2304,6 +2329,28 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     }
 
     /**
+     * (Newly Added: 2nd Dec 2026, 12:50 PM, to fix the #25416 - 'Bill No' Not Displayed in Pharmacy Refund Bill Details, issue)
+     * Gets the original sale bill for displaying the Bill No.
+     *
+     * @return The original sale bill, or null if not found
+     */
+    public Bill getOriginalSaleBillForDisplay() {
+        if (getItemReturnBill() == null || getItemReturnBill().getBillItems() == null) {
+            return null;
+        }
+
+        for (BillItem item : getItemReturnBill().getBillItems()) {
+            if (item != null
+                    && item.getReferanceBillItem() != null
+                    && item.getReferanceBillItem().getBill() != null) {
+                return item.getReferanceBillItem().getBill();
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * Checks if the original bill used Credit payment method.
      * This can be used in the UI to restrict payment method selection.
      *
@@ -2345,6 +2392,12 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
     public void settleRefundForReturnItems() {
         editingQty = null;
 
+        // (?U) makes \s match all Unicode whitespace (e.g. U+0085); \p{Z} adds the separators (e.g. non-breaking space).
+        if (refundComment == null || refundComment.replaceAll("(?U)[\\s\\p{Z}]", "").isEmpty()) {
+            JsfUtil.addErrorMessage("Enter Refund Comment");
+            return;
+        }
+
         // Also the original bill: its sale and pre-bill are the bills updateOriginalBillForRefund() changes.
         String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getItemReturnBill(),
                 getItemReturnBill() == null ? null : getItemReturnBill().getReferenceBill());
@@ -2385,6 +2438,8 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
 
 //        getBillFacade().edit(getRefundBill());
         paymentService.updateBalances(refundPayments);
+
+        markOriginalItemsRefunded();
 
         Long tmpBillId = getRefundBill().getId();
 

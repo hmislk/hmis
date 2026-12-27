@@ -65,6 +65,17 @@ public class BillItemReportDTO implements Serializable {
         this.discount = discount;
     }
 
+    // Constructor for JPQL. A cancellation shows the number of the original bill as its Bill Number.
+    public BillItemReportDTO(Long billId, Long billItemId, String deptId, String patientName, String itemName,
+                            String doctorName, Double hospitalFee, Double staffFee, Double discount, Double netValue,
+                            Date billDate, PaymentMethod paymentMethod, BillTypeAtomic billTypeAtomic,
+                            Boolean cancelled, String referenceBillDeptId, String billedBillDeptId) {
+        this(billId, billItemId,
+                HospitalDoctorFeeReportDTO.resolveBillNumber(billTypeAtomic, deptId, referenceBillDeptId, billedBillDeptId),
+                patientName, itemName, doctorName, hospitalFee, staffFee, discount, netValue,
+                billDate, paymentMethod, billTypeAtomic, cancelled);
+    }
+
     public Long getBillId() {
         return billId;
     }

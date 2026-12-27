@@ -49,11 +49,14 @@ import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillCategory;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.DepartmentType;
+import com.divudi.core.data.RequestStatus;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.service.PaymentService;
 import com.divudi.service.RequestService;
+import com.divudi.service.ProfessionalPaymentService;
+import com.divudi.core.data.ProfessionalPaymentVoucherGroup;
 import org.primefaces.model.DefaultStreamedContent;
 import org.primefaces.model.StreamedContent;
 import java.io.ByteArrayInputStream;
@@ -113,6 +116,8 @@ public class InwardSearch implements Serializable {
     @EJB
     private PaymentFacade paymentFacade;
     @EJB
+    private ProfessionalPaymentService professionalPaymentService;
+    @EJB
     PaymentService paymentService;
     @EJB
     private com.divudi.service.AuditService auditService;
@@ -164,6 +169,8 @@ public class InwardSearch implements Serializable {
     InwardDepositController inwardDepositController;
     @Inject
     private AdmissionController admissionController;
+    @Inject
+    private InwardFinalBillPendingApprovalController inwardFinalBillPendingApprovalController;
 
     /**
      * Properties
@@ -193,6 +200,9 @@ public class InwardSearch implements Serializable {
     ////////////////////
     List<BillEntry> billEntrys;
     List<BillItem> billItems;
+    // Individual per-BHT vouchers for the professional payment reprint (issue #25999)
+    private List<ProfessionalPaymentVoucherGroup> individualVoucherGroups;
+    private Bill individualVoucherGroupsBill;
     List<BillComponent> billComponents;
     List<BillFee> billFees;
     List<BillItem> refundingItems;
@@ -240,6 +250,11 @@ public class InwardSearch implements Serializable {
     boolean showOrginalBill;
 
     private boolean withProfessionalFee = false;
+    /**
+     * True when the approve page was opened from the Final Bills Pending
+     * Approval list (issue #26804), so that Approve and Back return there.
+     */
+    private boolean finalBillApproveFromPendingList;
     private boolean showZeroInwardChargeCategoryTypes = false;
     private boolean changed = false;
 
@@ -615,37 +630,75 @@ public class InwardSearch implements Serializable {
             return "";
         }
 
+        CancelApprovalGate gate = cancelApprovalGateOf(bill);
+        if (gate.state != CancelApprovalState.NOT_REQUIRED) {
+            currentRequest = gate.request;
+        }
+        switch (gate.state) {
+            case NOT_REQUIRED:
+                return "/inward/inward_cancel_bill_service?faces-redirect=true";
+            case NO_REQUEST:
+                return requestController.navigateToCreateRequest(bill);
+            case PENDING:
+            case UNDER_REVIEW:
+                requestController.setCurrentRequest(currentRequest);
+                return "/common/request/request_status?faces-redirect=true";
+            case APPROVED:
+                requestController.getBills().add(currentRequest.getBill());
+                setComment(currentRequest.getRequestReason());
+                return "/inward/inward_cancel_bill_service?faces-redirect=true";
+            default:
+                return "";
+        }
+    }
+
+    /** Where a bill stands against the cancel-approval rule. */
+    public enum CancelApprovalState {
+        NOT_REQUIRED, NO_REQUEST, PENDING, UNDER_REVIEW, APPROVED, OTHER
+    }
+
+    /** The cancel-approval state of a bill, with the request found for it, if any. */
+    public static class CancelApprovalGate {
+
+        public final CancelApprovalState state;
+        public final Request request;
+
+        CancelApprovalGate(CancelApprovalState state, Request request) {
+            this.state = state;
+            this.request = request;
+        }
+    }
+
+    /**
+     * The one place that decides whether cancelling an inward service bill needs
+     * an approved request. The single cancel and Batch Cancel both use it, so they
+     * apply the same options and the same department type rule.
+     */
+    public CancelApprovalGate cancelApprovalGateOf(Bill b) {
         DepartmentType toBillDepartmentType = DepartmentType.Other;
 
-        if (bill.getToDepartment() != null && bill.getToDepartment().getDepartmentType() != null) {
-            toBillDepartmentType = bill.getToDepartment().getDepartmentType();
+        if (b.getToDepartment() != null && b.getToDepartment().getDepartmentType() != null) {
+            toBillDepartmentType = b.getToDepartment().getDepartmentType();
         }
 
         boolean allowType = configOptionApplicationController.getBooleanValueByKey("Inward Billing - Mandatory permission to cancel " + toBillDepartmentType.getLabel() + " type bills", false);
 
-        if (configOptionApplicationController.getBooleanValueByKey("Mandatory permission to cancel bills.", false) && allowType) {
-            currentRequest = requestService.findRequest(bill);
-
-            if (currentRequest == null) {
-                return requestController.navigateToCreateRequest(bill);
-            } else {
-                switch (currentRequest.getStatus()) {
-                    case PENDING:
-                        requestController.setCurrentRequest(currentRequest);
-                        return "/common/request/request_status?faces-redirect=true";
-                    case UNDER_REVIEW:
-                        requestController.setCurrentRequest(currentRequest);
-                        return "/common/request/request_status?faces-redirect=true";
-                    case APPROVED:
-                        requestController.getBills().add(currentRequest.getBill());
-                        setComment(currentRequest.getRequestReason());
-                        return "/inward/inward_cancel_bill_service?faces-redirect=true";
-                    default:
-                        return "";
-                }
-            }
-        } else {
-            return "/inward/inward_cancel_bill_service?faces-redirect=true";
+        if (!(configOptionApplicationController.getBooleanValueByKey("Mandatory permission to cancel bills.", false) && allowType)) {
+            return new CancelApprovalGate(CancelApprovalState.NOT_REQUIRED, null);
+        }
+        Request found = requestService.findRequest(b);
+        if (found == null) {
+            return new CancelApprovalGate(CancelApprovalState.NO_REQUEST, null);
+        }
+        switch (found.getStatus()) {
+            case PENDING:
+                return new CancelApprovalGate(CancelApprovalState.PENDING, found);
+            case UNDER_REVIEW:
+                return new CancelApprovalGate(CancelApprovalState.UNDER_REVIEW, found);
+            case APPROVED:
+                return new CancelApprovalGate(CancelApprovalState.APPROVED, found);
+            default:
+                return new CancelApprovalGate(CancelApprovalState.OTHER, found);
         }
     }
 
@@ -975,20 +1028,46 @@ public class InwardSearch implements Serializable {
      * here, same as every other navigation route into the reprint page.
      */
     public String navigateToApproveFinalBill(Bill b) {
+        if (!webUserController.hasPrivilege("InwardFinalBillApprove")) {
+            JsfUtil.addErrorMessage("You are not authorized to approve final bills");
+            return "";
+        }
         if (b == null) {
             JsfUtil.addErrorMessage("No bill selected");
             return "";
         }
+        finalBillApproveFromPendingList = false;
         bill = b;
         refreshFinalBillPdfSnapshot();
         return "/inward/inward_final_bill_approve?faces-redirect=true";
     }
 
     /**
+     * Approve and Back on the approve page. Goes back to the Final Bills
+     * Pending Approval list when the user came from it (issue #26804),
+     * otherwise to the Manage Final Bills version list, as before.
+     */
+    public String navigateBackFromApproveFinalBill() {
+        if (finalBillApproveFromPendingList) {
+            return inwardFinalBillPendingApprovalController.navigateBackToPendingApprovalList();
+        }
+        return "/inward/inward_final_bill_list?faces-redirect=true";
+    }
+
+    public boolean isFinalBillApproveFromPendingList() {
+        return finalBillApproveFromPendingList;
+    }
+
+    public void setFinalBillApproveFromPendingList(boolean finalBillApproveFromPendingList) {
+        this.finalBillApproveFromPendingList = finalBillApproveFromPendingList;
+    }
+
+    /**
      * User-facing action to approve a final bill version. Approval is a
      * prerequisite for confirming a version ({@link #setAsConfirmedFinalBill})
-     * and for emailing it ({@link #emailFinalBillVersionInternal}). Privilege
-     * checks are done in the XHTML via {@code rendered}, not here.
+     * and for emailing it ({@link #emailFinalBillVersionInternal}). The
+     * XHTML shows the button only with {@code InwardFinalBillApprove}; this
+     * method checks the same privilege on the server (issue #26804).
      *
      * Reuses the generic {@code Bill.approveUser}/{@code approveAt} fields
      * (same pair GRN/PO/Petty Cash/etc. approval already uses) rather than a
@@ -997,6 +1076,10 @@ public class InwardSearch implements Serializable {
      * by {@code billType}/{@code billTypeAtomic} at each call site.
      */
     public void approveFinalBillVersion(Bill b) {
+        if (!webUserController.hasPrivilege("InwardFinalBillApprove")) {
+            JsfUtil.addErrorMessage("You are not authorized to approve final bills");
+            return;
+        }
         if (b == null) {
             JsfUtil.addErrorMessage("No bill selected");
             return;
@@ -1245,6 +1328,25 @@ public class InwardSearch implements Serializable {
         });
 
         relinkPaymentBillsToConfirmedVersion(pe, newConfirmed);
+
+        // The new version carries the admission's paid figures and company shares (#26163).
+        // Its own locked transaction after the switch has committed; a failure is logged
+        // and the next payment, receipt or admin reset recounts again.
+        try {
+            getFinalBillLockBean().withFinalBillVersionLock(pe, () -> {
+                Bill fresh = getBillFacade().findWithoutCache(newConfirmed.getId());
+                if (fresh == null || fresh.isRetired() || fresh.isCancelled() || !fresh.isConfirmedFinalBill()) {
+                    return null;
+                }
+                getInwardBean().recountFinalBillPaid(fresh);
+                getBillFacade().edit(fresh);
+                getInwardBean().recountCreditCompanyShares(fresh);
+                return null;
+            });
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger(InwardSearch.class.getName())
+                    .log(java.util.logging.Level.WARNING, "Recount after confirming a final bill version failed", e);
+        }
 
         auditService.logEncounterAudit(pe, "Final Bill Version Confirmed",
                 previousFinalBillId, newConfirmed.getId(), sessionController.getLoggedUser(),
@@ -2094,15 +2196,64 @@ public class InwardSearch implements Serializable {
         // Check and cancellation writes run under the admission's lock and commit before it
         // is released, so two sessions cancelling the same bill cannot both pass the check.
         if (lockEncounter == null || lockEncounterId == null) {
-            cancelBillServiceUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod);
+            cancelBillServiceUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod, false);
             return;
         }
         getFinalBillLockBean().withFinalBillVersionLock(lockEncounter, () -> {
-            cancelBillServiceUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod);
+            cancelBillServiceUnderLock(targetBillId, lockEncounterId, targetComment, targetPaymentMethod, false);
         });
     }
 
-    private void cancelBillServiceUnderLock(Long billId, Long lockEncounterId, String c, PaymentMethod pm) {
+    /**
+     * Cancels one inward service bill for a caller that holds the bill itself, such
+     * as the Batch Cancel button on the theatre surgery service page. It runs the
+     * same locked checks and the same reversal as {@link #cancelBillService()}, and
+     * it needs no payment method, because inward service bills are charged to the
+     * admission and not paid.
+     *
+     * <p>It also applies the cancel-approval rule of
+     * {@link #cancelApprovalGateOf(Bill)}. A bill that needs an approved request
+     * and has none is skipped with a message naming it. This path never creates a
+     * request and never navigates.</p>
+     */
+    public boolean cancelBillServiceOf(Bill target, String comments) {
+        if (target == null || target.getId() == null || target.getId() == 0) {
+            JsfUtil.addErrorMessage("No Bill to cancel");
+            return false;
+        }
+        if (refuseIfCancellationBill(target)) {
+            return false;
+        }
+        CancelApprovalGate gate = cancelApprovalGateOf(target);
+        if (gate.state != CancelApprovalState.NOT_REQUIRED && gate.state != CancelApprovalState.APPROVED) {
+            JsfUtil.addErrorMessage("Bill " + target.getDeptId() + " was not cancelled. It needs an approved cancel request. Cancel it with the single cancel.");
+            return false;
+        }
+        final Long targetBillId = target.getId();
+        final PatientEncounter lockEncounter = target.getPatientEncounter();
+        final Long lockEncounterId = lockEncounter == null ? null : lockEncounter.getId();
+        // The locked cancel opens the print preview of this page; a batch must not.
+        final boolean printPreviewBefore = printPreview;
+        try {
+            if (lockEncounter == null || lockEncounterId == null) {
+                cancelBillServiceUnderLock(targetBillId, lockEncounterId, comments, null, true);
+            } else {
+                getFinalBillLockBean().withFinalBillVersionLock(lockEncounter, () -> {
+                    cancelBillServiceUnderLock(targetBillId, lockEncounterId, comments, null, true);
+                });
+            }
+        } finally {
+            printPreview = printPreviewBefore;
+        }
+        Bill after = getBillFacade().findWithoutCache(targetBillId);
+        boolean cancelled = after != null && after.isCancelled();
+        if (!cancelled) {
+            JsfUtil.addErrorMessage("Bill " + target.getDeptId() + " was not cancelled.");
+        }
+        return cancelled;
+    }
+
+    private void cancelBillServiceUnderLock(Long billId, Long lockEncounterId, String c, PaymentMethod pm, boolean completeApprovedRequestOnly) {
         {
 
             Bill b = loadFreshBillOrRefuse(billId, lockEncounterId);
@@ -2183,7 +2334,8 @@ public class InwardSearch implements Serializable {
 
             if (configOptionApplicationController.getBooleanValueByKey("Mandatory permission to cancel bills.", false)) {
                 Request billRequest = requestService.findRequest(b);
-                if (billRequest != null) {
+                if (billRequest != null
+                        && (!completeApprovedRequestOnly || billRequest.getStatus() == RequestStatus.APPROVED)) {
 
                     List<Bill> requestBills = new ArrayList<>();
                     requestBills.add(b);
@@ -2252,7 +2404,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().edit(cb);
             getBillFacade().edit((BilledBill) getBill());
-            getBillBean().updateBatchBillExcludingCancelled(getBill().getForwardReferenceBill());
+            getBillBean().updateSurgeryServiceBatchBillAfterSave(getBill().getForwardReferenceBill());
             JsfUtil.addSuccessMessage("Cancelled");
 
             printPreview = true;
@@ -2323,7 +2475,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().edit(cb);
             getBillFacade().edit((BilledBill) getBill());
-            getBillBean().updateBatchBillExcludingCancelled(getBill().getForwardReferenceBill());
+            getBillBean().updateSurgeryServiceBatchBillAfterSave(getBill().getForwardReferenceBill());
             JsfUtil.addSuccessMessage("Cancelled");
 
             printPreview = true;
@@ -3184,7 +3336,7 @@ public class InwardSearch implements Serializable {
         getBillFacade().edit(cb);
         getBillFacade().edit(source);
 
-        getBillBean().updateBatchBill(source.getForwardReferenceBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(source.getForwardReferenceBill());
 
         return cb;
     }
@@ -3855,6 +4007,15 @@ public class InwardSearch implements Serializable {
             bill = new BilledBill();
         }
         return bill;
+    }
+
+    public List<ProfessionalPaymentVoucherGroup> getIndividualVoucherGroups() {
+        if (individualVoucherGroups == null || individualVoucherGroupsBill != getBill()) {
+            individualVoucherGroups = professionalPaymentService
+                    .groupPaymentBillItemsByPatientOrBht(getBill());
+            individualVoucherGroupsBill = getBill();
+        }
+        return individualVoucherGroups;
     }
 
     public Long getAppointmentReceiptBillId() {

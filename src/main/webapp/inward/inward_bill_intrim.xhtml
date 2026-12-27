@@ -19,10 +19,18 @@
 
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <f:event type="preRenderView" listener="#{bhtSummeryController.openRequestedAdmissionForInterim()}"/>
                 <f:event type="preRenderView" listener="#{bhtSummeryController.redirectIfEncounterIsBabyAdmission()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.finishRefusedPost()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.recheckRequestedAdmission()}"/>
+                <f:event type="preRenderView" listener="#{bhtSummeryController.takePageSnapshot('interim')}"/>
                 <h:form id="pageForm" >
+                    <h:inputHidden id="pageAdmissionId" rendered="#{!bhtSummeryController.view.blocked}" value="#{bhtSummeryController.renderedPageEncounterId}">
+                        <f:event type="postValidate" listener="#{bhtSummeryController.validatePageAdmission}"/>
+                    </h:inputHidden>
+                    <h:panelGroup id="pageMoneyPanels" layout="block" rendered="#{!bhtSummeryController.view.blocked}">
 
-                    <p:panel rendered="#{bhtSummeryController.patientEncounter eq null}" styleClass="shadow-sm">
+                    <p:panel rendered="#{bhtSummeryController.view.patientEncounter eq null}" styleClass="shadow-sm">
                         <f:facet name="header">
                             <div class="d-flex align-items-center">
                                 <i class="fa-solid fa-file-invoice-dollar fa-lg text-primary me-3"></i>
@@ -189,7 +197,7 @@
                     </p:panel>
 
 
-                    <p:panel rendered="#{bhtSummeryController.patientEncounter ne null}">
+                    <p:panel rendered="#{bhtSummeryController.view.patientEncounter ne null}">
                         <f:facet name="header">
                             <div class="d-flex justify-content-between align-items-center w-100">
 
@@ -219,7 +227,7 @@
                                         action="#{patientController.navigateToOpdPatientProfile()}" >
 
                                         <f:setPropertyActionListener
-                                            value="#{bhtSummeryController.patientEncounter.patient}"
+                                            value="#{bhtSummeryController.view.patientEncounter.patient}"
                                             target="#{patientController.current}" ></f:setPropertyActionListener>
                                     </p:commandButton>
 
@@ -227,12 +235,13 @@
                                         ajax="false"
                                         immediate="true"
                                         value="Inpatient Dashboard"
+                                        title="Open the inpatient dashboard"
                                         icon="fas fa-id-card"
                                         styleClass="ui-button-info ui-button-outlined"
                                         action="#{bhtSummeryController.navigateToInpatientProfile()}"
                                         >
                                         <f:setPropertyActionListener
-                                            value="#{bhtSummeryController.patientEncounter}"
+                                            value="#{bhtSummeryController.view.patientEncounter}"
                                             target="#{admissionController.current}" ></f:setPropertyActionListener>
                                     </p:commandButton>
                                 </div>
@@ -242,6 +251,7 @@
                                     <p:commandButton
                                         ajax="false"
                                         value="Clear"
+                                        title="Clear the selected admission"
                                         icon="fa-solid fa-eraser"
                                         styleClass="ui-button-secondary"
                                         action="#{bhtSummeryController.clear}"  />
@@ -249,6 +259,7 @@
                                     <p:commandButton
                                         ajax="false"
                                         value="Print Interim Bill"
+                                        title="Print the interim bill"
                                         icon="fas fa-print"
                                         styleClass="ui-button-info"
                                         action="#{bhtSummeryController.toPrintItrim()}"  />
@@ -256,6 +267,7 @@
                                     <p:commandButton
                                         ajax="false"
                                         value="Create Final Bill"
+                                        title="Create the final bill"
                                         icon="pi pi-check-circle"
                                         style="min-width:120px"
                                         styleClass="ui-button-success"
@@ -267,7 +279,7 @@
 
                         </f:facet>
 
-                        <h:panelGrid columns="1" rendered="#{bhtSummeryController.patientEncounter eq null}">
+                        <h:panelGrid columns="1" rendered="#{bhtSummeryController.view.patientEncounter eq null}">
                             Please select a BHT and Click Display Details
                         </h:panelGrid>
 
@@ -279,7 +291,7 @@
                                         <p:outputLabel class="mx-2" value="Patient Details"/>
                                     </f:facet>
 
-                                    <in:bhtDetail admission="#{bhtSummeryController.patientEncounter}" class="w-100"/>
+                                    <in:bhtDetail admission="#{bhtSummeryController.view.patientEncounter}" class="w-100"/>
                                 </p:panel>
                             </div>
                             <div class="col-md-4" >
@@ -290,53 +302,77 @@
                                             <p:outputLabel value="Summary" class="mx-2"/>
                                         </f:facet>
 
-                                        <h:panelGroup id="crd" layout="block" class="w-100" rendered="#{bhtSummeryController.patientEncounter.paymentMethod eq 'Credit'}">
+                                        <h:panelGroup id="crd" layout="block" class="w-100" rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod eq 'Credit'}">
                                             <credit:creditCompanyListViewOnly controller="#{bhtSummeryController}"/>
                                         </h:panelGroup>
 
+
+                                        <h:panelGroup id="interimDiscountEntry" layout="block" class="card p-3 mb-2"
+                                                      rendered="#{bhtSummeryController.interimDiscountEntryAllowed}">
+                                            <h:panelGrid columns="2" class="w-100">
+                                                <p:outputLabel for="interimBillLevelDiscountInput" value="Discount (amount)"/>
+                                                <p:inputText id="interimBillLevelDiscountInput" autocomplete="off" styleClass="text-end"
+                                                             title="Discount in amount. The Final Bill keeps it."
+                                                             value="#{bhtSummeryController.billLevelDiscount}"/>
+                                                <p:outputLabel for="interimDiscountCommentInput" value="Discount Comment"/>
+                                                <p:inputTextarea id="interimDiscountCommentInput" rows="2" cols="30" maxlength="500"
+                                                                 title="Reason for the discount or who approved it"
+                                                                 placeholder="Reason / approved by"
+                                                                 value="#{bhtSummeryController.discountComment}"/>
+                                            </h:panelGrid>
+                                            <small class="text-muted">Click Save Discount to keep it. A value that is not saved is not kept.</small>
+                                            <div class="d-flex justify-content-end mt-2">
+                                                <p:commandButton id="saveInterimDiscountButton"
+                                                                 ajax="false"
+                                                                 value="Save Discount"
+                                                                 icon="fas fa-save"
+                                                                 styleClass="ui-button-success"
+                                                                 action="#{bhtSummeryController.saveInterimDiscount()}"/>
+                                            </div>
+                                        </h:panelGroup>
 
                                         <div class="card p-4">
                                             <h:panelGrid columns="3" columnClasses="text-muted,text-muted text-center,text-end"
                                                          rendered="#{webUserController.hasPrivilege('ShowServiceCharges')}" style="font-size: 16px;">
                                                 <h:outputLabel value="Gross Total"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.grossTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.grossTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Service Charge (Margin)"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.marginTotal}" styleClass="text-success fw-semibold">
+                                                <h:outputLabel value="#{bhtSummeryController.view.marginTotal}" styleClass="text-success fw-semibold">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Item Discounts"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.itemDiscountTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.itemDiscountTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Charge Type Discounts"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.chargeTypeDiscountTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.chargeTypeDiscountTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Bill Level Discount"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.billLevelDiscount}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.billLevelDiscount}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Total Discount"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.discount}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.discount}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="VAT"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.vatTotal}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.vatTotal}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
                                             </h:panelGrid>
@@ -347,20 +383,20 @@
                                                          style="font-weight: bold; font-size: 22px;">
                                                 <h:outputLabel  value="Total Charges"/>
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.grantTotal}" styleClass="text-primary">
+                                                <h:outputLabel value="#{bhtSummeryController.view.grantTotal}" styleClass="text-primary">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
                                                 <h:outputLabel value="Paid By Patient" />
                                                 <h:outputLabel value=":"/>
-                                                <h:outputLabel value="#{bhtSummeryController.paid}">
+                                                <h:outputLabel value="#{bhtSummeryController.view.paid}">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
 
-                                                <h:outputLabel value="Due" rendered="#{bhtSummeryController.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.due > 0 }" />
-                                                <h:outputLabel value=":" rendered="#{bhtSummeryController.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.due > 0 }"/>
-                                                <h:outputLabel value="#{bhtSummeryController.due}" styleClass="text-danger"
-                                                                rendered="#{bhtSummeryController.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.due > 0 }">
+                                                <h:outputLabel value="Due" rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.view.due > 0 }" />
+                                                <h:outputLabel value=":" rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.view.due > 0 }"/>
+                                                <h:outputLabel value="#{bhtSummeryController.view.due}" styleClass="text-danger"
+                                                                rendered="#{bhtSummeryController.view.patientEncounter.paymentMethod ne 'Credit' and bhtSummeryController.view.due > 0 }">
                                                     <f:convertNumber pattern="#,##0.00"/>
                                                 </h:outputLabel>
                                             </h:panelGrid>
@@ -386,11 +422,13 @@
                                                 timeInput="true">
                                             </p:datePicker>
                                         </h:panelGrid>
-                                        <div class="d-flex justify-content-end my-2 mb-4">
+                                        <div class="d-flex justify-content-end align-items-center gap-2 my-2 mb-4">
                                             <p:commandButton
                                                 ajax="false"
-                                                style="float: right;"
                                                 value="Recalculate"
+                                                title="Recalculate the charges"
+                                                icon="fas fa-calculator"
+                                                styleClass="ui-button-secondary"
                                                 action="#{bhtSummeryController.createTables()}"  >
                                             </p:commandButton>
 
@@ -398,22 +436,26 @@
                                                 ajax="false"
                                                 rendered="false"
                                                 value="Add Vat"
-                                                class="mx-1"
+                                                styleClass="ui-button-secondary"
                                                 action="#{bhtSummeryController.addVat}">
                                             </p:commandButton>
 
                                             <p:commandButton
                                                 ajax="false"
-                                                value="Discharge"
-                                                class="mx-1 ui-button-success"
-                                                action="#{bhtSummeryController.discharge}"  >
+                                                value="Discharge Cancel"
+                                                title="Cancel the discharge"
+                                                icon="fas fa-undo"
+                                                styleClass="ui-button-warning"
+                                                action="#{bhtSummeryController.dischargeCancel}"  >
                                             </p:commandButton>
 
                                             <p:commandButton
                                                 ajax="false"
-                                                value="Discharge Cancel"
-                                                class=" ui-button-warning"
-                                                action="#{bhtSummeryController.dischargeCancel}"  >
+                                                value="Discharge"
+                                                title="Discharge the patient"
+                                                icon="fas fa-sign-out-alt"
+                                                styleClass="ui-button-success"
+                                                action="#{bhtSummeryController.discharge}"  >
                                             </p:commandButton>
                                         </div>
                                     </p:panel>
@@ -429,17 +471,17 @@
 
                                     <p:dataTable
                                         id="sum"
-                                        value="#{bhtSummeryController.chargeItemTotals}"
+                                        value="#{bhtSummeryController.view.displayOrderedChargeItemTotals}"
                                         var="c"
                                         style="height: 510px"
                                         scrollHeight="410"
                                         scrollable="true"
                                         scrollRows="10"
-                                        styleClass="p-datatable-sm"
+                                        styleClass="p-datatable-sm p-datatable-gridlines"
                                         >
 
                                         <p:column headerText="Charge Type">
-                                            <h:outputLabel value="#{bhtSummeryController.getChargeTypeLabel(c.inwardChargeType)}"/>
+                                            <h:outputLabel value="#{bhtSummeryController.getInterimChargeTypeLabel(c.inwardChargeType)}"/>
                                         </p:column>
                                         <p:column  sortBy="#{c.total}"  headerText="Total" styleClass="text-end">
                                             <h:outputLabel value="#{c.total}" style="font-weight: bold">
@@ -481,7 +523,7 @@
                                 <h:outputText styleClass="fas fa-info-circle" />
                                 <p:outputLabel value="Fees and Details" class="mx-2"/>
                             </f:facet>
-                            <p:tabView  id="tvPt"  rendered="#{bhtSummeryController.patientEncounter ne null}" >
+                            <p:tabView  id="tvPt"  rendered="#{bhtSummeryController.view.patientEncounter ne null}" >
                                 <p:tab id="tabNewPt" title="Room Charges" >
                                     <div class="d-flex justify-content-end mb-2">
                                         <p:commandButton
@@ -507,15 +549,15 @@
                                                             fileName="Room_Charges" />
                                         </p:commandButton>
                                     </div>
-                                    <h:panelGroup rendered="#{!bhtSummeryController.patientEncounter.roomAdmitted}">
+                                    <h:panelGroup rendered="#{!bhtSummeryController.view.patientEncounter.roomAdmitted}">
                                         <div class="d-flex justify-content-center text-muted py-2">
                                             <i class="fa-solid fa-info-circle me-2"/>
                                             <h:outputLabel value="Patient not admitted to any room."/>
                                         </div>
                                     </h:panelGroup>
-                                    <h:panelGroup rendered="#{bhtSummeryController.patientEncounter.roomAdmitted}">
+                                    <h:panelGroup rendered="#{bhtSummeryController.view.patientEncounter.roomAdmitted}">
                                         <h:outputText value="Room Stays" styleClass="fw-bold" rendered="#{inwardBeanController.billTheatreTimeAsOt()}"/>
-                                        <p:dataTable id="roomCharges" value="#{inwardBeanController.billTheatreTimeAsOt() ? bhtSummeryController.wardPatientRooms : bhtSummeryController.patientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
+                                        <p:dataTable id="roomCharges" value="#{inwardBeanController.billTheatreTimeAsOt() ? bhtSummeryController.view.wardPatientRooms : bhtSummeryController.view.patientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
                                             <p:column headerText="Room" styleClass="text-start">
                                                 <div class="d-flex align-items-center gap-2">
                                                     <h:outputLabel value="#{rm.roomFacilityCharge.name}" style="display: inline;"/>
@@ -598,7 +640,7 @@
                                         </p:dataTable>
                                         <h:panelGroup rendered="#{inwardBeanController.billTheatreTimeAsOt()}">
                                           <h:outputText value="Theatre Stays (billed under Operation Theatre Charges)" styleClass="fw-bold d-block mt-3"/>
-                                          <p:dataTable id="theatreRoomCharges" value="#{bhtSummeryController.theatrePatientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
+                                          <p:dataTable id="theatreRoomCharges" value="#{bhtSummeryController.view.theatrePatientRooms}" var="rm" style="min-width:10em;" styleClass="p-datatable-sm">
                                               <p:column headerText="Room" styleClass="text-start">
                                                   <div class="d-flex align-items-center gap-2">
                                                       <h:outputLabel value="#{rm.roomFacilityCharge.name}" style="display: inline;"/>
@@ -702,7 +744,7 @@
                                                             fileName="Timed_Service_Charges" />
                                         </p:commandButton>
                                     </div>
-                                    <p:dataTable id="timedServiceCharges" value="#{bhtSummeryController.patientItems}" var="pt" styleClass="p-datatable-sm">
+                                    <p:dataTable id="timedServiceCharges" value="#{bhtSummeryController.view.patientItems}" var="pt" styleClass="p-datatable-sm">
                                         <p:column headerText="Service Name" styleClass="text-start">
                                             <h:outputLabel value="#{pt.item.name}"/>
                                         </p:column>
@@ -878,7 +920,7 @@
                                     </div>
                                     <p:dataTable id="service" scrollable="true" scrollHeight="300"
                                                  styleClass="p-datatable-sm"
-                                                 value="#{bhtSummeryController.departmentBillItems}" var="dep">
+                                                 value="#{bhtSummeryController.view.departmentBillItems}" var="dep">
                                         <p:columnGroup type="header">
                                             <p:row>
                                                 <p:column >
@@ -1110,7 +1152,7 @@
                                              PreBill/RefundBill pair this table used to require. -->
                                         <p:dataTable
                                             id="medIssueFlat"
-                                            value="#{bhtSummeryController.pharmacyIssues}"
+                                            value="#{bhtSummeryController.view.pharmacyIssues}"
                                             var="iss"
                                             scrollable="true"
                                             scrollHeight="300"
@@ -1161,8 +1203,8 @@
                                                                 id="saveBtn"
                                                                 icon="fa fa-save"
                                                                 class="col-3"
-                                                                action="#{billController.save(iss)}"
-                                                                process="commentContainer"
+                                                                action="#{bhtSummeryController.saveIssueComment(iss)}"
+                                                                process="commentContainer :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                                                                 update="pageForm:pageMessages"
                                                                 title="Save">
                                                             </p:commandButton>
@@ -1291,12 +1333,12 @@
                                         </style>
                                         <div class="d-flex justify-content-end mb-2">
                                             <h:outputLabel value="Total Medicine Issue : " style="font-weight: bold;"/>
-                                            <h:outputLabel value="#{bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.etuMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.pharmacyMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.inwardMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.theatreMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.storeMedicineIssues)
-                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.inventryMedicineIssues)}"
+                                            <h:outputLabel value="#{bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.etuMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.pharmacyMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.inwardMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.theatreMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.storeMedicineIssues)
+                                                                    + bhtSummeryController.getVisibleIssueTotal(bhtSummeryController.view.inventryMedicineIssues)}"
                                                            style="font-weight: bold;">
                                                 <f:convertNumber pattern="#,##0.00"/>
                                             </h:outputLabel>
@@ -1308,11 +1350,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - ETU', '#e74c3c')}">
                                                             <span class="med-tab-label"><i class="fa fa-ambulance"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - ETU', 'ETU')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.etuMedicineIssues ? 0 : bhtSummeryController.etuMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.etuMedicineIssues ? 0 : bhtSummeryController.view.etuMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.etuMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.etuMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueEtu"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1321,11 +1363,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Pharmacy', '#3498db')}">
                                                             <span class="med-tab-label"><i class="fa fa-medkit"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Pharmacy', 'Pharmacy')}</span>
-                                                            <p:badge class="mx-2" value="#{empty bhtSummeryController.pharmacyMedicineIssues ? 0 : bhtSummeryController.pharmacyMedicineIssues.size()}"/>
+                                                            <p:badge class="mx-2" value="#{empty bhtSummeryController.view.pharmacyMedicineIssues ? 0 : bhtSummeryController.view.pharmacyMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.pharmacyMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.pharmacyMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssuePharmacy"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1334,11 +1376,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Inward', '#9b59b6')}">
                                                             <span class="med-tab-label"><i class="fa fa-bed"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Inward', 'Inward')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.inwardMedicineIssues ? 0 : bhtSummeryController.inwardMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.inwardMedicineIssues ? 0 : bhtSummeryController.view.inwardMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.inwardMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.inwardMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueInward"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1347,11 +1389,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Theatre', '#e67e22')}">
                                                             <span class="med-tab-label"><i class="fa fa-heartbeat"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Theatre', 'Theatre')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.theatreMedicineIssues ? 0 : bhtSummeryController.theatreMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.theatreMedicineIssues ? 0 : bhtSummeryController.view.theatreMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.theatreMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.theatreMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueTheatre"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1360,11 +1402,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Store', '#16a085')}">
                                                             <span class="med-tab-label"><i class="fa fa-archive"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Store', 'Store')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.storeMedicineIssues ? 0 : bhtSummeryController.storeMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.storeMedicineIssues ? 0 : bhtSummeryController.view.storeMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.storeMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.storeMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueStore"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1373,11 +1415,11 @@
                                                     <f:facet name="title">
                                                         <span class="med-tab-pill" style="--tab-accent: #{configOptionApplicationController.getColorValueByKey('Inward Interim Bill - Medicine Issue Tab Colour - Inventory', '#2ecc71')}">
                                                             <span class="med-tab-label"><i class="fa fa-cubes"/> #{configOptionApplicationController.getShortTextValueByKey('Inward Interim Bill - Medicine Issue Tab Title - Inventory', 'Inventory')}</span>
-                                                            <p:badge value="#{empty bhtSummeryController.inventryMedicineIssues ? 0 : bhtSummeryController.inventryMedicineIssues.size()}"/>
+                                                            <p:badge value="#{empty bhtSummeryController.view.inventryMedicineIssues ? 0 : bhtSummeryController.view.inventryMedicineIssues.size()}"/>
                                                         </span>
                                                     </f:facet>
                                                     <ui:decorate template="/inward/inward_bill_intrim_medicine_issue_table.xhtml">
-                                                        <ui:param name="issues" value="#{bhtSummeryController.inventryMedicineIssues}"/>
+                                                        <ui:param name="issues" value="#{bhtSummeryController.view.inventryMedicineIssues}"/>
                                                         <ui:param name="tableId" value="medIssueInventory"/>
                                                     </ui:decorate>
                                                 </p:tab>
@@ -1413,7 +1455,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.additionalChargeBill}"
+                                        value="#{bhtSummeryController.view.additionalChargeBill}"
                                         var="bil"
                                         rowStyleClass="#{((bil.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                          or
@@ -1513,7 +1555,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.allStaffFees}"
+                                        value="#{bhtSummeryController.view.allStaffFees}"
                                         var="pf"
                                         rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
 
@@ -1626,7 +1668,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.doctorAndNurseFee}"
+                                        value="#{bhtSummeryController.view.doctorAndNurseFee}"
                                         var="pf"
                                         rowStyleClass="#{pf.bill.billClass eq 'class com.divudi.core.entity.BilledBill' ? '':'noDisplayRow'}">
 
@@ -1735,7 +1777,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.paymentBill}"
+                                        value="#{bhtSummeryController.view.paymentBill}"
                                         var="p"
                                         rowStyleClass="#{((p.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                          or
@@ -1832,7 +1874,7 @@
                                         scrollable="true"
                                         scrollHeight="300"
                                         styleClass="p-datatable-sm"
-                                        value="#{bhtSummeryController.postFinalPaymentBill}"
+                                        value="#{bhtSummeryController.view.postFinalPaymentBill}"
                                         var="p"
                                         rowStyleClass="#{((p.billClass eq 'class com.divudi.core.entity.BilledBill')
                                                          or
@@ -1909,7 +1951,7 @@
                         </p:panel>
 
                     </p:panel>
-                    <p:messages id="pageMessages" ></p:messages>
+                    <p:messages id="pageMessages" rendered="#{not bhtSummeryController.refusedRequest}"></p:messages>
 
                     <p:dialog widgetVar="settleBillLoadingDlg"
                               modal="true"
@@ -1929,6 +1971,12 @@
                         <p:commandButton value="No" type="button" styleClass="ui-confirmdialog-no ui-button-secondary" icon="pi pi-times" />
                     </p:confirmDialog>
 
+                </h:panelGroup>
+                <h:panelGroup id="pageBlockedNotice" layout="block" rendered="#{bhtSummeryController.view.blocked}" styleClass="alert alert-warning m-3">
+                    <h:outputText value="#{bhtSummeryController.blockedPageMessage}"/>
+                    <h:outputText value=" "/>
+                    <h:link outcome="/inward/inpatient_search" value="Go to the admission list"/>
+                </h:panelGroup>
                 </h:form>
             </ui:define>
         </ui:composition>

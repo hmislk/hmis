@@ -170,6 +170,11 @@ public class ClientPortalStaffRegistrationController implements Serializable {
         account.setCreatedByWebUser(sessionController.getLoggedUser());
         account.setCreatedAt(new Date());
         account.setRetired(false);
+        // Staff created and checked this account in person, so it needs no further approval (#25849).
+        account.setApprovalStatus(com.divudi.core.data.ClientAccountApprovalStatus.APPROVED);
+        account.setApprovedBy(sessionController.getLoggedUser());
+        account.setApprovedAt(new Date());
+        account.setApprovalComments("Created by staff");
 
         ClientAccount created = clientAccountFacade.createIfNoActiveAccount(person.getId(), account);
         if (created == null) {

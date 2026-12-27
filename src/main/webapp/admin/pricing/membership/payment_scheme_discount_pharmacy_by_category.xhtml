@@ -12,9 +12,10 @@
         <ui:composition template="/admin/pricing/index.xhtml">
 
             <ui:define name="subcontent">
-                <h:form>
-                    <p:panel header="Pharmacy Membership Discount Matrix" id="reportPrint">
+                <p:panel header="Pharmacy Membership Discount Matrix" id="reportPrint">
 
+                    <h:form id="frmAddMatrix">
+                        <p:messages id="addMatrixMessages" showDetail="true" closable="true" />
                         <p:panel header="Add New Matrix" >
                             <p:panelGrid columns="2" class="w-25">
                                 <h:outputLabel value="Discount Scheme"/>
@@ -50,28 +51,40 @@
                                 <h:outputLabel value="Discount" ></h:outputLabel>
                                 <p:inputText autocomplete="off" value="#{opdMemberShipDiscountController.margin}" class="w-100"/>
                                 <h:outputLabel value="" ></h:outputLabel>
-                                <p:commandButton id="btnAdd" value="Add" ajax="false"
-                                                action="#{opdMemberShipDiscountController.savePharmacyCategoryPaymentScheme()}" >
-                                </p:commandButton>
+                                <h:panelGroup layout="block" class="d-flex gap-2">
+                                    <p:commandButton id="btnAdd" value="Add" ajax="false"
+                                                    icon="pi pi-plus" styleClass="ui-button-success" style="min-width:120px"
+                                                    action="#{opdMemberShipDiscountController.savePharmacyCategoryPaymentScheme()}" >
+                                    </p:commandButton>
+                                    <!-- Fill reads the Discount Scheme above, so it stays in this form. -->
+                                    <p:commandButton ajax="false" value="Fill" icon="pi pi-refresh"
+                                                     styleClass="ui-button-warning"
+                                                     action="#{opdMemberShipDiscountController.createItemsCategoryPharmacyPaymentScheme()}" />
+                                </h:panelGroup>
 
                                 
                             </p:panelGrid>
-                            <p:commandButton ajax="false" value="Excel" styleClass="noPrintButton" style="float: right;" >
-                                <p:dataExporter type="xlsx" target="inwd" fileName="Price_metrix_investigation"  />
-                            </p:commandButton>
-                            <p:commandButton ajax="false" value="Fill" class="m-1"
-                                            action="#{opdMemberShipDiscountController.createItemsCategoryPharmacyPaymentScheme()}" />
-                            <p:commandButton ajax="false" value="Print" styleClass="noPrintButton" >                                         
-                                <p:printer target="reportPrint"/>
-                            </p:commandButton>
-
                         </p:panel>
+                    </h:form>
 
+                    <h:form id="frmPriceMatrix">
                         <p:panel header="Price Matrix" >
+
+                            <div class="d-flex justify-content-end gap-2 mb-2 noPrintButton">
+                                <p:commandButton ajax="false" value="Print" icon="pi pi-print"
+                                                 styleClass="ui-button-secondary noPrintButton" >
+                                    <p:printer target="reportPrint"/>
+                                </p:commandButton>
+                                <p:commandButton ajax="false" value="Excel" icon="pi pi-file-excel"
+                                                 styleClass="ui-button-secondary noPrintButton" >
+                                    <p:dataExporter type="xlsx" target="inwd" fileName="Price_metrix_investigation"  />
+                                </p:commandButton>
+                            </div>
 
                             <p:dataTable id="inwd" value="#{opdMemberShipDiscountController.items}"
                                          filteredValue="#{opdMemberShipDiscountController.filterItems}"
-                                         var="a" editable="true" scrollable="true" scrollHeight="500">
+                                         var="a" editable="true" scrollable="true" scrollHeight="500"
+                                         styleClass="p-datatable-sm">
 
                                 <p:column headerText="Discount Scheme">
                                   <p:autoComplete forceSelection="true" 
@@ -105,10 +118,10 @@
                                     </h:inputText>
                                 </p:column>
                                 <p:column>
-                                    <p:commandButton ajax="false" value="Update" action="#{opdMemberShipDiscountController.onEdit(a)}"/> 
+                                    <p:commandButton ajax="false" value="Update" icon="pi pi-save" styleClass="ui-button-success" action="#{opdMemberShipDiscountController.onEdit(a)}"/> 
                                 </p:column>
                                 <p:column>
-                                    <p:commandButton value="Delete" action="#{opdMemberShipDiscountController.deleteCategoryPharmacyPaymentScheme}">
+                                    <p:commandButton value="Delete" icon="pi pi-trash" styleClass="ui-button-danger" action="#{opdMemberShipDiscountController.deleteCategoryPharmacyPaymentScheme}">
                                         <f:setPropertyActionListener value="#{a}" target="#{opdMemberShipDiscountController.current}"/>
                                     </p:commandButton>
                                 </p:column>
@@ -117,10 +130,9 @@
 
 
                         </p:panel>
+                    </h:form>
 
-                    </p:panel>
-
-                </h:form>
+                </p:panel>
             </ui:define>
 
 

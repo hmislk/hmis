@@ -1013,6 +1013,30 @@
                                             </div>
                                         </div>
 
+                                        <h:panelGroup rendered="#{clientPortalKioskRegistrationController.showNic}" layout="block" styleClass="field-group">
+                                            <label class="field-label" for="form:newPatientNic">NIC</label>
+                                            <div class="field-wrap">
+                                                <i class="fas fa-id-card f-icon"/>
+                                                <h:inputText id="newPatientNic" value="#{clientPortalKioskRegistrationController.newPatient.person.nic}"/>
+                                            </div>
+                                        </h:panelGroup>
+
+                                        <h:panelGroup rendered="#{clientPortalKioskRegistrationController.showAddress}" layout="block" styleClass="field-group">
+                                            <label class="field-label" for="form:newPatientAddress">Address</label>
+                                            <div class="field-wrap">
+                                                <i class="fas fa-location-dot f-icon"/>
+                                                <h:inputText id="newPatientAddress" value="#{clientPortalKioskRegistrationController.newPatient.person.address}" a:autocomplete="street-address"/>
+                                            </div>
+                                        </h:panelGroup>
+
+                                        <h:panelGroup rendered="#{clientPortalKioskRegistrationController.showEmail}" layout="block" styleClass="field-group">
+                                            <label class="field-label" for="form:newPatientEmail">Email</label>
+                                            <div class="field-wrap">
+                                                <i class="fas fa-envelope f-icon"/>
+                                                <h:inputText id="newPatientEmail" value="#{clientPortalKioskRegistrationController.newPatient.person.email}" a:autocomplete="email"/>
+                                            </div>
+                                        </h:panelGroup>
+
                                         <div class="btn-send">
                                             <p:commandButton id="saveNewPatientButton"
                                                               value="Create Patient Record"
@@ -1025,7 +1049,7 @@
                                 </h:panelGroup>
 
                                 <!-- STEP 4: Multi-match picker -->
-                                <h:panelGroup rendered="#{clientPortalKioskRegistrationController.otpVerified and clientPortalKioskRegistrationController.multipleMatch and clientPortalKioskRegistrationController.selectedPatient eq null}" layout="block">
+                                <h:panelGroup rendered="#{clientPortalKioskRegistrationController.otpVerified and clientPortalKioskRegistrationController.multipleMatch and clientPortalKioskRegistrationController.selectedPatient eq null and !clientPortalKioskRegistrationController.creatingNewPatient}" layout="block">
                                     <div class="patient-select-card">
                                         <div class="card-lead-icon"><i class="fas fa-users"/></div>
                                         <div class="patient-select-title">Select Your Profile</div>
@@ -1071,6 +1095,14 @@
                                                 </div>
                                             </p:column>
                                         </p:dataTable>
+
+                                        <div class="btn-send">
+                                            <p:commandButton value="I am not in this list"
+                                                              icon="fas fa-user-plus"
+                                                              action="#{clientPortalKioskRegistrationController.registerDifferentPerson}"
+                                                              update="globalMessages portalContentPanel"
+                                                              title="Register as a new patient under this contact"/>
+                                        </div>
                                     </div>
                                 </h:panelGroup>
 
@@ -1086,6 +1118,18 @@
                                                 password reset option instead.
                                             </p>
                                         </div>
+                                    </div>
+                                </h:panelGroup>
+
+                                <!-- Register a different person: reachable even when the matched patient already has an account (family member on a shared phone) -->
+                                <h:panelGroup rendered="#{clientPortalKioskRegistrationController.otpVerified and clientPortalKioskRegistrationController.selectedPatient ne null and !clientPortalKioskRegistrationController.creatingNewPatient and !clientPortalKioskRegistrationController.registrationComplete}" layout="block">
+                                    <div class="resend-wrap">
+                                        Not you?&#160;
+                                        <p:commandLink id="differentPersonLink"
+                                                        value="Register a different person"
+                                                        action="#{clientPortalKioskRegistrationController.registerDifferentPerson}"
+                                                        update="globalMessages portalContentPanel"
+                                                        title="Register another person under this contact"/>
                                     </div>
                                 </h:panelGroup>
 
@@ -1152,6 +1196,7 @@
                                                               update="globalMessages portalContentPanel"
                                                               title="Create Client Portal account"/>
                                         </div>
+
                                     </div>
                                 </h:panelGroup>
 
@@ -1167,10 +1212,10 @@
                                             Welcome!
                                         </h:panelGroup>
                                         <p class="welcome-subtitle">
-                                            Your Client Portal account has been created
-                                            successfully. Please take your PHN/receipt from
-                                            reception, and use your #{clientPortalKioskRegistrationController.phoneChannel ? 'phone number' : 'email address'}
-                                            and password to log in.
+                                            <h:outputText rendered="#{clientPortalKioskRegistrationController.registrationApprovalPending}"
+                                                          value="Your registration was received. Staff must approve it before you can use the portal. Please ask reception about your PHN."/>
+                                            <h:outputText rendered="#{!clientPortalKioskRegistrationController.registrationApprovalPending}"
+                                                          value="Your Client Portal account has been created successfully. Please take your PHN/receipt from reception, and use your phone number or email address and password to log in."/>
                                         </p>
                                     </div>
                                 </h:panelGroup>

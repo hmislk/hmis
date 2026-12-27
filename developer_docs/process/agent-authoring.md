@@ -32,8 +32,13 @@ An agent named `*-reviewer`, `*-guard` or `*-verifier` must not list Edit, Write
 | Mechanical checks (text scans, link checks) | `haiku` / `low` | `hmis-public-guard` |
 | End-user docs | `sonnet` / `low` | `hmis-docs-writer` |
 | Developers, reviewers, QA, analysts | `sonnet` / `medium` | `hmis-rules-reviewer`, `hmis-qa-verifier`, `hmis-ux-reviewer`, `hmis-db-specialist`, `hmis-worker`, `java-backend-developer`, `jsf-frontend-dev`, `lab-analyzer-integration`, `hmis-deploy-porter` |
-| Security review | `sonnet` / `high` | `hmis-security-reviewer` |
+| Security review | `opus` / `medium` | `hmis-security-reviewer` |
 | Architects, on request only | `inherit` / `medium` | `hmis-domain-architect` |
+
+The table gives the frontmatter defaults. A caller overrides them for one call in two cases:
+
+- A review of a money, stock or bill change: `hmis-rules-reviewer` runs with `opus` / `medium` (merge-gate Phase 1, dev-issue, dev-issue-unattended, review-and-fix).
+- Hard development or bug finding: see [worker-dispatch-template.md](worker-dispatch-template.md).
 
 "Think hard" in the body is just text; `effort` is the real control. Dispatch costly or rare agents conditionally (by diff path), never as "use proactively".
 

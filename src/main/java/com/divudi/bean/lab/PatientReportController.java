@@ -63,6 +63,7 @@ import java.io.IOException;
 import java.io.Serializable;
 import java.io.UnsupportedEncodingException;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.Calendar;
 import java.util.HashMap;
 import java.util.LinkedHashSet;
@@ -84,6 +85,7 @@ import javax.script.ScriptEngine;
 import javax.script.ScriptEngineManager;
 import com.divudi.core.util.CommonFunctions;
 import org.apache.commons.lang3.math.NumberUtils;
+import org.apache.commons.text.StringEscapeUtils;
 import org.primefaces.event.CellEditEvent;
 import javax.faces.context.FacesContext;
 import java.net.URLDecoder;
@@ -137,6 +139,8 @@ public class PatientReportController implements Serializable {
     @Inject
     PdfController pdfController;
     @Inject
+    com.divudi.bean.common.WebUserController webUserController;
+    @Inject
     private PatientReportBean prBean;
     @Inject
     SessionController sessionController;
@@ -170,8 +174,21 @@ public class PatientReportController implements Serializable {
     private String groupName;
     private PatientReportGroup organismToRename;
     private String organismNewName;
+    /**
+     * Error text for the "same organism name" dialog on the Microbiology page.
+     */
+    private String organismDuplicateMessage;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
+    /**
+     * Report whose values {@link #loadedValues} holds.
+     */
+    private Long loadedValuesReportId;
+    /**
+     * Value id to value, as this session loaded or last saved the current
+     * report. Used to detect values another session changed.
+     */
+    private Map<Long, String> loadedValues;
     private String receipientEmail;
     private PatientSample currentPatientSample;
     Investigation currentReportInvestigation;
@@ -265,6 +282,9 @@ public class PatientReportController implements Serializable {
     public void reloadPatientDetailsInReport() {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("No Select Patient Report");
+            return;
+        }
+        if (refuseIfValuesChangedElsewhere()) {
             return;
         }
 
@@ -433,6 +453,7 @@ public class PatientReportController implements Serializable {
                 return; // link expired
             }
             currentPatientReport = getFacade().find(decoded[0]);
+            rememberLoadedValues();
         }
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
         // accepted. Their 1-month TTL lapsed after 2026-07-09, so none remain
@@ -747,6 +768,7 @@ public class PatientReportController implements Serializable {
             getCommonReportItemController().setCategory(currentReportInvestigation.getReportFormat());
         }
         currentPatientReport = r;
+        rememberLoadedValues();
         if (currentPatientReport != null && currentPatientReport.getApproveUser() != null) {
             getStaffController().setCurrent(currentPatientReport.getApproveUser().getStaff());
         } else {
@@ -849,6 +871,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Report Items values is empty");
             return;
         }
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
         List<PatientReportItemValue> values = currentPatientReport.getPatientReportItemValues();
 
         // Pass 1: convert every typed (non-calculated) value to its number, so formulas can read them in any order.
@@ -898,6 +923,8 @@ public class PatientReportController implements Serializable {
             }
             try {
                 getPirivFacade().edit(priv);
+                // Only a saved row moves forward; a failed row keeps its loaded value.
+                rememberSavedValue(priv);
             } catch (Exception e) {
                 System.err.println("e = " + e.getMessage());
             }
@@ -931,7 +958,11 @@ public class PatientReportController implements Serializable {
         return null;
     }
 
-    private void applyTypedValue(PatientReportItemValue priv) {
+    static void applyTypedValue(PatientReportItemValue priv) {
+        if (!priv.getTextWithoutNumber().isEmpty()) {
+            // A text result (for example "<2.3") stays as it is; without this it becomes 0.0
+            return;
+        }
         InvestigationItem item = priv.getInvestigationItem();
         boolean hasFormat = item.getFormatString() != null && !item.getFormatString().trim().isEmpty();
         if (item.getIxItemValueType() == InvestigationItemValueType.Varchar) {
@@ -952,9 +983,14 @@ public class PatientReportController implements Serializable {
             }
         } else if (hasFormat && item.getIxItemValueType() == InvestigationItemValueType.Double) {
             Double numberWithLargeNumberOfDecimals = priv.getDoubleValue();
-            Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
-            priv.setDoubleValue(numberWithFormatter);
-            priv.setStrValue(numberWithFormatter + "");
+            if (numberWithLargeNumberOfDecimals != null) {
+                Double numberWithFormatter = CommonFunctions.formatDouble(numberWithLargeNumberOfDecimals, item.getFormatString());
+                priv.setDoubleValue(numberWithFormatter);
+                priv.setStrValue(numberWithFormatter + "");
+            } else if (parseTypedNumber(priv.getStrValue()) != null) {
+                // The user cleared the number: flags and charts must not read its old text
+                priv.setStrValue(null);
+            }
         }
     }
 
@@ -1270,10 +1306,20 @@ public class PatientReportController implements Serializable {
     }
 
     public void savePatientReportItemValues() {
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
+        saveItemValuesOfCurrentReport();
+    }
+
+    private void saveItemValuesOfCurrentReport() {
         if (currentPatientReport != null && currentPatientReport.getPatientReportItemValues() != null) {
             for (PatientReportItemValue v : currentPatientReport.getPatientReportItemValues()) {
                 preserveMultipleSpacesInRichTextMemo(v);
                 pirivFacade.edit(v);
+                // Record each row as soon as it is saved, so a later row that fails
+                // does not leave saved rows looking changed by another session.
+                rememberSavedValue(v);
             }
         }
 
@@ -1323,6 +1369,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
 
         getCurrentPtIx().setDataEntered(true);
         currentPtIx.setDataEntryAt(Calendar.getInstance().getTime());
@@ -1341,7 +1390,7 @@ public class PatientReportController implements Serializable {
 
         updateTemplate();
 
-        savePatientReportItemValues();
+        saveItemValuesOfCurrentReport();
 
         getFacade().edit(currentPatientReport);
         getPiFacade().edit(currentPtIx);
@@ -1448,6 +1497,7 @@ public class PatientReportController implements Serializable {
                             String prefix = priv.getInvestigationItem().getFormatPrefix() != null ? priv.getInvestigationItem().getFormatPrefix() : "";
                             valueToReplacePlaceholder = prefix + String.format(formatString, dbl) + suffix;
                         } else {
+                            valueToReplacePlaceholder = textForHtmlTemplate(priv);
                         }
                         break;
                     case Memo:
@@ -1566,6 +1616,8 @@ public class PatientReportController implements Serializable {
                         String prefix = prv.getInvestigationItem().getFormatPrefix() != null ? prv.getInvestigationItem().getFormatPrefix() : "";
                         String suffix = prv.getInvestigationItem().getFormatSuffix() != null ? prv.getInvestigationItem().getFormatSuffix() : "";
                         value = prefix + String.format(fmt, dbl) + suffix;
+                    } else {
+                        value = textForHtmlTemplate(prv);
                     }
                     break;
                 case Memo:
@@ -1671,6 +1723,33 @@ public class PatientReportController implements Serializable {
         return b;
     }
 
+    /**
+     * The number of a result, or its escaped text when it has no number, or
+     * nothing.
+     */
+    static String numberOrTextForHtml(PatientReportItemValue v) {
+        return v.getDoubleValue() != null ? v.getDoubleValue().toString() : escapedTextWithoutNumber(v);
+    }
+
+    private static String escapedTextWithoutNumber(PatientReportItemValue v) {
+        return StringEscapeUtils.escapeHtml4(v.getTextWithoutNumber());
+    }
+
+    /**
+     * The escaped text of a result that has no number, with the prefix and the
+     * suffix that the number has in an HTML template report; empty when there
+     * is no text.
+     */
+    private static String textForHtmlTemplate(PatientReportItemValue v) {
+        String text = escapedTextWithoutNumber(v);
+        if (text.isEmpty()) {
+            return text;
+        }
+        InvestigationItem item = v.getInvestigationItem();
+        return (item.getFormatPrefix() == null ? "" : item.getFormatPrefix()) + text
+                + (item.getFormatSuffix() == null ? "" : item.getFormatSuffix());
+    }
+
     public String cancelApprovalEmailMessageBody(PatientReport r) {
         String b = "<!DOCTYPE html>"
                 + "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\" lang=\"en\">"
@@ -1722,7 +1801,7 @@ public class PatientReportController implements Serializable {
                         b += v.getLobValue() + "\t";
                         break;
                     case Double:
-                        b += v.getDoubleValue() + "\t";
+                        b += numberOrTextForHtml(v) + "\t";
                         break;
                 }
                 b += "</td><td>";
@@ -1978,7 +2057,8 @@ public class PatientReportController implements Serializable {
                         }
                     }
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Double) {
-                        if (temIv.getDoubleValue() == null) {
+                        // A text result has no number, but it is not empty.
+                        if (temIv.getDoubleValue() == null && temIv.getTextWithoutNumber().isEmpty()) {
                             flag = false;
                             appMgs.append(temii.getEmptyValueWarning()).append("\n");
                         }
@@ -1995,6 +2075,10 @@ public class PatientReportController implements Serializable {
                     Double tv = null;
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Double) {
                         tv = temIv.getDoubleValue();
+                        // A result with no number (text, or no text at all, from an analyzer) is compared as 0.0
+                        if (tv == null) {
+                            tv = 0.0;
+                        }
                     }
                     if (temii.getIxItemValueType() == InvestigationItemValueType.Varchar) {
                         tv = CommonFunctions.getDouble(temIv.getStrValue());
@@ -2104,11 +2188,28 @@ public class PatientReportController implements Serializable {
         if (!validateAndPrepareGroupAddition()) {
             return;
         }
+        // Also read the saved state: another tab may have approved the report
+        // after this session loaded it.
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                || isPatientReportApprovedInDatabase(currentPatientReport)) {
+            JsfUtil.addErrorMessage("Cannot add an organism to an approved report");
+            return;
+        }
+        // Results are matched to organisms by name, so two organisms in one
+        // report must not share a name.
+        String newName = groupName.trim();
+        if (refuseDuplicateOrganismName(newName, null)) {
+            return;
+        }
+        // Check before the group is saved, so a refused save leaves no new group.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
 
         // Persist the group first (so it gets a real id), then create a fresh
         // antibiotic sensitivity list assigned to that group.
         PatientReportGroup newlyAddedGroup = getPrBean()
-                .addAntibioticGroupWithValues(currentPatientReport, groupName, sessionController.getLoggedUser());
+                .addAntibioticGroupWithValues(currentPatientReport, newName, sessionController.getLoggedUser());
 
         if (newlyAddedGroup == null) {
             JsfUtil.addErrorMessage("Could not add the antibiotic group");
@@ -2136,6 +2237,10 @@ public class PatientReportController implements Serializable {
         }
         if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
             JsfUtil.addErrorMessage("Cannot delete an organism from an approved report");
+            return;
+        }
+        // Check before the organism is deleted, so a refused save deletes nothing.
+        if (refuseIfValuesChangedElsewhere()) {
             return;
         }
 
@@ -2185,23 +2290,52 @@ public class PatientReportController implements Serializable {
             org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
             return;
         }
-        if (currentPatientReport.getPatientReportGroups() != null) {
-            Long renameId = organismToRename.getId();
-            for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
-                boolean sameGroup = g == organismToRename || (renameId != null && renameId.equals(g.getId()));
-                if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
-                    JsfUtil.addErrorMessage("An organism named '" + newName + "' is already added to this report");
-                    return;
-                }
-            }
+        if (refuseDuplicateOrganismName(newName, organismToRename)) {
+            return;
         }
 
+        // Check before the rename is saved, so a refused save renames nothing.
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
         getPrBean().renameOrganismGroup(currentPatientReport, organismToRename, newName);
         savePatientReport();
         organismToRename = null;
         organismNewName = null;
         org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
         JsfUtil.addSuccessMessage("Organism renamed to " + newName);
+    }
+
+    /**
+     * Refuses an organism name that another organism of the current report
+     * already has (spaces around the name and letter case are ignored). On a
+     * refusal it sets the dialog message and the "organismDuplicate" callback
+     * parameter, so the page shows the error in the middle of the screen.
+     *
+     * @param newName the trimmed name to check
+     * @param exclude the organism being renamed, or null when adding
+     * @return true when the name is already used
+     */
+    private boolean refuseDuplicateOrganismName(String newName, PatientReportGroup exclude) {
+        organismDuplicateMessage = null;
+        if (currentPatientReport == null || currentPatientReport.getPatientReportGroups() == null) {
+            return false;
+        }
+        Long excludeId = exclude == null ? null : exclude.getId();
+        for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
+            if (g == null) {
+                continue;
+            }
+            boolean sameGroup = exclude != null
+                    && (g == exclude || (excludeId != null && excludeId.equals(g.getId())));
+            if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
+                organismDuplicateMessage = "An organism named '" + g.getGroupName().trim()
+                        + "' is already added to this report. Enter a different Organism Name.";
+                org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismDuplicate", true);
+                return true;
+            }
+        }
+        return false;
     }
 
     public PatientReportGroup addPatientReportGroup() {
@@ -2238,9 +2372,30 @@ public class PatientReportController implements Serializable {
         return true;
     }
 
+    /**
+     * Server-side privilege gate for approving reports of bypass-sample tests.
+     * Returns true when the report may be approved by the current user.
+     */
+    private boolean bypassSampleApprovalAllowed(PatientReport report) {
+        if (report == null || report.getPatientInvestigation() == null
+                || report.getPatientInvestigation().getInvestigation() == null) {
+            return true;
+        }
+        if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
+            return true;
+        }
+        return webUserController.hasPrivilege("LabAutherizing")
+                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+    }
+
     public void approvePatientReport() {
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+
+        if (!bypassSampleApprovalAllowed(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report");
             return;
         }
 
@@ -2277,6 +2432,10 @@ public class PatientReportController implements Serializable {
             }
         }
 
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
+
         getCurrentPtIx().setApproved(true);
         currentPtIx.setApproveAt(Calendar.getInstance().getTime());
         currentPtIx.setApproveUser(getSessionController().getLoggedUser());
@@ -2300,6 +2459,7 @@ public class PatientReportController implements Serializable {
         currentPatientReport.setPrintingUser(null);
 
         getFacade().edit(currentPatientReport);
+        rememberLoadedValues();
         getStaffController().setCurrent(getSessionController().getLoggedUser().getStaff());
         getTransferController().setStaff(getSessionController().getLoggedUser().getStaff());
 
@@ -2666,6 +2826,9 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("First Approve report");
             return;
         }
+        if (refuseIfValuesChangedElsewhere()) {
+            return;
+        }
         getCurrentPtIx().setApproved(false);
         currentPtIx.setCancelled(Boolean.FALSE);
         currentPtIx.setCancelledAt(Calendar.getInstance().getTime());
@@ -2808,6 +2971,8 @@ public class PatientReportController implements Serializable {
         freshReport.setPrintingUser(sessionController.getLoggedUser());
         getFacade().edit(freshReport);
         currentPatientReport = freshReport;
+        // Same report, fresh copy: its values are the database values now.
+        rememberLoadedValues();
         return true;
     }
 
@@ -3270,7 +3435,180 @@ public class PatientReportController implements Serializable {
     }
 
     public PatientReport getCurrentPatientReport() {
+        if (currentPatientReport != null && currentPatientReport.getId() != null
+                && !currentPatientReport.getId().equals(loadedValuesReportId)) {
+            rememberLoadedValues();
+        }
         return currentPatientReport;
+    }
+
+    /**
+     * Id of the report this session holds, as the report pages post it in
+     * {@link PatientReportPageGuard#PARAM}. Empty when there is no report.
+     */
+    public String getPageReportId() {
+        if (currentPatientReport == null || currentPatientReport.getId() == null) {
+            return "";
+        }
+        return currentPatientReport.getId().toString();
+    }
+
+    /**
+     * Whether the report id a page posted is the report this session holds.
+     * False means the post comes from a stale tab that shows another report.
+     */
+    public boolean isPageReportCurrent(String postedReportId) {
+        String posted = postedReportId == null ? "" : postedReportId.trim();
+        return getPageReportId().equals(posted);
+    }
+
+    /**
+     * Records the values of the current report as this session loaded or last
+     * saved them, so a later save can see values another session changed in
+     * the meantime (see {@link #refuseIfValuesChangedElsewhere()}).
+     */
+    private void rememberLoadedValues() {
+        loadedValues = new HashMap<>();
+        loadedValuesReportId = null;
+        if (currentPatientReport == null || currentPatientReport.getId() == null) {
+            return;
+        }
+        loadedValuesReportId = currentPatientReport.getId();
+        loadedValues = currentValueSignatures();
+    }
+
+    /**
+     * Records one value row as saved by this session. Call it only after the
+     * row was written to the database.
+     */
+    private void rememberSavedValue(PatientReportItemValue v) {
+        if (v == null || v.getId() == null || loadedValues == null || currentPatientReport == null
+                || currentPatientReport.getId() == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {
+            return;
+        }
+        loadedValues.put(v.getId(), valueSignature(v.getStrValue(), v.getDoubleValue(), v.getLobValue()));
+    }
+
+    private Map<Long, String> currentValueSignatures() {
+        Map<Long, String> signatures = new HashMap<>();
+        if (currentPatientReport == null || currentPatientReport.getPatientReportItemValues() == null) {
+            return signatures;
+        }
+        for (PatientReportItemValue v : currentPatientReport.getPatientReportItemValues()) {
+            if (v != null && v.getId() != null) {
+                signatures.put(v.getId(), valueSignature(v.getStrValue(), v.getDoubleValue(), v.getLobValue()));
+            }
+        }
+        return signatures;
+    }
+
+    private static String valueSignature(String strValue, Double doubleValue, String lobValue) {
+        return (strValue == null ? "" : strValue)
+                + "\u0001" + (doubleValue == null ? "" : doubleValue.toString())
+                + "\u0001" + (lobValue == null ? "" : lobValue);
+    }
+
+    /**
+     * Stops a save that would overwrite values another session saved after
+     * this session loaded the report.
+     * <p>
+     * Saving merges the whole report with all its values (cascade), so a
+     * session that holds an old copy would write its old (often empty) values
+     * over newer results. A value conflicts when the database copy differs
+     * both from what this session loaded and from what this session now holds.
+     * On a conflict nothing is saved, the report is reloaded from the database
+     * and the user sees a message.
+     *
+     * @return true when the save must stop.
+     */
+    /**
+     * Reads the approval flag of the report from the database, not from the
+     * copy held in this session, which can be stale.
+     */
+    private boolean isPatientReportApprovedInDatabase(PatientReport report) {
+        if (report == null || report.getId() == null) {
+            return false;
+        }
+        String jpql = "select r.approved from PatientReport r where r.id = :rid";
+        Map<String, Object> params = new HashMap<>();
+        params.put("rid", report.getId());
+        List<Object> rows = getFacade().findObjectByJpql(jpql, params, null);
+        return rows != null && !rows.isEmpty() && Boolean.TRUE.equals(rows.get(0));
+    }
+
+    private boolean refuseIfValuesChangedElsewhere() {
+        if (currentPatientReport == null || currentPatientReport.getId() == null
+                || loadedValues == null || !currentPatientReport.getId().equals(loadedValuesReportId)) {
+            return false;
+        }
+        String jpql = "select v.id, v.strValue, v.doubleValue, v.lobValue "
+                + " from PatientReportItemValue v "
+                + " where v.patientReport.id = :rid";
+        Map<String, Object> params = new HashMap<>();
+        params.put("rid", currentPatientReport.getId());
+        List<Object[]> rows = getPirivFacade().findObjectsArrayByJpql(jpql, params, null);
+        if (rows == null) {
+            rows = new ArrayList<>();
+        }
+        Map<Long, String> held = currentValueSignatures();
+        Set<Long> idsInDatabase = new HashSet<>();
+        boolean changedElsewhere = false;
+        for (Object[] row : rows) {
+            Long valueId = (Long) row[0];
+            idsInDatabase.add(valueId);
+            String loaded = loadedValues.get(valueId);
+            if (loaded == null) {
+                continue;
+            }
+            String inDatabase = valueSignature((String) row[1], (Double) row[2], (String) row[3]);
+            if (!inDatabase.equals(loaded) && !inDatabase.equals(held.get(valueId))) {
+                changedElsewhere = true;
+                break;
+            }
+        }
+        // A value this session loaded and still holds, but which is no longer in
+        // the database, was deleted by another session (for example an organism
+        // removed). Saving it would write it back. A value this session removed
+        // itself is no longer in its list, so it is not counted.
+        if (!changedElsewhere) {
+            for (Long loadedId : loadedValues.keySet()) {
+                if (held.containsKey(loadedId) && !idsInDatabase.contains(loadedId)) {
+                    changedElsewhere = true;
+                    break;
+                }
+            }
+        }
+        if (!changedElsewhere) {
+            return false;
+        }
+        PatientReport fresh = getFacade().findWithoutCache(currentPatientReport.getId());
+        if (fresh != null) {
+            setCurrentPatientReport(fresh);
+        }
+        JsfUtil.addErrorMessage("Nothing was saved. Another user changed this report after you opened it. "
+                + "The report now shows the newest values. Check them and enter your changes again.");
+        reloadCurrentPage();
+        return true;
+    }
+
+    /**
+     * Reloads the whole page after a refused save, so the input boxes show the
+     * reloaded values (an AJAX auto-save updates only the report view) and the
+     * message is shown. Messages are kept across the redirect.
+     */
+    private void reloadCurrentPage() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null || !context.isPostback() || context.getViewRoot() == null) {
+            return;
+        }
+        try {
+            context.getExternalContext().getFlash().setKeepMessages(true);
+            context.getExternalContext().redirect(context.getApplication().getViewHandler()
+                    .getRedirectURL(context, context.getViewRoot().getViewId(), Collections.emptyMap(), false));
+            context.responseComplete();
+        } catch (IOException e) {
+            System.err.println("Reload of the patient report page failed: " + e.getMessage());
+        }
     }
 
     /**
@@ -3524,6 +3862,7 @@ public class PatientReportController implements Serializable {
             return null;
         }
         currentPatientReport = newlyCreatedReport;
+        rememberLoadedValues();
 
         getCommonReportItemController().setCategory(ix.getReportFormat());
 
@@ -3589,6 +3928,7 @@ public class PatientReportController implements Serializable {
         }
 
         currentPatientReport = newlyCreatedReport;
+        rememberLoadedValues();
         getCommonReportItemController().setCategory(ix.getReportFormat());
 
         fillReportFormats(currentPatientReport);
@@ -3687,6 +4027,7 @@ public class PatientReportController implements Serializable {
 
     public void setCurrentPatientReport(PatientReport currentPatientReport) {
         this.currentPatientReport = currentPatientReport;
+        rememberLoadedValues();
         if (currentPatientReport != null) {
             getCommonReportItemController().setCategory(currentPatientReport.getItem().getReportFormat());
             currentPtIx = currentPatientReport.getPatientInvestigation();
@@ -3872,6 +4213,10 @@ public class PatientReportController implements Serializable {
 
     public void setOrganismNewName(String organismNewName) {
         this.organismNewName = organismNewName;
+    }
+
+    public String getOrganismDuplicateMessage() {
+        return organismDuplicateMessage;
     }
 
     public boolean isCalculatedRequerd() {

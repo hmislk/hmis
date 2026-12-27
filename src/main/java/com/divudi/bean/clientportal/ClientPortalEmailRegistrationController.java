@@ -14,6 +14,7 @@ import com.divudi.core.facade.EmailFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.util.ClientPortalMatcher;
 import com.divudi.core.util.ClientPortalOtpGenerator;
+import com.divudi.core.util.ClientPortalRegistrationRules;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.ejb.EmailManagerEjb;
 import java.io.Serializable;
@@ -63,6 +64,7 @@ public class ClientPortalEmailRegistrationController implements Serializable {
     private String password;
     private String passwordConfirm;
     private boolean registrationComplete;
+    private boolean registrationApprovalPending;
     private boolean duplicateAccountBlocked;
 
     private void clearMessages() {
@@ -241,6 +243,9 @@ public class ClientPortalEmailRegistrationController implements Serializable {
         account.setCreatedVia(ClientAccountCreationChannel.SELF_EMAIL);
         account.setCreatedAt(new Date());
         account.setRetired(false);
+        ClientPortalRegistrationRules.applyInitialApproval(account,
+                configOptionApplicationController.getBooleanValueByKey("Client Portal - Require Staff Approval of New Registrations", false),
+                new Date());
 
         ClientAccount created = clientAccountFacade.createIfNoActiveAccount(person.getId(), account);
         if (created == null) {
@@ -249,7 +254,12 @@ public class ClientPortalEmailRegistrationController implements Serializable {
             return;
         }
 
+        registrationApprovalPending = !created.isApproved();
         registrationComplete = true;
+    }
+
+    public boolean isRegistrationApprovalPending() {
+        return registrationApprovalPending;
     }
 
     public int getOtpLength() {

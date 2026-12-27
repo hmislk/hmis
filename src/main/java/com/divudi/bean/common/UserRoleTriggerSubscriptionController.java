@@ -39,6 +39,8 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
     private static final long serialVersionUID = 1L;
     @Inject
     private SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
     @EJB
     private TriggerSubscriptionFacade triggerSubscriptionFacade;
     private TriggerSubscription current;
@@ -50,6 +52,10 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
     private WebUserRole userRole;
 
     public void addUserRoleSubscription() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (triggerType == null) {
             JsfUtil.addErrorMessage("Select Subscription");
             return;
@@ -96,6 +102,10 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
 
 
     public void moveSelectedUserSubscriptionUp() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return;
@@ -114,6 +124,10 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
     }
 
     public void moveSelectedUserSubscriptionDown() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return;
@@ -142,6 +156,10 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
 
     // Method to re-order UserIcons based on orderNumber
     public void reOrderUserSubscriptions() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (triggerSubscriptions == null || triggerSubscriptions.isEmpty()) {
             return;
         }
@@ -186,6 +204,10 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
     }
 
     public void save(TriggerSubscription ts) {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (ts == null) {
             return;
         }
@@ -197,6 +219,10 @@ public class UserRoleTriggerSubscriptionController implements Serializable {
     }
 
     public void removeUserSubscription() {
+        if (!webUserController.canManageUsers()) {
+            JsfUtil.addErrorMessage("You are not allowed to do this.");
+            return;
+        }
         if (current != null) {
             current.setRetired(true);
             Date d = new Date();

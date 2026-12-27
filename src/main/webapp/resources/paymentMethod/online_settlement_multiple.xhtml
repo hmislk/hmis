@@ -11,6 +11,7 @@
         <cc:attribute name="paymentMethodData" type="com.divudi.core.data.dataStructure.PaymentMethodData" />
         <cc:attribute name="valueRequired" type="boolean" default="true"/>
         <cc:attribute name="controller" type="com.divudi.bean.common.ControllerWithMultiplePayments" required="true"/>
+        <cc:attribute name="balanceDisplayId" />
         <cc:attribute name="componentDetail" type="com.divudi.core.data.dataStructure.ComponentDetail" />
     </cc:interface>
 
@@ -29,7 +30,7 @@
                     disabled="#{cc.attrs.componentDetail != null and not cc.attrs.controller.isLastPaymentEntry(cc.attrs.componentDetail)}"
                     required="#{cc.attrs.componentDetail == null or cc.attrs.controller.isLastPaymentEntry(cc.attrs.componentDetail)}"
                     requiredMessage="Amount is required">
-                    <p:ajax event="keyup" process="@this" update=":#{p:resolveFirstComponentWithId('balanceDisplay',view).clientId}" listener="#{cc.attrs.controller.calculatRemainForMultiplePaymentTotal()}" />
+                    <p:ajax event="keyup" process="@this" update=":#{empty cc.attrs.balanceDisplayId ? p:resolveFirstComponentWithId('balanceDisplay',view).clientId : cc.attrs.balanceDisplayId}" listener="#{cc.attrs.controller.calculatRemainForMultiplePaymentTotal()}" />
                     <f:convertNumber pattern="#,##0.00" />
                 </p:inputText>
             </div>

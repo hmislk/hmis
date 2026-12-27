@@ -28,7 +28,9 @@ SET @col = (SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
 SET @sql = IF(@tbl IS NOT NULL AND @col IS NULL,
     CONCAT('ALTER TABLE ', @tbl, ' ADD COLUMN BED_STATUS VARCHAR(255)'),
     'SELECT ''CATEGORY.BED_STATUS already present or table missing — skipping'' AS info');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- CATEGORY.SVGCHILDVIEW
@@ -41,7 +43,9 @@ SET @col = (SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
 SET @sql = IF(@tbl IS NOT NULL AND @col IS NULL,
     CONCAT('ALTER TABLE ', @tbl, ' ADD COLUMN SVGCHILDVIEW LONGTEXT'),
     'SELECT ''CATEGORY.SVGCHILDVIEW already present or table missing — skipping'' AS info');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- DEPARTMENT.SVGPARENTVIEW
@@ -54,7 +58,9 @@ SET @col = (SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
 SET @sql = IF(@tbl IS NOT NULL AND @col IS NULL,
     CONCAT('ALTER TABLE ', @tbl, ' ADD COLUMN SVGPARENTVIEW LONGTEXT'),
     'SELECT ''DEPARTMENT.SVGPARENTVIEW already present or table missing — skipping'' AS info');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- DEPARTMENT.SVGCHILDVIEW
@@ -67,7 +73,9 @@ SET @col = (SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
 SET @sql = IF(@tbl IS NOT NULL AND @col IS NULL,
     CONCAT('ALTER TABLE ', @tbl, ' ADD COLUMN SVGCHILDVIEW LONGTEXT'),
     'SELECT ''DEPARTMENT.SVGCHILDVIEW already present or table missing — skipping'' AS info');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- INSTITUTION.SVGPARENTVIEW
@@ -80,7 +88,9 @@ SET @col = (SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
 SET @sql = IF(@tbl IS NOT NULL AND @col IS NULL,
     CONCAT('ALTER TABLE ', @tbl, ' ADD COLUMN SVGPARENTVIEW LONGTEXT'),
     'SELECT ''INSTITUTION.SVGPARENTVIEW already present or table missing — skipping'' AS info');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 -- ---------------------------------------------------------------------------
 -- INSTITUTION.SVGCHILDVIEW
@@ -93,6 +103,8 @@ SET @col = (SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS
 SET @sql = IF(@tbl IS NOT NULL AND @col IS NULL,
     CONCAT('ALTER TABLE ', @tbl, ' ADD COLUMN SVGCHILDVIEW LONGTEXT'),
     'SELECT ''INSTITUTION.SVGCHILDVIEW already present or table missing — skipping'' AS info');
-PREPARE stmt FROM @sql; EXECUTE stmt; DEALLOCATE PREPARE stmt;
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
 
 SELECT 'Migration v2.14.0 complete' AS status;

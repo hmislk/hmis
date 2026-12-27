@@ -4,12 +4,15 @@
                 template="/resources/template/template.xhtml"
                 xmlns:h="http://xmlns.jcp.org/jsf/html"
                 xmlns:p="http://primefaces.org/ui"
-                xmlns:f="http://xmlns.jcp.org/jsf/core">
+                xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns:phe="http://xmlns.jcp.org/jsf/composite/pharmacy/inward">
 
+    <!-- This page shows its own messages (p:messages); skip the template growl so messages do not show twice -->
+    <ui:param name="hideTemplateGrowl" value="true" />
     <ui:define name="content">
         <h:form id="formWardReturnToPharmacy" onkeypress="if(event.keyCode == 13 &amp;&amp; event.target.type != 'textarea') { return false; }">
 
-            <p:messages id="growlWardReturnToPharmacy" showDetail="true">
+            <p:messages id="growlWardReturnToPharmacy" showDetail="false">
                 <p:autoUpdate/>
             </p:messages>
 
@@ -71,7 +74,7 @@
                                 style="min-width:120px"
                                 update=":formWardReturnToPharmacy"
                                 actionListener="#{wardPharmacyReturnToPharmacyController.settle}"
-                                disabled="#{not webUserController.hasPrivilege('InwardPharmacyReturnSubmit') or wardPharmacyReturnToPharmacyController.selectedReceiveBill eq null}"
+                                disabled="#{not webUserController.hasPrivilege('InwardPharmacyReturnSubmit') or wardPharmacyReturnToPharmacyController.selectedReceiveBill eq null or wardPharmacyReturnToPharmacyController.selectedReceiveBill.patientEncounter.paymentFinalized}"
                                 onclick="if (!confirm('Return the entered quantities to the pharmacy via the selected porter? This cannot be undone.')) {
                                             return false;
                                         }"/>
@@ -238,6 +241,9 @@
                     <h:outputText rendered="#{wardPharmacyReturnToPharmacyController.selectedReceiveBill eq null}"
                                   value="Select a received bill above to load its returnable items."
                                   styleClass="text-muted"/>
+                    <h:outputText rendered="#{wardPharmacyReturnToPharmacyController.selectedReceiveBill ne null and wardPharmacyReturnToPharmacyController.selectedReceiveBill.patientEncounter.paymentFinalized}"
+                                  value="The final bill of this admission is already saved. No more returns can be made."
+                                  styleClass="text-danger fw-bold d-block mb-2"/>
                     <p:dataTable
                         id="tblReturnItems"
                         widgetVar="tblReturnItems"
@@ -295,6 +301,7 @@
                             <p:inputText id="txtReturnQty"
                                          autocomplete="off"
                                          value="#{line.returnItem.pharmaceuticalBillItem.qty}"
+                                         disabled="#{wardPharmacyReturnToPharmacyController.selectedReceiveBill.patientEncounter.paymentFinalized}"
                                          title="Quantity to return for #{line.returnItem.item.name} (maximum #{line.returnableQty})"
                                          style="width:8rem; text-align:right;">
                                 <p:ajax event="change"
@@ -314,8 +321,27 @@
                         <div class="d-flex align-items-center gap-2">
                             <p:outputLabel value="Returned to Pharmacy - Bill #{wardPharmacyReturnToPharmacyController.returnBill.deptId}"/>
                         </div>
+                        <!-- CENTER: navigation -->
+                        <div class="d-flex gap-2 flex-wrap">
+                            <p:commandButton
+                                id="btnBackAfterReturn"
+                                value="New Return"
+                                icon="fas fa-arrow-left"
+                                ajax="false"
+                                class="ui-button-info ui-button-outlined"
+                                action="#{wardPharmacyReturnToPharmacyController.navigateToNewReturn}"/>
+                        </div>
                         <!-- RIGHT: actions -->
                         <div class="d-flex gap-2 flex-wrap align-items-center">
+                            <p:commandButton
+                                id="btnPrintReturnBill"
+                                value="Print"
+                                icon="fas fa-print"
+                                class="ui-button-info"
+                                ajax="false"
+                                action="#">
+                                <p:printer target="gpWardReturnBillPreview"/>
+                            </p:commandButton>
                             <p:commandButton
                                 id="btnCancelReturn"
                                 class="ui-button-danger"
@@ -349,36 +375,10 @@
                     </f:facet>
                 </p:dialog>
 
-                <p:dataTable styleClass="p-datatable-sm"
-                    id="tblReturnedItems"
-                    rowKey="#{i.id}"
-                    value="#{wardPharmacyReturnToPharmacyController.returnBill.billItems}"
-                    var="i"
-                    class="w-100">
-
-                    <p:column headerText="Item">
-                        <h:outputText value="#{i.item.name}"/>
-                    </p:column>
-
-                    <p:column headerText="Batch No">
-                        <h:outputText value="#{i.pharmaceuticalBillItem.itemBatch.batchNo}"/>
-                    </p:column>
-
-                    <p:column headerText="Quantity Returned">
-                        <h:outputText value="#{i.qty}">
-                            <f:convertNumber pattern="#,##0.00"/>
-                        </h:outputText>
-                    </p:column>
-
-                </p:dataTable>
-
-                <p:commandButton
-                    id="btnBackAfterReturn"
-                    value="New Return"
-                    icon="fas fa-arrow-left"
-                    ajax="false"
-                    class="ui-button-secondary mt-3"
-                    action="#{wardPharmacyReturnToPharmacyController.navigateToNewReturn}"/>
+                <h:panelGroup id="gpWardReturnBillPreview" layout="block">
+                    <phe:wardReturnToPharmacyA4
+                        bill="#{wardPharmacyReturnToPharmacyController.returnBill}"/>
+                </h:panelGroup>
 
             </p:panel>
         </h:form>

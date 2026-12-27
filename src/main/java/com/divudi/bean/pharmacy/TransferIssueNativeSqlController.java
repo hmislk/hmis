@@ -206,9 +206,12 @@ public class TransferIssueNativeSqlController implements Serializable {
             return null;
         }
 
-        requestedBill = billFacade.find(requestedBillId);
+        requestedBill = billFacade.findWithoutCache(requestedBillId);
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("Request bill not found.");
+            return null;
+        }
+        if (refuseIfRequestCancelled(requestedBill)) {
             return null;
         }
 
@@ -354,6 +357,9 @@ public class TransferIssueNativeSqlController implements Serializable {
         }
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("No request bill selected.");
+            return;
+        }
+        if (refuseIfRequestCancelled(requestedBill)) {
             return;
         }
         BilledBill draft = new BilledBill();
@@ -551,6 +557,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("Draft already finalized.");
             return;
         }
+        if (refuseIfRequestCancelled(resolveTargetRequest(fresh))) {
+            return;
+        }
         if (!validateNoOverIssue(issueItems)) {
             return;
         }
@@ -628,6 +637,11 @@ public class TransferIssueNativeSqlController implements Serializable {
             }
             return null;
         }
+        // Live re-check (not page-load values) before a bill number is drawn, so a stale
+        // draft stops here without using a number. The service keeps the real guards.
+        if (!liveChecksPass(issueItems)) {
+            return null;
+        }
         fresh.setChecked(true);
         fresh.setCheckeAt(new Date());
         fresh.setApproveUser(sessionController.getLoggedUser());
@@ -646,10 +660,27 @@ public class TransferIssueNativeSqlController implements Serializable {
                     sessionController.getDepartment().getId(),
                     sessionController.getInstitution().getId(),
                     staffId);
+        } catch (com.divudi.service.pharmacy.TransferIssueConflictException ex) {
+            fresh.setChecked(false);
+            fresh.setCheckeAt(null);
+            fresh.setApproveUser(null);
+            // Keep no unused bill number on the draft after a failed approve, and keep it a draft:
+            // the service set PHARMACY_ISSUE on this object before it failed.
+            fresh.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_PRE);
+            fresh.setDeptId(null);
+            fresh.setInsId(null);
+            billFacade.edit(fresh);
+            JsfUtil.addErrorMessage("Approval failed: " + ex.getMessage() + " The draft has been reset. Please try again.");
+            return null;
         } catch (RuntimeException ex) {
             fresh.setChecked(false);
             fresh.setCheckeAt(null);
             fresh.setApproveUser(null);
+            // Keep no unused bill number on the draft after a failed approve, and keep it a draft:
+            // the service set PHARMACY_ISSUE on this object before it failed.
+            fresh.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_PRE);
+            fresh.setDeptId(null);
+            fresh.setInsId(null);
             billFacade.edit(fresh);
             JsfUtil.addErrorMessage("Approval failed: " + ex.getMessage() + ". The draft has been reset — please try again.");
             return null;
@@ -722,6 +753,9 @@ public class TransferIssueNativeSqlController implements Serializable {
             JsfUtil.addErrorMessage("No request bill selected.");
             return;
         }
+        if (refuseIfRequestCancelled(requestedBill)) {
+            return;
+        }
 
         if (!validateNoOverIssue(issueItems)) {
             return;
@@ -736,6 +770,10 @@ public class TransferIssueNativeSqlController implements Serializable {
         }
 
         buildIssueBillHeader();
+        // Live re-check before a bill number is drawn (see liveChecksPass).
+        if (!liveChecksPass(issueItems)) {
+            return;
+        }
         applyBillNumbers(issuedBill);
 
         // Staff is intentionally optional. Departments may issue to a ward or location
@@ -755,6 +793,12 @@ public class TransferIssueNativeSqlController implements Serializable {
                     sessionController.getDepartment().getId(),
                     sessionController.getInstitution().getId(),
                     staffId);
+        } catch (com.divudi.service.pharmacy.TransferIssueConflictException ex) {
+            com.divudi.core.entity.Staff prevStaffC = issuedBill.getToStaff();
+            issuedBill = new com.divudi.core.entity.BilledBill();
+            issuedBill.setToStaff(prevStaffC);
+            JsfUtil.addErrorMessage("Settlement failed: " + ex.getMessage());
+            return;
         } catch (RuntimeException ex) {
             // Reinitialise the bill so a retry gets a fresh entity rather than a
             // detached one with a stale JPA-generated ID from the failed flush.
@@ -767,6 +811,49 @@ public class TransferIssueNativeSqlController implements Serializable {
 
         enrichPrintDto(printDto, issuedBill);
         printPreview = true;
+    }
+
+    /**
+     * Last read-only check against live database values, run just before a bill number
+     * is drawn. Checks the remaining requested qty per request line and the department
+     * stock per batch. Shows the same kind of messages as the service and returns false
+     * on failure, so no number is drawn and nothing is saved. No locks are held, so a
+     * race between this check and the save can still fail in the service.
+     */
+    private Bill resolveTargetRequest(Bill draftBill) {
+        if (draftBill != null) {
+            if (draftBill.getBackwardReferenceBill() != null) {
+                return draftBill.getBackwardReferenceBill();
+            }
+            if (draftBill.getReferenceBill() != null) {
+                return draftBill.getReferenceBill();
+            }
+        }
+        return requestedBill;
+    }
+
+    private boolean refuseIfRequestCancelled(Bill req) {
+        if (PharmacyBillSearch.isTransferRequestCancelledFresh(billFacade, req)) {
+            JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+            return true;
+        }
+        return false;
+    }
+
+    private boolean liveChecksPass(List<TransferIssueItemRowDto> items) {
+        boolean ok = true;
+        if (refuseIfRequestCancelled(resolveTargetRequest(issuedBill))) {
+            ok = false;
+        }
+        for (String msg : transferIssueNativeSqlService.checkRemainingQtyLive(items)) {
+            JsfUtil.addErrorMessage(msg);
+            ok = false;
+        }
+        for (String msg : transferIssueNativeSqlService.checkStockSufficiency(items)) {
+            JsfUtil.addErrorMessage("Insufficient dept stock — " + msg);
+            ok = false;
+        }
+        return ok;
     }
 
     /**

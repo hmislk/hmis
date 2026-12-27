@@ -75,7 +75,9 @@ public class PhotoCamBean implements Serializable {
         getPatientController().getCurrent().setBaImage(captureEvent.getData());
         getPatientController().getCurrent().setFileName("patient_image_" + getPatientController().getCurrent().getId() + ".png");
         getPatientController().getCurrent().setFileType("image/png");
-        getPatientController().saveSelected();
+        if (!getPatientController().saveSelected()) {
+            return;
+        }
         JsfUtil.addSuccessMessage("Photo captured from webcam.");
     }
 

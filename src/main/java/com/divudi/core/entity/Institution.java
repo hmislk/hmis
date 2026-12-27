@@ -496,6 +496,23 @@ public class Institution implements Serializable, IdentifiableWithNameOrCode {
         return institutionCode;
     }
 
+    /**
+     * The bill-number code that getInstitutionCode() gives, but without storing
+     * the fallback in the field. Use it to read the code from a managed entity.
+     */
+    public String resolveInstitutionCode() {
+        if (institutionCode != null && !institutionCode.trim().isEmpty()) {
+            return institutionCode;
+        }
+        if (code != null && !code.trim().isEmpty()) {
+            return code;
+        }
+        if (name != null && name.trim().length() >= 2) {
+            return name.trim().substring(0, 2).toUpperCase();
+        }
+        return institutionCode;
+    }
+
     public void setInstitutionCode(String institutionCode) {
         this.institutionCode = institutionCode;
     }

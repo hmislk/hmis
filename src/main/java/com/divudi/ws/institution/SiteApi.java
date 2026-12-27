@@ -209,15 +209,17 @@ public class SiteApi {
                 return errorResponse("Request body is required", 400);
             }
 
+            String idError = UpdateEndpointHelper.validateAndBindPathId(id, request.getId(), request::setId);
+            if (idError != null) {
+                return errorResponse(idError, 400);
+            }
+
             // Update site
             SiteResponseDTO response = siteService.updateSite(id, request, user);
             return successResponse(response);
 
         } catch (Exception e) {
-            if (e.getMessage().contains("not found") || e.getMessage().contains("not a site")) {
-                return errorResponse(e.getMessage(), 404);
-            }
-            return errorResponse("An error occurred: " + e.getMessage(), 500);
+            return UpdateEndpointHelper.handleUpdateException(e, this::errorResponse, true);
         }
     }
 
@@ -373,7 +375,7 @@ public class SiteApi {
     /**
      * Create error response following PharmacyAdjustmentApi pattern
      */
-    private Response errorResponse(String message, int code) {
+    Response errorResponse(String message, int code) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "error");
         response.put("code", code);
@@ -384,7 +386,7 @@ public class SiteApi {
     /**
      * Create success response following PharmacyAdjustmentApi pattern
      */
-    private Response successResponse(Object data) {
+    Response successResponse(Object data) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "success");
         response.put("code", 200);

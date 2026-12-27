@@ -139,51 +139,73 @@
                                     itemValue="#{rt}" />
                             </p:selectOneMenu>
                             <p:spacer width="50"/>
-                            <h:panelGroup/>
-                            <h:panelGroup/>
+
+                            <h:panelGroup layout="block" styleClass="form-group fp-label">
+                                <h:outputText value="&#xf0c0;" styleClass="fa" />
+                                <div class="fp-label-text">
+                                    <h:outputLabel for="obAgents" value="Agents"/>
+                                </div>
+                            </h:panelGroup>
+
+                            <p:selectCheckboxMenu id="obAgents"
+                                                  value="#{channelReportTemplateController.selectedOnlineBookingAgents}"
+                                                  label="All Agents"
+                                                  multiple="true"
+                                                  filter="true"
+                                                  filterMatchMode="contains"
+                                                  converter="institutionConverter"
+                                                  panelStyle="width:20rem"
+                                                  class="w-100">
+                                <f:selectItems value="#{channelReportTemplateController.onlineBookingAgentsForFilter}"
+                                               var="ag"
+                                               itemLabel="#{ag.name}"
+                                               itemValue="#{ag}" />
+                            </p:selectCheckboxMenu>
 
                         </h:panelGrid>
 
+                        <p:defaultCommand target="btnProcess" />
                         <div class="d-flex align-items-center my-2">
-                            <p:commandButton 
-                                class="ui-button-warning mx-1" 
-                                icon="fas fa-cogs" 
-                                value="Process" 
+                            <p:commandButton
+                                id="btnProcess"
+                                class="ui-button-success m-1"
+                                icon="fas fa-cogs"
+                                value="Process"
                                 action="#{channelReportTemplateController.generateOnlineSessionBookingsReport()}" ajax="false" />
 
                             <p:commandButton
-                                id="btnPdf"
-                                class="mx-1 ui-button-info"
+                                class="ui-button-info m-1"
+                                icon="fas fa-file-excel"
                                 ajax="false"
-                                rendered="true"
-                                icon="fas fa-file-pdf"
-                                value="Export as PDF">
-                                <p:fileDownload value="#{channelReportTemplateController.onlineBookingReportAsPdf}" />
+                                value="Export to Excel">
+                                <!-- <p:dataExporter target="tbl1" fileName="Online_Seesion_Bookings_#{channelReportTemplateController.toDate}" type="xlsx" /> -->
+                                 <p:fileDownload value="#{channelReportTemplateController.onlineBookingReportAsExcel}" />
                             </p:commandButton>
 
                             <p:commandButton
                                 id="btnPrint"
-                                class="ui-button-danger mx-1"
+                                class="ui-button-warning m-1"
                                 icon="fas fa-print"
                                 ajax="false"
                                 value="Print Table"
                                 action="online_session_booking_count_print?faces-redirect=true">
                             </p:commandButton>
 
-                            <p:commandButton 
-                                class="ui-button-success mx-1"
-                                icon ="fas fa-file-excel"
+                            <p:commandButton
+                                id="btnPdf"
+                                class="ui-button-danger m-1"
                                 ajax="false"
-                                value="Export to Excel">
-                                <!-- <p:dataExporter target="tbl1" fileName="Online_Seesion_Bookings_#{channelReportTemplateController.toDate}" type="xlsx" /> -->
-                                 <p:fileDownload value="#{channelReportTemplateController.onlineBookingReportAsExcel}" />
+                                rendered="true"
+                                icon="fas fa-file-pdf"
+                                value="Export as PDF">
+                                <p:fileDownload value="#{channelReportTemplateController.onlineBookingReportAsPdf}" />
                             </p:commandButton>
                         </div>
 
                         <p:dataTable 
                             value="#{channelReportTemplateController.onlineBookingDetialRows}" 
                             var="a" 
-                            id="tbl1" 
+                            id="tbl1" styleClass="p-datatable-sm" 
                             rowIndexVar="i"
                             rowKey="#{a.id}"
                             paginator="true"
@@ -207,6 +229,8 @@
                                 </p:outputLabel>
                                 <p:outputLabel class="ml-5" value="Report Type :" />
                                 <p:outputLabel class="ml-2" value="#{channelReportTemplateController.generatedReportTypeInOBReport}" />
+                                <p:outputLabel class="ml-5" value="Agents :" />
+                                <p:outputLabel class="ml-2" value="#{channelReportTemplateController.selectedOnlineBookingAgentNamesText}" />
                             </f:facet>
                             <p:column width="2em">
                                 <f:facet name="header">

@@ -112,13 +112,15 @@ public class LabBillWiseIncomeReportController implements Serializable {
             jpql += " and b.creater=:wu ";
             params.put("wu", webUser);
         }
-        // Same rule as Bill.getIpOpOrCc(), so the filter matches the shown visit type
+        // Same rule as Bill.getIpOpOrCc(), so the filter matches the shown visit type.
+        // Test the left-joined aliases: "b.patientEncounter is null" makes
+        // EclipseLink add an inner join, which drops every OP and CC bill.
         if ("OP".equals(visitType)) {
-            jpql += " and b.patientEncounter is null and b.collectingCentre is null ";
+            jpql += " and pe is null and cc is null ";
         } else if ("IP".equals(visitType)) {
-            jpql += " and b.patientEncounter is not null ";
+            jpql += " and pe is not null ";
         } else if ("CC".equals(visitType)) {
-            jpql += " and b.patientEncounter is null and b.collectingCentre is not null ";
+            jpql += " and pe is null and cc is not null ";
         }
         jpql += " order by b.deptId, b.id, bi.id";
 
@@ -204,6 +206,8 @@ public class LabBillWiseIncomeReportController implements Serializable {
         private double gross;
         private double discount;
         private double net;
+        private double refundedGross;
+        private double refundedDiscount;
         private double refundedNet;
         private long refundedCount;
 
@@ -217,9 +221,27 @@ public class LabBillWiseIncomeReportController implements Serializable {
             discount += row.getDiscountValue();
             net += row.getNet();
             if (row.isItemRefunded()) {
+                refundedGross += row.getGross();
+                refundedDiscount += row.getDiscountValue();
                 refundedNet += row.getNet();
                 refundedCount++;
             }
+        }
+
+        /**
+         * Bill TOTAL row values: 0 for a cancelled bill, and refunded tests
+         * left out for other bills.
+         */
+        public double getIncomeGross() {
+            return isCancelled() ? 0.0 : gross - refundedGross;
+        }
+
+        public double getIncomeDiscount() {
+            return isCancelled() ? 0.0 : discount - refundedDiscount;
+        }
+
+        public double getIncomeNet() {
+            return isCancelled() ? 0.0 : net - refundedNet;
         }
 
         public long getRefundedCount() {

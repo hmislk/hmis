@@ -60,6 +60,27 @@ public class AuditDatabaseFacade extends AbstractFacade<Item> {
      * Must NOT be called inside an active JTA transaction; the NOT_SUPPORTED
      * attribute suspends any surrounding transaction.
      */
+    /**
+     * True when the table already has a primary key (one query on INFORMATION_SCHEMA).
+     */
+    @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
+    public boolean tableHasPrimaryKey(String tableName) throws Exception {
+        Connection conn = getRawJdbcConnection();
+        try {
+            try (java.sql.PreparedStatement ps = conn.prepareStatement(
+                    "SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS "
+                    + "WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = UPPER(?) "
+                    + "AND CONSTRAINT_TYPE = 'PRIMARY KEY'")) {
+                ps.setString(1, tableName);
+                try (ResultSet rs = ps.executeQuery()) {
+                    return rs.next() && rs.getLong(1) > 0;
+                }
+            }
+        } finally {
+            conn.close();
+        }
+    }
+
     @TransactionAttribute(TransactionAttributeType.NOT_SUPPORTED)
     public void executeDdlNative(String sql) throws Exception {
         if (sql == null || sql.trim().isEmpty()) {

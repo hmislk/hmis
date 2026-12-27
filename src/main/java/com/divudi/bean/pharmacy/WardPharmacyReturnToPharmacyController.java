@@ -79,6 +79,8 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     private BillService billService;
 
     @Inject
+    private com.divudi.bean.inward.InwardBeanController inwardBean;
+    @Inject
     private SessionController sessionController;
     @Inject
     private DepartmentController departmentController;
@@ -475,6 +477,15 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
     public void selectReceiveBill(Bill receiveBill) {
         selectedReceiveBill = receiveBill;
+        // Read the admission again, so a final bill cancelled by another user is seen (memory only; nothing is saved).
+        if (receiveBill != null && receiveBill.getPatientEncounter() != null) {
+            PatientEncounter fresh = inwardBean.reloadAdmission(receiveBill.getPatientEncounter());
+            receiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
+        }
         returnLines = buildReturnLines(receiveBill, false);
         if (receiveBill != null && receiveBill.getFromDepartment() != null) {
             toDepartment = receiveBill.getFromDepartment();
@@ -559,6 +570,22 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
     }
 
     /**
+     * Builds the cancel bill for a return: values inverted, no items. The stock is
+     * reversed directly on the Stock table, so the cancel bill has no items of its own.
+     * Do not share the return bill's item list with it: Bill.billItems cascades ALL, so
+     * creating the cancel bill would insert a second copy of every return item.
+     */
+    static CancelledBill newCancelBillFor(Bill returnBill) {
+        CancelledBill cb = new CancelledBill();
+        cb.setBilledBill(returnBill);
+        cb.copy(returnBill);
+        cb.setReferenceBill(returnBill.getReferenceBill());
+        cb.invertAndAssignValuesFromOtherBill(returnBill);
+        cb.setBillTypeAtomic(BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION);
+        return cb;
+    }
+
+    /**
      * Cancels this ward-to-pharmacy return, provided the pharmacy has not yet
      * started accepting it (#21516). Mirrors
      * {@code PharmacyBillSearch.cancelInwardPharmacyRequestBill} - flags the
@@ -596,13 +623,7 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
 
         reverseReturnStockMovements(returnBill);
 
-        CancelledBill cb = new CancelledBill();
-        cb.setBilledBill(returnBill);
-        cb.copy(returnBill);
-        cb.setReferenceBill(returnBill.getReferenceBill());
-        cb.invertAndAssignValuesFromOtherBill(returnBill);
-        cb.setBillItems(returnBill.getBillItems());
-        cb.setBillTypeAtomic(BillTypeAtomic.RETURN_MEDICINE_INWARD_CANCELLATION);
+        CancelledBill cb = newCancelBillFor(returnBill);
         cb.setComments(comment);
         cb.setCreatedAt(new Date());
         cb.setCreater(sessionController.getLoggedUser());
@@ -667,6 +688,17 @@ public class WardPharmacyReturnToPharmacyController implements Serializable {
         }
         if (toDepartment == null) {
             JsfUtil.addErrorMessage("Select the destination pharmacy department.");
+            return;
+        }
+        if (selectedReceiveBill.getPatientEncounter() != null
+                && inwardBean.refuseChangesAfterFinalBill(selectedReceiveBill.getPatientEncounter())) {
+            // Show the latest admission on the page (in memory only; nothing is saved).
+            PatientEncounter fresh = inwardBean.reloadAdmission(selectedReceiveBill.getPatientEncounter());
+            selectedReceiveBill.setPatientEncounter(fresh);
+            if (patientEncounter != null && fresh != null && fresh.getId() != null
+                    && fresh.getId().equals(patientEncounter.getId())) {
+                patientEncounter = fresh;
+            }
             return;
         }
         if (selectedReceiveBill.getPatientEncounter() != null

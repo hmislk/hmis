@@ -58,6 +58,7 @@ public enum Privileges {
     ChangeProfessionalFee("Change Professional Fee"),
     OpdPackageBillCancel("OPD Package Bill Cancel"),
     OpdEditPatientDetails("OPD Edit Patient Details"),
+    RestrictPatientSearchToOwnRegistrations("Restrict Patient Search To Own Registrations"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Inpatient">
@@ -174,6 +175,7 @@ public enum Privileges {
     InwardPackageChange("Inward Package Change"),
     InwardEditPatientDetailsFromAdmission("Inward Edit Patient Details From Admission"),
     InwardEditPaymentDetails("Inward Edit Payment Details"),
+    InwardChangeAdmissionType("Inward Change Admission Type"),
     InwardManageAllergies("Inward Manage Allergies"),
     InwardDoctorPaymentAccess("Inward Doctor Payment Access"),
     InwardMakeDepositAccess("Inward Make Deposit Access"),
@@ -430,6 +432,7 @@ public enum Privileges {
     StoreSummery("Store Summary"),
     StoreAdministration("Store Administration"),
     PharmacyItemNameEdit("Pharmacy Item Name Edit"),
+    PharmacyItemUnretire("Pharmacy Item Un-retire"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Channel">
@@ -611,6 +614,7 @@ public enum Privileges {
     PharmacyReceiveApprove("Pharmacy Receive Approve"),
     PharmacyTransferIssueCancel("Pharmacy Transfer Issue Cancel"),
     PharmacyTransferReceiveCancel("Pharmacy Transfer Receive Cancel"),
+    PharmacyTransferRequestCancel("Pharmacy Transfer Request Cancel"),
     // Pharmacy Inpatient medication management
     InpatientMedicationManagementMenue("Inpatient Medication Management Menu"),
     PharmacyDirectIssueToBht("Pharmacy Direct Issue to BHT"),
@@ -835,6 +839,7 @@ public enum Privileges {
     ChangeMyApiKeys("Change My Api Keys"),
     ChangeReceiptPrintingPaperTypes("Change Receipt Printing Paper Types"),
     MyFinanacialTransactionManager("My Finanacial Transaction Manager"),
+    AgencyViewOwnUsers("Agency - View Users of Own Institution"),
     //</editor-fold>
 
     //<editor-fold defaultstate="collapsed" desc="Admin">
@@ -849,6 +854,8 @@ public enum Privileges {
     MergePatients("Merge Patients"),
     ManageCreditCompany("Manage Credit Company"),
     AdminFilterWithoutDepartment("Admin Filter Without Department"),
+    ReversePharmacyBhtIssue("Reverse Pharmacy BHT Issue"),
+    AdminViewAgencyUsers("Admin - View Users of Any Agency"),
     //</editor-fold>
     
     //<editor-fold defaultstate="collapsed" desc="Approval">
@@ -886,6 +893,7 @@ public enum Privileges {
     BillRefund("Bill Refund"), //</editor-fold>
     AiChat("AI Chat"),
     ClientPortalCreateAccount("Create Client Portal Account"),
+    ClientPortalApproveRegistrations("Approve Client Portal Registrations"),
     //<editor-fold defaultstate="collapsed" desc="Pharmacy Analytics Reports">
     PharmacyAnalyticsPharmacyIncomeReport("Pharmacy Analytics - Pharmacy Income Report"),
     PharmacyAnalyticsIncomeSummaryCategory("Pharmacy Analytics - Income Summary Category"),
@@ -1294,6 +1302,7 @@ public enum Privileges {
     ReportsSpecialityWiseDemograhicData("Reports Page - 3. Speciality Wise Demographic Data"),
     ReportsVisitHistory("Reports Page - 4. Visit History"),
     ManageMaintenanceWindows("Manage Maintenance Windows"),
+    ErrorLog("Error Log"),
     //</editor-fold>
     //<editor-fold defaultstate="collapsed" desc="OPD Credit Company Claims (#25847)">
     OpdCreditClaimCreate("OPD Credit Claim - Create"),
@@ -1311,6 +1320,16 @@ public enum Privileges {
     //<editor-fold defaultstate="collapsed" desc="Patient Complaints (#25886)">
     PatientComplaintHandle("Patient Complaints - Handle (view register, assign, respond, change status, close)"),
     PatientComplaintCreate("Patient Complaints - Record On-site Complaint"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Loyalty Points (#25848)">
+    LoyaltyRatesManage("Loyalty Points - Set Earning Rates"),
+    LoyaltyPatientMobileChange("Change mobile number of a patient with loyalty points"),
+    LoyaltyPointsCorrect("Loyalty Points - Correct Patient Points"),
+    LoyaltyPointsReport("Loyalty Points - Ledger and Balance Report"),
+    LabApproveBypassSampleTests("Approve bypass-sample lab reports"),
+    //</editor-fold>
+    //<editor-fold defaultstate="collapsed" desc="Lab Quality Control (#27249)">
+    LabQualityControlSetup("Lab Quality Control - Manage Control Materials, Lots and Targets"),
     //</editor-fold>
     ;
 
@@ -1385,6 +1404,8 @@ public enum Privileges {
             case LabReportEdit:
             case LabReprinting:
             case LabAutherizing:
+            case LabApproveBypassSampleTests:
+            case LabQualityControlSetup:
             case LabBillReprint:
             case LabEditPatient:
             case LabReportPrint:
@@ -1526,6 +1547,7 @@ public enum Privileges {
             case PharmacyReceiveApprove:
             case PharmacyTransferIssueCancel:
             case PharmacyTransferReceiveCancel:
+            case PharmacyTransferRequestCancel:
 
             // Retail Transactions
             case PharmacyRetailTransaction:
@@ -1605,6 +1627,7 @@ public enum Privileges {
             case PrintOriginalPoBillFromReprint:
             case PrintOriginalGrnBillFromReprint:
             case PharmacyItemNameEdit:
+            case PharmacyItemUnretire:
 
                 return "Pharmacy";
 
@@ -1791,6 +1814,7 @@ public enum Privileges {
             case InwardReportPharmacyIssueSummaryLegacy:
             case InwardEditPatientDetailsFromAdmission:
             case InwardEditPaymentDetails:
+            case InwardChangeAdmissionType:
             case InwardManageAllergies:
             case InwardDoctorPaymentAccess:
             case InwardMakeDepositAccess:
@@ -1813,7 +1837,12 @@ public enum Privileges {
             case AdminInactivePatients:
             case MergePatients:
             case ClientPortalCreateAccount:
+            case ClientPortalApproveRegistrations:
+            case AdminViewAgencyUsers:
                 return "Admin";
+
+            case AgencyViewOwnUsers:
+                return "User";
 
             case PharmacyAnalyticsPharmacyIncomeReport:
             case PharmacyAnalyticsIncomeSummaryCategory:

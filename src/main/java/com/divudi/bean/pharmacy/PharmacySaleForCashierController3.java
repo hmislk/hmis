@@ -18,6 +18,7 @@ import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SearchController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.TokenController;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.membership.MembershipSchemeController;
 import com.divudi.bean.membership.PaymentSchemeController;
@@ -910,7 +911,10 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return; // Payment method data not initialized
             }
@@ -1400,6 +1404,16 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
         } else {
             JsfUtil.addSuccessMessage("All quantities doubled (" + processedCount + " items processed)");
         }
+    }
+
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
     }
 
     private Patient savePatient() {
@@ -2953,7 +2967,7 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
                     JsfUtil.addErrorMessage("Please enter the paid amount");
                     return true;
                 }
-                if (cashPaid < getPreBill().getNetTotal()) {
+                if (!CashTenderCheck.isTenderEnough(cashPaid, getPreBill().getNetTotal())) {
                     JsfUtil.addErrorMessage("Please select tendered amount correctly");
                     return true;
                 }
@@ -3832,6 +3846,10 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
 
         // Stock validation successful - proceed with settlement using locked stocks
         try {
+            if (patientRetiredBlocksSettle()) {
+                billSettlingStarted = false;
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -4069,6 +4087,10 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -4715,6 +4737,10 @@ public class PharmacySaleForCashierController3 implements Serializable, Controll
             return;
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         calculateRatesForAllBillItemsInPreBill();

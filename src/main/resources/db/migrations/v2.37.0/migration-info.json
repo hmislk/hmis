@@ -1,0 +1,16 @@
+{
+  "version": "v2.37.0",
+  "description": "Widen AGENTHISTORY.AGENCY_ID to BIGINT when its type is not BIGINT (some databases have SMALLINT)",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-11-29",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 5,
+  "affectedTables": ["agenthistory"],
+  "affectedModules": ["Collecting Centre", "Agent"],
+  "preRequisites": [
+    "Idempotent; changes no data. Where AGENCY_ID is already BIGINT, the script does nothing.",
+    "The column change rebuilds the table. Prefer a quiet time.",
+    "Take a database backup first. There is no automatic rollback."
+  ],
+  "rollbackNotes": ["rollback.sql makes no change: narrowing the column can cut Institution ids."]
+}

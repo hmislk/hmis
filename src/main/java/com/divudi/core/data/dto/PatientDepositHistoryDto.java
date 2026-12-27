@@ -53,6 +53,7 @@ public class PatientDepositHistoryDto implements Serializable {
 
     // Creator info
     private String createrName;
+    private String comment;
 
     // Display-specific fields for list views
     private String paymentMethodLabel;
@@ -137,6 +138,37 @@ public class PatientDepositHistoryDto implements Serializable {
         this.createrName = createrName;
     }
 
+    /**
+     * Constructor for the deposit history reports, which left join the bill. A row with no bill
+     * (for example a patient merge transfer) has no bill status, so the status arrives as an
+     * Object (COALESCE in the query) and null counts as false.
+     */
+    public PatientDepositHistoryDto(Long id, Long billId, String billNumber,
+            BillTypeAtomic billTypeAtomic, Date createdAt, HistoryType historyType,
+            Long patientId, String patientName, String patientPhn,
+            Double balanceBeforeTransaction, Double balanceAfterTransaction, Double transactionValue,
+            Long departmentId, String departmentName,
+            Long siteId, String siteName,
+            Long institutionId, String institutionName,
+            Double patientDepositBalanceForSite, Double patientDepositBalanceForInstitution,
+            Double patientDepositBalanceForAllInstitutions,
+            Double allPatientsDepositBalanceForDepartment, Double allPatientsDepositBalanceForSite,
+            Double allPatientsDepositBalanceForInstitution, Double allPatientsDepositBalanceForAllInstitutions,
+            Object cancelled, Object refunded, String createrName, String comment) {
+        this(id, billId, billNumber, billTypeAtomic, createdAt, historyType,
+                patientId, patientName, patientPhn,
+                balanceBeforeTransaction, balanceAfterTransaction, transactionValue,
+                departmentId, departmentName, siteId, siteName, institutionId, institutionName,
+                patientDepositBalanceForSite, patientDepositBalanceForInstitution,
+                patientDepositBalanceForAllInstitutions,
+                allPatientsDepositBalanceForDepartment, allPatientsDepositBalanceForSite,
+                allPatientsDepositBalanceForInstitution, allPatientsDepositBalanceForAllInstitutions,
+                Boolean.TRUE.equals(cancelled), Boolean.TRUE.equals(refunded), createrName);
+        this.comment = comment;
+        this.billTypeAtomicLabel = billTypeAtomic != null ? billTypeAtomic.getLabel() : null;
+        fillTypeLabelFromHistoryType();
+    }
+
     // Constructor for latest transactions list display (minimal fields)
     // Note: Uses BillTypeAtomic enum directly since .label is not a persisted field
     public PatientDepositHistoryDto(Long id, Date createdAt, Double transactionValue,
@@ -149,6 +181,16 @@ public class PatientDepositHistoryDto implements Serializable {
         this.paymentMethodLabel = paymentMethodLabel;
         this.billTypeAtomicLabel = billTypeAtomicEnum != null ? billTypeAtomicEnum.getLabel() : null;
         this.billDeptId = billDeptId;
+    }
+
+    /**
+     * A history row with no bill (for example a patient merge transfer) has no bill type.
+     * Shows the history type then, as words (Patient Deposit Transfer).
+     */
+    public void fillTypeLabelFromHistoryType() {
+        if ((billTypeAtomicLabel == null || billTypeAtomicLabel.isEmpty()) && historyType != null) {
+            billTypeAtomicLabel = historyType.name().replaceAll("(?<=[a-z])(?=[A-Z])", " ");
+        }
     }
 
     // Getters and Setters
@@ -366,6 +408,14 @@ public class PatientDepositHistoryDto implements Serializable {
 
     public void setRefunded(boolean refunded) {
         this.refunded = refunded;
+    }
+
+    public String getComment() {
+        return comment;
+    }
+
+    public void setComment(String comment) {
+        this.comment = comment;
     }
 
     public String getCreaterName() {

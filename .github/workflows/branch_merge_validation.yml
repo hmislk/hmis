@@ -5,6 +5,7 @@ name: Branch Merge Validation
 #   - rh-local-staging accepts only development.
 #   - every other deploy branch accepts a *-hotfix branch or a QA-tested
 #     home-qa* branch.
+# Also fails every PR into a retired branch name (*-prod, *-stg, *-migrated).
 # Advisory: deploy branches have no required checks ("Deploy Branches Rules"
 # ruleset), so a failure warns but does not block the merge.
 
@@ -14,6 +15,9 @@ on:
     branches:
       - '*-production'
       - '*-staging'
+      - '**-prod'
+      - '**-stg'
+      - '**-migrated'
 
 jobs:
   check-branch:
@@ -29,7 +33,10 @@ jobs:
           SOURCE="$HEAD_BRANCH"
           TARGET="$BASE_BRANCH"
 
-          if [[ "$TARGET" == "rh-local-staging" ]]; then
+          if [[ "$TARGET" == *-prod || "$TARGET" == *-stg || "$TARGET" == *-migrated ]]; then
+            echo "❌ $TARGET is a retired branch name. Never target *-prod, *-stg or *-migrated; deploy branches are <hospital>-production / <hospital>-staging."
+            exit 1
+          elif [[ "$TARGET" == "rh-local-staging" ]]; then
             if [[ "$SOURCE" != "development" ]]; then
               echo "❌ Only development can merge to $TARGET (rh-local-staging restriction)."
               exit 1

@@ -54,7 +54,7 @@
                             <div>
                                 <div>
                                     <b>
-                                        <h:outputLabel value="#{cbi.billSession.serialNo}" style="text-transform: capitalize!important;text-align: left"></h:outputLabel>
+                                        <h:outputLabel value="#{cbi.billSession.serialNo}" style="text-transform: capitalize!important;text-align: left;font-size: 20px;font-weight: bold"></h:outputLabel>
                                     </b>
                                 </div>
                             </div>
@@ -78,10 +78,13 @@
                                        value="Online Booking from #{cc.attrs.bill.referenceBill.onlineBooking.agency.name}"
                                        ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}"
-                                       value="Online Booking from #{cc.attrs.bill.billedBill.referenceBill.onlineBooking.agency.name}"
+                                       value="Online Booking from #{cc.attrs.bill.onlineBookingForPrint.agency.name}"
                                        ></h:outputLabel>
                         
-                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.billType ne 'ChannelAgent'}" value="System Booking"></h:outputLabel>
+                        <h:outputLabel rendered="#{(cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING') and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}"
+                                       value="Online Booking from #{cc.attrs.bill.onlineBookingForPrint.agency.name}"
+                                       ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.referenceBill eq null and cc.attrs.bill.billType ne 'ChannelAgent' and not ((cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING') and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null)}" value="System Booking"></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.billType eq 'ChannelAgent' and cc.attrs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_WITH_PAYMENT'}"
                                        value="Agent Booking from #{cc.attrs.bill.creditCompany.name}"
                                        ></h:outputLabel>
@@ -99,8 +102,9 @@
                         <h:outputLabel value=":" style="width: 5mm; text-align: centerl"></h:outputLabel>
                     </td>
                     <td>
-                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}" value="#{cc.attrs.bill.patient.person.nameWithTitle}" style="text-transform: capitalize!important;" ></h:outputLabel>
-                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}" value="#{cc.attrs.bill.billedBill.referenceBill.onlineBooking.title}. #{cc.attrs.bill.billedBill.referenceBill.onlineBooking.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING' and (cc.attrs.bill.patient ne null or cc.attrs.bill.onlineBookingForPrint eq null)}" value="#{cc.attrs.bill.patient.person.nameWithTitle}" style="text-transform: capitalize!important;" ></h:outputLabel>
+                        <h:outputLabel rendered="#{(cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING') and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.title}. #{cc.attrs.bill.onlineBookingForPrint.patientName}" style="text-transform: capitalize!important;"></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}" value="#{cc.attrs.bill.onlineBookingForPrint.title}. #{cc.attrs.bill.onlineBookingForPrint.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{cc.attrs.bill.referenceBill.onlineBooking.title}. #{cc.attrs.bill.referenceBill.onlineBooking.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                     </td>
 
@@ -116,8 +120,9 @@
                         <h:outputLabel value=":" ></h:outputLabel>
                     </td>
                     <td>
-                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}" value="#{cc.attrs.bill.patient.person.phone}" ></h:outputLabel>
-                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}" value="#{cc.attrs.bill.billedBill.referenceBill.onlineBooking.phoneNo}" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING' and (cc.attrs.bill.patient ne null or cc.attrs.bill.onlineBookingForPrint eq null)}" value="#{cc.attrs.bill.patient.person.phone}" ></h:outputLabel>
+                        <h:outputLabel rendered="#{(cc.attrs.bill.billTypeAtomic ne 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT' and cc.attrs.bill.billTypeAtomic ne 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING') and cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.phoneNo}"></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_CANCELLATION_WITH_PAYMENT_ONLINE_BOOKING'}" value="#{cc.attrs.bill.onlineBookingForPrint.phoneNo}" ></h:outputLabel>
                         <h:outputLabel rendered="#{cc.attrs.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{cc.attrs.bill.referenceBill.onlineBooking.phoneNo}" ></h:outputLabel>
                     </td>
                 </tr>
@@ -125,7 +130,7 @@
                     <td>
 
                         <b>
-                            <h:outputLabel value="Consultant #{cc.attrs.bill.billItems.size()}" ></h:outputLabel>
+                            <h:outputLabel value="Consultant" ></h:outputLabel>
                         </b>
                     </td>
                     <td>
@@ -137,7 +142,6 @@
                     <td>
                         <b>
                             <ui:repeat value="#{cc.attrs.bill.billItems}" var="cbi" >
-                                <h:outputLabel value="#{cbi.billSession.id}" ></h:outputLabel>
                                 <h:outputLabel value="#{cbi.billSession.staff.person.nameWithTitle}" ></h:outputLabel>
                             </ui:repeat>
                         </b>

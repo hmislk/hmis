@@ -1,0 +1,21 @@
+{
+  "version": "v2.44.0",
+  "description": "Add PAYMENTSCHEME.FLATRATE (flat rate discount scheme)",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-05",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["paymentscheme"],
+  "affectedModules": ["Discount schemes", "OPD billing", "Pharmacy retail sale"],
+  "preRequisites": [
+    "Idempotent; changes no data. Where the column already exists, the script does nothing.",
+    "Run before deploying the build that maps PaymentScheme.flatRate."
+  ],
+  "migrationSteps": [
+    {"description": "Add the nullable FLATRATE column to PAYMENTSCHEME"}
+  ],
+  "rollbackNotes": [
+    "Stop the application, run rollback.sql, then start the previous build.",
+    "rollback.sql retires the flat rate ranges, then drops the column and the Flat Rate ticks saved on schemes."
+  ]
+}

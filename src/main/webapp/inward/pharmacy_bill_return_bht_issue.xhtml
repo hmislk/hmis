@@ -40,6 +40,7 @@
             }
         </style>
         <h:form>
+            <p:messages id="msgBhtReturn" closable="true" />
             <h:panelGroup rendered="#{!bhtIssueReturnController.printPreview}" styleClass="alignTop" >
                 <p:staticMessage
                     severity="warn"
@@ -190,6 +191,8 @@
                             var="ph" 
                             rowIndexVar="i"
                             value="#{bhtIssueReturnController.billItems}"
+                            styleClass="p-datatable-sm"
+                            stickyHeader="true"
                             id="itemList" >  
 
                             <p:column headerText="#" style="width:2em; padding: 9px;">  
@@ -248,7 +251,7 @@
                                     onfocus="this.select();">
                                     <f:ajax 
                                         event="blur" 
-                                        render="@this :#{p:resolveFirstComponentWithId('total',view).clientId}"  
+                                        render="@this :#{p:resolveFirstComponentWithId('total',view).clientId} :#{p:resolveFirstComponentWithId('msgBhtReturn',view).clientId}"  
                                         execute="@this" 
                                         listener="#{bhtIssueReturnController.onEdit(ph)}" >
                                     </f:ajax>                               

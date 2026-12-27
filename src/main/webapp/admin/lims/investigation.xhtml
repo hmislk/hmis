@@ -15,18 +15,25 @@
 
                     <p:panel id="detailPan" class="w-100">
                         <f:facet name="header" >
-                            <h:outputLabel value="Details - " ></h:outputLabel>
-                            <h:outputLabel value="Active" rendered="#{!investigationController.current.inactive}" style="color: green;"></h:outputLabel>
-                            <h:outputLabel value="Inactive" rendered="#{investigationController.current.inactive}" style="color: red;"></h:outputLabel>
-                            <p:commandButton
-                                style="float:right;" 
-                                id="btnSave" 
-                                value="Save" 
-                                class="ui-button-success"
-                                icon="fa fa-save"
-                                action="#{investigationController.saveSelected()}" 
-                                ajax="false"  >
-                            </p:commandButton>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-vial" />
+                                    <h:outputText value="Details - " />
+                                    <h:outputText value="Active" rendered="#{!investigationController.current.inactive}" styleClass="text-success fw-bold" />
+                                    <h:outputText value="Inactive" rendered="#{investigationController.current.inactive}" styleClass="text-danger fw-bold" />
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton
+                                        id="btnSave"
+                                        value="Save"
+                                        styleClass="ui-button-warning"
+                                        icon="fa fa-save"
+                                        title="Save the investigation"
+                                        action="#{investigationController.saveSelected()}"
+                                        ajax="false"  >
+                                    </p:commandButton>
+                                </div>
+                            </div>
                             <p:defaultCommand target="btnSave"/>
                         </f:facet>
 
@@ -632,6 +639,13 @@
                                         ajax="false" 
                                         action="#{investigationController.navigateToEditFormatMultiple()}" 
                                         value="Manage Format - All Items" >
+                                    </p:commandButton>
+
+                                    <p:commandButton
+                                        class="w-100"
+                                        ajax="false"
+                                        action="#{investigationConsumptionController.navigateToInvestigationConsumption()}"
+                                        value="Investigation Consumption" >
                                     </p:commandButton>
 
                                     <p:commandButton                                                 

@@ -214,15 +214,15 @@ public class PharmacyRequestForBhtController implements Serializable {
             return;
         }
 
-        if (getBatchBill().getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
+        if (inwardBean.refuseChargesOnLatestState(getBatchBill().getPatientEncounter())) {
+            getBatchBill().setPatientEncounter(inwardBean.reloadAdmission(getBatchBill().getPatientEncounter()));
             return;
         }
 
         settleBhtIssue(BillType.PharmacyBhtPre, getBatchBill().getFromDepartment(), BillNumberSuffix.PHISSUE);
 
         getBillBean().saveEncounterComponents(getPrintBill(), getBatchBill(), getSessionController().getLoggedUser());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
     }
 
@@ -238,7 +238,7 @@ public class PharmacyRequestForBhtController implements Serializable {
         settleBhtIssue(BillType.StoreBhtPre, getBatchBill().getFromDepartment(), BillNumberSuffix.PHISSUE);
 
         getBillBean().saveEncounterComponents(getPrintBill(), getBatchBill(), getSessionController().getLoggedUser());
-        getBillBean().updateBatchBill(getBatchBill());
+        getBillBean().updateSurgeryServiceBatchBillAfterSave(getBatchBill());
 
     }
 
@@ -986,13 +986,8 @@ public class PharmacyRequestForBhtController implements Serializable {
             return;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return;
         }
 
@@ -1165,13 +1160,8 @@ public class PharmacyRequestForBhtController implements Serializable {
             return true;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return true;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return true;
         }
 
@@ -2261,13 +2251,8 @@ public class PharmacyRequestForBhtController implements Serializable {
             return;
         }
 
-        if (getPatientEncounter().isDischarged()) {
-            JsfUtil.addErrorMessage("Sorry Patient is Discharged!!!");
-            return;
-        }
-
-        if (getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("Sorry this BHT was Settled !!!");
+        if (inwardBean.refuseChargesOnLatestState(getPatientEncounter())) {
+            setPatientEncounter(inwardBean.reloadAdmission(getPatientEncounter()));
             return;
         }
 

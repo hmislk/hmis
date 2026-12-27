@@ -377,79 +377,6 @@ public class CreditBean {
         return results == null ? Collections.emptyList() : results;
     }
 
-    public List<PatientEncounter> getCreditPatientEncounter(Institution institution, Date fromDate, Date toDate, PaymentMethod paymentMethod, boolean lessThan) {
-        String sql;
-        HashMap hm;
-        sql = "Select b From PatientEncounter b "
-                + " where b.retired=false ";
-//        if (lessThan) {
-//            sql += " and (abs(b.creditUsedAmount)-abs(b.creditPaidAmount)) >:val ";
-//        } else {
-//            sql += " and (abs(b.creditUsedAmount)-abs(b.creditPaidAmount)) <:val ";
-//        }
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >=:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <=:val ";
-        }
-        sql += " and b.dateOfDischarge between :frm and :to "
-                + " and b.discharged = true "
-                + " and b.paymentMethod= :pm "
-                + " and b.creditCompany=:ins  ";
-
-        hm = new HashMap();
-        hm.put("frm", fromDate);
-        hm.put("to", toDate);
-        hm.put("pm", paymentMethod);
-        hm.put("ins", institution);
-        hm.put("val", 0.01);
-
-        return (List<PatientEncounter>) getPatientEncounterFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
-    public List<PatientEncounter> getCreditPatientEncounter(Institution institution, Date fromDate, Date toDate, PaymentMethod paymentMethod, boolean lessThan,
-            Institution institutionOfDepartment, Department department, Institution site) {
-        String sql;
-        HashMap hm = new HashMap();
-
-        sql = "Select b From PatientEncounter b "
-                + " JOIN b.finalBill fb"
-                + " where b.retired=false ";
-
-        if (institutionOfDepartment != null) {
-            sql += " and fb.institution = :insd ";
-            hm.put("insd", institutionOfDepartment);
-        }
-
-        if (department != null) {
-            sql += " and fb.department = :dep ";
-            hm.put("dep", department);
-        }
-
-        if (site != null) {
-            sql += " and fb.department.site = :site ";
-            hm.put("site", site);
-        }
-
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >=:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <=:val ";
-        }
-        sql += " and b.dateOfDischarge between :frm and :to "
-                + " and b.discharged = true "
-                + " and b.paymentMethod= :pm "
-                + " and b.creditCompany=:ins  ";
-
-        hm.put("frm", fromDate);
-        hm.put("to", toDate);
-        hm.put("pm", paymentMethod);
-        hm.put("ins", institution);
-        hm.put("val", 0.01);
-
-        return (List<PatientEncounter>) getPatientEncounterFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
     public List<PatientEncounter> getCreditPatientEncounterWithFinalizedPayments(Institution institution, Date fromDate, Date toDate, PaymentMethod paymentMethod,
             Institution institutionOfDepartment, Department department, Institution site) {
         String sql;
@@ -486,76 +413,6 @@ public class CreditBean {
         hm.put("ins", institution);
 
         return (List<PatientEncounter>) getPatientEncounterFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
-    public List<Institution> getCreditCompanyFromBht(boolean lessThan, PaymentMethod paymentMethod) {
-        String sql;
-        HashMap hm;
-        sql = "Select distinct(b.creditCompany) "
-                + " From PatientEncounter b "
-                + " where b.retired=false "
-                + " and b.discharged=true "
-                + " and b.paymentMethod=:pm ";
-
-//        if (lessThan) {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)> :val ";
-//        } else {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)< :val ";
-//        }
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <:val ";
-        }
-
-        hm = new HashMap();
-        hm.put("val", 0.1);
-        hm.put("pm", paymentMethod);
-        return getInstitutionFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
-    public List<Institution> getCreditCompanyFromBht(boolean lessThan, PaymentMethod paymentMethod,
-            Institution institutionOfDepartment, Department department, Institution site) {
-        String sql;
-        HashMap hm;
-        sql = "Select distinct(b.creditCompany) "
-                + " From PatientEncounter b "
-                + " JOIN b.finalBill fb "
-                + " where b.retired=false "
-                + " and b.discharged=true "
-                + " and b.paymentMethod=:pm ";
-
-//        if (lessThan) {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)> :val ";
-//        } else {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)< :val ";
-//        }
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <:val ";
-        }
-
-        hm = new HashMap();
-
-        if (institutionOfDepartment != null) {
-            sql += " and fb.institution = :insd ";
-            hm.put("insd", institutionOfDepartment);
-        }
-
-        if (department != null) {
-            sql += " and fb.department = :dep ";
-            hm.put("dep", department);
-        }
-
-        if (site != null) {
-            sql += " and fb.department.site = :site ";
-            hm.put("site", site);
-        }
-
-        hm.put("val", 0.1);
-        hm.put("pm", paymentMethod);
-        return getInstitutionFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
     }
 
     /**
@@ -640,8 +497,8 @@ public class CreditBean {
     /**
      * JPQL for the optional payment method, institution, site and department
      * filters of the inward CC due search (#25772). Institution, department and
-     * site are read from the admission's final bill, as in
-     * getCreditCompanyFromBht; payment method from the admission.
+     * site are read from the admission's final bill; payment method from the
+     * admission.
      */
     private String inwardCCAdmissionFilters(HashMap hm, PaymentMethod paymentMethod,
             Institution institution, Institution site, Department department) {
@@ -689,79 +546,6 @@ public class CreditBean {
             hm.put("at", admissionType);
         }
         sql += inwardCCAdmissionFilters(hm, paymentMethod, institution, site, department);
-        return getInstitutionFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
-    public List<Institution> getCreditInstitutionByPatientEncounter(Date fromDate, Date toDate, PaymentMethod paymentMethod, boolean lessThan) {
-        String sql;
-        HashMap hm;
-        sql = "Select distinct(b.creditCompany)"
-                + " From PatientEncounter b "
-                + " where b.retired=false ";
-//        if (lessThan) {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount) >:val ";
-//        } else {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount) <:val ";
-//        }
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >=:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <=:val ";
-        }
-        sql += " and b.dateOfDischarge between :frm and :to "
-                + " and b.discharged = true "
-                + " and b.paymentMethod = :pm "
-                + " order by b.creditCompany.name  ";
-
-        hm = new HashMap();
-        hm.put("frm", fromDate);
-        hm.put("to", toDate);
-        hm.put("pm", paymentMethod);
-        hm.put("val", 0.01);
-
-        return (List<Institution>) getInstitutionFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
-    public List<Institution> getCreditInstitutionByPatientEncounter(Date fromDate, Date toDate, PaymentMethod paymentMethod, boolean lessThan,
-            Institution institution, Department department, Institution site) {
-        String sql;
-        HashMap<String, Object> hm = new HashMap<>();
-        sql = "Select distinct(b.creditCompany)"
-                + " From PatientEncounter b "
-                + " JOIN b.finalBill fb "
-                + " where b.retired=false ";
-
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >=:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <=:val ";
-        }
-        sql += " and b.dateOfDischarge between :frm and :to "
-                + " and b.discharged = true "
-                + " and b.paymentMethod = :pm ";
-
-        if (institution != null) {
-            sql += " and fb.institution = :insd ";
-            hm.put("insd", institution);
-        }
-
-        if (department != null) {
-            sql += " and fb.department = :dep ";
-            hm.put("dep", department);
-        }
-
-        if (site != null) {
-            sql += " and fb.department.site = :site ";
-            hm.put("site", site);
-        }
-
-        sql += " order by b.creditCompany.name";
-
-        hm.put("frm", fromDate);
-        hm.put("to", toDate);
-        hm.put("pm", paymentMethod);
-        hm.put("val", 0.01);
-
         return getInstitutionFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
     }
 
@@ -868,7 +652,42 @@ public class CreditBean {
         return getBillItemFacade().findDoubleByJpql(sql, hm);
     }
 
+    /**
+     * Recounts what has been settled against a bill and saves the result, in
+     * one transaction under a row lock on the bill, so two settlements saved at
+     * the same time cannot overwrite each other's recount (#26741). The counts
+     * are read after the lock is taken. A null cashPaid leaves cashPaid as it is.
+     *
+     * @return the saved bill, or null when the bill id is null or not found
+     */
+    public Bill recountCreditSettlementsOfBill(Long billId, Double cashPaid) {
+        if (billId == null) {
+            return null;
+        }
+        Bill bill = getBillFacade().findWithLock(billId);
+        if (bill == null) {
+            return null;
+        }
+        if (cashPaid != null) {
+            bill.setCashPaid(cashPaid);
+        }
+        // strict: a failed sum query must roll the transaction back, not save zero (#26741)
+        double settledByCompany = settledAmountByCompany(bill, true);
+        double settledByPatient = settledAmountByPatient(bill, true);
+        bill.setPaidAmount(settledByCompany + settledByPatient);
+        bill.setSettledAmountByPatient(settledByPatient);
+        bill.setSettledAmountBySponsor(settledByCompany);
+        // strict: a failed refund lookup must roll the transaction back, not count zero refunds (#26741)
+        bill.setBalance(calculateOutstandingBalance(bill, true));
+        getBillFacade().edit(bill);
+        return bill;
+    }
+
     public double getSettledAmountByCompany(Bill b) {
+        return settledAmountByCompany(b, false);
+    }
+
+    private double settledAmountByCompany(Bill b, boolean strict) {
 
         String sql = "Select sum(b.netValue)"
                 + " from BillItem b "
@@ -882,11 +701,17 @@ public class CreditBean {
         hm.put("rB", b);
         hm.put("btas", btas);
 
-        double result = getBillItemFacade().findDoubleByJpql(sql, hm);
-        return result;
+        return runSum(getBillItemFacade(), sql, hm, strict);
     }
 
     public double getSettledAmountByPatient(Bill b) {
+        return settledAmountByPatient(b, false);
+    }
+
+    private double settledAmountByPatient(Bill b, boolean strict) {
+        if (b == null || b.getId() == null) {
+            return 0.0;
+        }
         String sql = "Select sum(b.netValue)"
                 + " from BillItem b "
                 + " where b.retired=false "
@@ -896,10 +721,80 @@ public class CreditBean {
         List<BillTypeAtomic> btas = BillTypeAtomic.findByCountedServiceType(CountedServiceType.CREDIT_SETTLE_BY_PATIENT);
         hm.put("rB", b);
         hm.put("btas", btas);
-        return getBillItemFacade().findDoubleByJpql(sql, hm);
+        double itemSum = runSum(getBillItemFacade(), sql, hm, strict);
+        // OPD patient receipts are Bills (no settle BillItem) that point at the settled bill (#26739).
+        String receiptJpql = "select sum(r.netTotal) from Bill r"
+                + " where r.retired=false and r.cancelled=false"
+                + " and r.referenceBill.id=:bid"
+                + " and r.billTypeAtomic=:bta"
+                + " and exists (select p.id from Payment p where p.bill.id = r.id and p.retired = false)";
+        HashMap<String, Object> rp = new HashMap<>();
+        rp.put("bid", b.getId());
+        rp.put("bta", BillTypeAtomic.CREDIT_SETTLE_FOR_OPD_SERVICES_BY_PATIENT);
+        double receiptSum = runSum(getBillFacade(), receiptJpql, rp, strict);
+        return combineSettledAmounts(itemSum, receiptSum);
+    }
+
+    // strict: findSingleResultByJpql throws on a query error (null = empty sum = 0); not strict: findDoubleByJpql swallows errors and returns 0.
+    private static double runSum(com.divudi.core.facade.AbstractFacade<?> facade, String jpql, Map<String, Object> params, boolean strict) {
+        if (!strict) {
+            return facade.findDoubleByJpql(jpql, params);
+        }
+        Double d = facade.findSingleResultByJpql(jpql, params);
+        return d == null ? 0.0 : d;
+    }
+
+    static double combineSettledAmounts(double itemSum, double receiptSum) {
+        return itemSum + receiptSum;
+    }
+
+    /**
+     * What has been settled against a set of credit commitment bills: the
+     * receipt items that point at any of them, of the given counted service
+     * type (company or patient settlement), net of cancels (a cancel item
+     * carries the negative). Used to count what one credit company has paid
+     * across every version of an admission's final bill (#26163).
+     */
+    public double getSettledAmountOnCommitments(List<Long> commitmentIds, CountedServiceType type) {
+        if (commitmentIds == null || commitmentIds.isEmpty() || type == null) {
+            return 0.0;
+        }
+        String sql = "Select sum(b.netValue)"
+                + " from BillItem b "
+                + " where b.retired=false "
+                + " and b.referenceBill.id in :ids "
+                + " and b.bill.billTypeAtomic in :btas ";
+        HashMap<String, Object> hm = new HashMap<>();
+        hm.put("ids", commitmentIds);
+        hm.put("btas", BillTypeAtomic.findByCountedServiceType(type));
+        return getBillItemFacade().findDoubleByJpql(sql, hm, TemporalType.TIMESTAMP);
+    }
+
+    /**
+     * The outstanding balance of a credit bill, computed from scratch so it
+     * never depends on earlier values: |netTotal + vat| less paid, refunded
+     * and written off, never below 0. The one formula for the company receipt,
+     * its cancel and the post final share recount (#26159).
+     */
+    public double calculateOutstandingBalance(Bill b) {
+        return calculateOutstandingBalance(b, false);
+    }
+
+    private double calculateOutstandingBalance(Bill b, boolean strict) {
+        if (b == null) {
+            return 0.0;
+        }
+        double billTotal = Math.abs(b.getNetTotal() + b.getVat());
+        double refund = Math.abs(getRefundAmount(b, strict));
+        return Math.max(0.0, billTotal - (b.getPaidAmount() + refund + b.getWrittenOffAmount()));
     }
 
     public double getRefundAmount(Bill b) {
+        return getRefundAmount(b, false);
+    }
+
+    // strict: a failed lookup (null id list) throws, so the caller's transaction rolls back; not strict: it counts as no refunds.
+    private double getRefundAmount(Bill b, boolean strict) {
         // Finds the refund/cancellation bills linked to a bill, handling different structures:
         // 1. Direct refunds: rb.billedBill = b
         // 2. Via billedBill.referenceBill: rb.billedBill.referenceBill = b (pharmacy/other bills)
@@ -928,6 +823,8 @@ public class CreditBean {
             List<Long> ids = getBillFacade().findLongList(jpql, params);
             if (ids != null) {
                 refundBillIds.addAll(ids);
+            } else if (strict) {
+                throw new IllegalStateException("Refund lookup failed for bill id " + b.getId());
             }
         }
         if (refundBillIds.isEmpty()) {
@@ -936,8 +833,8 @@ public class CreditBean {
 
         HashMap sumParams = new HashMap();
         sumParams.put("ids", new ArrayList<>(refundBillIds));
-        return getBillItemFacade().findDoubleByJpql(
-                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams);
+        return runSum(getBillItemFacade(),
+                "Select sum(rb.netTotal+rb.vat) From Bill rb where rb.id in :ids", sumParams, strict);
     }
 
     public Object[] getRefundAmounts(Bill b) {
@@ -1329,75 +1226,6 @@ public class CreditBean {
         hm.put("tps", Arrays.asList(BillType.PharmacyWholeSale, BillType.PharmacySale));
         return getBillFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
 
-    }
-
-    public List<PatientEncounter> getCreditPatientEncounters(Institution institution, boolean lessThan, PaymentMethod paymentMethod) {
-        String sql;
-        HashMap hm = new HashMap();
-        sql = "Select b From PatientEncounter b "
-                + " where b.retired=false "
-                + " and b.discharged=true "
-                + " and b.paymentMethod=:pm "
-                + " and (b.creditCompany=:ins ) ";
-
-//        if (lessThan) {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)> :val ";
-//        } else {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)< :val ";
-//        }
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <:val ";
-        }
-
-        hm.put("val", 0.1);
-        hm.put("ins", institution);
-        hm.put("pm", paymentMethod);
-        return getPatientEncounterFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
-    }
-
-    public List<PatientEncounter> getCreditPatientEncounters(Institution institution, boolean lessThan, PaymentMethod paymentMethod,
-            Institution institutionOfDepartment, Department department, Institution site) {
-        String sql;
-        HashMap hm = new HashMap();
-        sql = "Select b From PatientEncounter b "
-                + " JOIN b.finalBill fb"
-                + " where b.retired=false "
-                + " and b.discharged=true "
-                + " and b.paymentMethod=:pm "
-                + " and (b.creditCompany=:ins ) ";
-
-//        if (lessThan) {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)> :val ";
-//        } else {
-//            sql += " and abs(b.creditUsedAmount)-abs(b.creditPaidAmount)< :val ";
-//        }
-        if (lessThan) {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) >:val ";
-        } else {
-            sql += " and (abs(b.finalBill.netTotal)-(abs(b.creditPaidAmount)+abs(b.finalBill.paidAmount))) <:val ";
-        }
-
-        if (institutionOfDepartment != null) {
-            sql += " and fb.institution = :insd ";
-            hm.put("insd", institutionOfDepartment);
-        }
-
-        if (department != null) {
-            sql += " and fb.department = :dep ";
-            hm.put("dep", department);
-        }
-
-        if (site != null) {
-            sql += " and fb.department.site = :site ";
-            hm.put("site", site);
-        }
-
-        hm.put("val", 0.1);
-        hm.put("ins", institution);
-        hm.put("pm", paymentMethod);
-        return getPatientEncounterFacade().findByJpql(sql, hm, TemporalType.TIMESTAMP);
     }
 
     public List<Institution> getDealorFromBills(Date frmDate, Date toDate, List<BillType> billTypes) {

@@ -244,22 +244,23 @@ public class DepartmentApi {
             }
 
             // Validate path id against payload id if present
-            if (request.getId() != null && !request.getId().equals(id)) {
-                return errorResponse("Path id and payload id mismatch", 400);
+            String idError = UpdateEndpointHelper.validateAndBindPathId(id, request.getId(), request::setId);
+            if (idError != null) {
+                return errorResponse(idError, 400);
             }
 
-            // Set id from path parameter
-            request.setId(id);
+            // Checked here because the EJB wraps runtime exceptions, which would return 500 (#26747)
+            String codeError = UpdateEndpointHelper.validateOptionalCode(request.getDepartmentCode(), "departmentCode");
+            if (codeError != null) {
+                return errorResponse(codeError, 400);
+            }
 
             // Update department
             DepartmentResponseDTO response = departmentService.updateDepartment(id, request, user);
             return successResponse(response);
 
         } catch (Exception e) {
-            if (e.getMessage().contains("not found")) {
-                return errorResponse(e.getMessage(), 404);
-            }
-            return errorResponse("An error occurred: " + e.getMessage(), 500);
+            return UpdateEndpointHelper.handleUpdateException(e, this::errorResponse, false);
         }
     }
 
@@ -641,7 +642,7 @@ public class DepartmentApi {
     /**
      * Create error response following PharmacyAdjustmentApi pattern
      */
-    private Response errorResponse(String message, int code) {
+    Response errorResponse(String message, int code) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "error");
         response.put("code", code);
@@ -652,7 +653,7 @@ public class DepartmentApi {
     /**
      * Create success response following PharmacyAdjustmentApi pattern
      */
-    private Response successResponse(Object data) {
+    Response successResponse(Object data) {
         Map<String, Object> response = new HashMap<>();
         response.put("status", "success");
         response.put("code", 200);

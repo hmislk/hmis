@@ -17,6 +17,7 @@ import com.divudi.bean.common.PriceMatrixController;
 import com.divudi.bean.common.SearchController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.TokenController;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.membership.MembershipSchemeController;
 import com.divudi.bean.membership.PaymentSchemeController;
@@ -482,7 +483,10 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
             if (arrSize == 0) {
                 return;
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return;
             }
@@ -692,6 +696,16 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
 
         calTotal();
         editingQty = null;
+    }
+
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
     }
 
     private Patient savePatient() {
@@ -1723,7 +1737,7 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
                     JsfUtil.addErrorMessage("Please enter the paid amount");
                     return true;
                 }
-                if (cashPaid < getPreBill().getNetTotal()) {
+                if (!CashTenderCheck.isTenderEnough(cashPaid, getPreBill().getNetTotal())) {
                     JsfUtil.addErrorMessage("Please select tendered amount correctly");
                     return true;
                 }
@@ -2329,6 +2343,10 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return null;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -2540,6 +2558,10 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -2815,6 +2837,9 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
         List<Payment> ps = new ArrayList<>();
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             for (ComponentDetail cd : getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails()) {
+                if (cd.getPaymentMethod() == null) {
+                    continue; // empty row: no method chosen, nothing to pay
+                }
                 Payment p = new Payment();
                 p.setBill(bill);
                 p.setInstitution(getSessionController().getInstitution());
@@ -3171,6 +3196,10 @@ public class PharmacySaleController1 implements Serializable, ControllerWithPati
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         if (errorCheckForSaleBill()) {

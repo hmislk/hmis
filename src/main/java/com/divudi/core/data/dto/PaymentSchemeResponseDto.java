@@ -19,6 +19,7 @@ public class PaymentSchemeResponseDto {
     private boolean pregnantMotherRequired;
     private boolean retired;
     private int orderNo;
+    private Double minimumBillValue;
 
     public Long getId() { return id; }
     public void setId(Long id) { this.id = id; }
@@ -70,4 +71,7 @@ public class PaymentSchemeResponseDto {
 
     public int getOrderNo() { return orderNo; }
     public void setOrderNo(int orderNo) { this.orderNo = orderNo; }
+
+    public Double getMinimumBillValue() { return minimumBillValue; }
+    public void setMinimumBillValue(Double minimumBillValue) { this.minimumBillValue = minimumBillValue; }
 }

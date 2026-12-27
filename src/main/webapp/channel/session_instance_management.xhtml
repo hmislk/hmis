@@ -22,18 +22,22 @@
 
                         <p:panel>
                             <f:facet name="header">
-                                <div class="d-flex justify-content-between align-items-center">
-                                    <div>
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <div class="d-flex align-items-center gap-2">
                                         <h:outputText styleClass="fa-solid fa-stethoscope"/>
-                                        <h:outputText class="mx-4" value="Channel Schedule Management" />
+                                        <h:outputText value="Channel Session Management" />
                                     </div>
-                                    <p:commandButton value="Go To Channel Booking View"
-                                                     icon="fa-solid fa-location-arrow"
-                                                     class="ui-button-secondary"
-                                                     rendered="#{webUserController.hasPrivilege('ChannellingChannelBooking')}"
-                                                     action="/channel/channel_booking"
-                                                     immediate="true"
-                                                     ajax="false"  />
+                                    <div class="d-flex align-items-center gap-2">
+                                        <p:commandButton value="Go To Channel Booking View"
+                                                         icon="fa-solid fa-location-arrow"
+                                                         title="Open the channel booking screen"
+                                                         styleClass="ui-button-info ui-button-outlined"
+                                                         rendered="#{webUserController.hasPrivilege('ChannellingChannelBooking')}"
+                                                         action="/channel/channel_booking"
+                                                         immediate="true"
+                                                         ajax="false"  />
+                                    </div>
+                                    <div></div>
                                 </div>
                             </f:facet>
                             <div class="row">
@@ -167,17 +171,19 @@
                                 <div class="col-6">
                                     <p:panel id="gpDetail" >  
                                         <f:facet name="header">
-                                            <h:outputText styleClass="fa-solid fa-calendar-week"/>
-                                            <h:outputText class="mx-4" value="Session Details" />
+                                            <div class="d-flex justify-content-between align-items-center w-100">
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <h:outputText styleClass="fa-solid fa-calendar-week"/>
+                                                    <h:outputText value="Session Instance Details" />
+                                                </div>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <p:commandButton ajax="false" id="btnSave" value="Save"
+                                                                     title="Save this session instance"
+                                                                     action="#{channelScheduleController.saveNewSessioninstance()}"
+                                                                     styleClass="ui-button-success" style="min-width:120px" icon="fas fa-save" />
+                                                </div>
+                                            </div>
                                         </f:facet>
-                                        <h:panelGrid columns="3" class="d-flex justify-content-end my-1">
-                                            <p:commandButton ajax="false" id="btnSave" value="Save"
-                                                             action="#{channelScheduleController.saveNewSessioninstance()}"
-                                                             class="ui-button-warning" icon="fas fa-save" >
-
-                                            </p:commandButton>
-
-                                        </h:panelGrid>
 
 
 
@@ -341,14 +347,14 @@
 
 
                                                 <h:panelGrid columns="1">
-                                                    <p:dataTable value="#{channelScheduleController.itemFees}" var="i" >
+                                                    <p:dataTable value="#{channelScheduleController.itemFees}" var="i" styleClass="p-datatable-sm" emptyMessage="No fees" >
                                                         <p:column headerText="Name">
                                                             <h:outputLabel value="#{i.name}"/> 
                                                         </p:column>
                                                         <p:column headerText="Fee Type">
                                                             #{i.feeType.label}
                                                         </p:column>
-                                                        <p:column headerText="For for">
+                                                        <p:column headerText="Applies To">
                                                             <h:outputLabel rendered="#{i.speciality.name ne null}" value="#{i.speciality.name} - "></h:outputLabel>
 
                                                             <h:outputLabel rendered="#{i.staff.person.name ne null}"  value=" #{i.staff.person.name}"></h:outputLabel>
@@ -364,7 +370,7 @@
                                                         <p:column headerText="Local Fee">
                                                             <p:inputText value="#{i.fee}" style="width: 100px!important;"/>
                                                         </p:column>
-                                                        <p:column headerText="Foriegn Fee">
+                                                        <p:column headerText="Foreign Fee">
                                                             <p:inputText value="#{i.ffee}" style="width: 100px!important;"/>
                                                         </p:column>
                                                     </p:dataTable>
@@ -416,6 +422,9 @@
                                                         <p:commandButton 
                                                             id="btnAddAdditionalItem"
                                                             value="Add Item to Session" 
+                                                            title="Add this item to the session"
+                                                            icon="fa fa-plus"
+                                                            styleClass="ui-button-success" 
                                                             process="btnAddAdditionalItem acAdditionalItem"
                                                             update=":form:msg acAdditionalItem tblAdditionalItems"
                                                             action="#{channelScheduleController.addAdditionalItems()}" >
@@ -426,6 +435,8 @@
                                                 <p:dataTable 
                                                     id="tblAdditionalItems"
                                                     value="#{channelScheduleController.additionalItemsAddedForCurrentSession}" 
+                                                    styleClass="p-datatable-sm"
+                                                    emptyMessage="No additional items"
                                                     var="ii" 
                                                     rowKey="#{ii.id}">
                                                     <p:column headerText="Item">
@@ -435,6 +446,9 @@
                                                         <p:commandButton 
                                                             id="btnRemoveAdditionalItem" 
                                                             value="Remove" 
+                                                            title="Remove this item"
+                                                            icon="fa fa-trash"
+                                                            styleClass="ui-button-danger ui-button-outlined" 
                                                             process="btnRemoveAdditionalItem" 
                                                             update="tblAdditionalItems"
                                                             action="#{channelScheduleController.removeAdditionalItems()}" >

@@ -72,6 +72,19 @@ public class AnalyzerInvestigationCountController implements Serializable {
     public AnalyzerInvestigationCountController() {
     }
 
+    /**
+     * Open the report with no previous results or filters. The dates go back
+     * to their defaults (start of month to end of today).
+     */
+    public String navigateToReport() {
+        items = null;
+        totalCount = null;
+        machine = null;
+        fromDate = null;
+        toDate = null;
+        return "/reportLab/investigation_counts?faces-redirect=true";
+    }
+
     public void createAnalyzerInvestigationCounts() {
         items = new ArrayList<>();
         totalCount = 0L;

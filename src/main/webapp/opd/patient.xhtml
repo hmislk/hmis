@@ -166,6 +166,12 @@
                                                         <h:outputText value="#{patientController.current.phoneNumberStringTransient}"/>
                                                     </h:panelGroup>
 
+                                                    <h:panelGroup id="loyaltyBalancePanel" rendered="#{patientController.loyaltyBalanceVisible}" layout="block" styleClass="mb-3">
+                                                        <strong class="text-muted">Patient Points:</strong><br/>
+                                                        <i class="pi pi-star mr-2"></i>
+                                                        <h:outputText id="loyaltyBalance" value="#{patientController.loyaltyBalanceText}"/>
+                                                    </h:panelGroup>
+
                                                     <h:panelGroup rendered="#{not empty patientController.current.person.mobile}" layout="block" styleClass="mb-3">
                                                         <strong class="text-muted">Mobile:</strong><br/>
                                                         <i class="pi pi-mobile mr-2"></i>

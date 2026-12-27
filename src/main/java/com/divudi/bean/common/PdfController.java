@@ -420,8 +420,8 @@ public class PdfController {
 
         double netTotal = bill.getNetTotal();
         double paidAmount = bill.getPaidAmount();
-        double paidByCreditCompany = pe.getPaidByCreditCompany();
-        double dueForCreditCompany = netTotal - paidAmount - paidByCreditCompany;
+        // The final bill's paid amount already counts credit company receipts (#26152).
+        double dueForCreditCompany = netTotal - paidAmount;
 
         sb.append("<div class='section' style='page-break-inside:avoid;'><h3>Credit Company Letter</h3>");
         if (creditCompany.getName() != null) {
@@ -556,7 +556,8 @@ public class PdfController {
                     // Convert CSS top position to PDF coordinate (from bottom)
                     float yPosition = pageHeight - top;
 
-                    if (containsHtml(value)) {
+                    // The text of a result comes from outside: it is never read as HTML
+                    if (containsHtml(value) && prv.getTextWithoutNumber().isEmpty()) {
                         // Handling of HTML content at specific positions requires additional code
                         System.out.println("HTML content detected, adding to document.");
 
@@ -1225,6 +1226,9 @@ public class PdfController {
             case "InwardPayments":
             case "InwardPaymentsCancel":
             case "InwardPaymentsRefund":
+            case "ChannelBookingsWithPayment":
+            case "ChannelBookingsCancellation":
+            case "ChannelBookingsRefunds":
                 populateTableForopdServiceBilled(document, addingBundle);
                 break;
             case "pharmacyServiceCancellations":

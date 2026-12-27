@@ -1,0 +1,42 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<ui:composition xmlns="http://www.w3.org/1999/xhtml"
+                xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+                xmlns:h="http://xmlns.jcp.org/jsf/html"
+                xmlns:p="http://primefaces.org/ui"
+                xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <!-- One archive run result (ArchiveResult), for the StockHistory and ItemBatch archive pages (#26893).
+         Params: archiveResult (ArchiveResult, may be null), emptyText (shown when archiveResult is null). -->
+
+    <h:outputText value="#{emptyText}" rendered="#{archiveResult eq null}" />
+    <p:panelGrid columns="2" layout="tabular" class="w-100" rendered="#{archiveResult ne null}">
+        <h:outputLabel value="Started" />
+        <h:outputText value="#{archiveResult.startedAt}">
+            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+        </h:outputText>
+
+        <h:outputLabel value="Ended" />
+        <h:outputText value="#{archiveResult.endedAt}">
+            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+        </h:outputText>
+
+        <h:outputLabel value="Duration (ms)" />
+        <h:outputText value="#{archiveResult.durationMillis}" />
+
+        <h:outputLabel value="Candidates" />
+        <h:outputText value="#{archiveResult.candidateCount}" />
+
+        <h:outputLabel value="Archived" />
+        <h:outputText value="#{archiveResult.archivedCount}" />
+
+        <h:outputLabel value="Batches Run" />
+        <h:outputText value="#{archiveResult.batchesRun}" />
+
+        <h:outputLabel value="Reached Batch Limit" />
+        <h:outputText value="#{archiveResult.reachedBatchLimit ? 'Yes' : 'No'}" />
+
+        <h:outputLabel value="Message" />
+        <h:outputText value="#{archiveResult.message}" />
+    </p:panelGrid>
+</ui:composition>

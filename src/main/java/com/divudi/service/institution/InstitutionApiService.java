@@ -160,12 +160,22 @@ public class InstitutionApiService implements Serializable {
             throw new Exception("Institution ID is required");
         }
 
-        if (request == null || !request.isValid()) {
-            throw new Exception("Valid update request is required");
+        if (request == null) {
+            throw new IllegalArgumentException("Valid update request is required");
         }
+        UpdateRequestIdHelper.applyAndValidate(id, request.getId(), request::setId, request::isValid);
 
         if (user == null) {
             throw new Exception("User is required for updating institution");
+        }
+
+        // Reject a blank institutionCode before any field is changed
+        String newInstitutionCode = null;
+        if (request.getInstitutionCode() != null) {
+            newInstitutionCode = request.getInstitutionCode().trim();
+            if (newInstitutionCode.isEmpty()) {
+                throw new IllegalArgumentException("institutionCode cannot be empty");
+            }
         }
 
         Institution institution = loadAndValidateInstitution(id);
@@ -177,6 +187,11 @@ public class InstitutionApiService implements Serializable {
 
         if (request.getCode() != null && !request.getCode().trim().isEmpty()) {
             institution.setCode(request.getCode());
+        }
+
+        // Code used in new bill numbers (issue #26747)
+        if (newInstitutionCode != null) {
+            institution.setInstitutionCode(newInstitutionCode);
         }
 
         if (request.getInstitutionType() != null) {
@@ -406,6 +421,7 @@ public class InstitutionApiService implements Serializable {
         response.setId(institution.getId());
         response.setName(institution.getName());
         response.setCode(institution.getCode());
+        response.setInstitutionCode(institution.resolveInstitutionCode());
         response.setInstitutionType(institution.getInstitutionType());
         response.setAddress(institution.getAddress());
         response.setPhone(institution.getPhone());

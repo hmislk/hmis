@@ -77,6 +77,7 @@ config cache (`loadApplicationOptions()`) so the change takes effect without a
 restart. The option must already exist (this endpoint does not create new keys;
 returns 404 otherwise). The change is recorded in the server log as a
 `CONFIG_UPDATED` audit entry (user, key, old value, new value, timestamp).
+Every change made through this API (this endpoint and all `set*` endpoints) is also audited, as in the admin page: one audit event with key, old and new value, the key owner and the client address. Secret values are masked.
 `value` may be a JSON string (`"true"`) or a raw JSON scalar (`true`, `5`);
 it is persisted as a string. Returns the updated `{key, type, scope, value}`.
 

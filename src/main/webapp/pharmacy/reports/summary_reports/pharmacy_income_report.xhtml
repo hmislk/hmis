@@ -239,7 +239,7 @@
                         <p:dataTable
                                 id="tbl"
                                 style="padding: 0px!important; margin: 0px!important; font-size: #{pharmacySummaryReportController.fontSizeForScreen}!important;"
-                                styleClass="ui-datatable-borderless ui-datatable-sm compact-datatable"
+                                styleClass="ui-datatable-borderless ui-datatable-sm p-datatable-sm compact-datatable"
                                 value="#{pharmacySummaryReportController.bundle.rows}" var="row"
                                 paginator="true"
                                 rows="#{pharmacySummaryReportController.rowsPerPageForScreen}"
@@ -365,6 +365,20 @@
                                 <f:facet name="footer">
                                     <h:outputText
                                             value="#{pharmacySummaryReportController.bundle.summaryRow.eWalletValue}"
+                                            style="padding: 0px!important; margin: 0px!important; font-weight: bold">
+                                        <f:convertNumber pattern="#,##0.00"/>
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+                            <p:column headerText="Online Settlement" width="10em" class="text-end"
+                                      style="padding: 0px!important; margin: 0px!important;"
+                                      rendered="#{userSettingsController.pharmacyIncomeReportOnlineSettlementVisible}">
+                                <h:outputText value="#{row.onlineSettlementValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText
+                                            value="#{pharmacySummaryReportController.bundle.summaryRow.onlineSettlementValue}"
                                             style="padding: 0px!important; margin: 0px!important; font-weight: bold">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
@@ -612,6 +626,12 @@
                                         <h:outputLabel for="chkEWallet" value="eWallet" styleClass="ms-1" />
                                     </div>
                                     <div class="d-flex align-items-center">
+                                        <h:selectBooleanCheckbox id="chkOnlineSettlement" value="#{userSettingsController.pharmacyIncomeReportOnlineSettlementVisible}">
+                                            <f:ajax render="tbl" />
+                                        </h:selectBooleanCheckbox>
+                                        <h:outputLabel for="chkOnlineSettlement" value="Online Settlement" styleClass="ms-1" />
+                                    </div>
+                                    <div class="d-flex align-items-center">
                                         <h:selectBooleanCheckbox id="chkVoucher" value="#{userSettingsController.pharmacyIncomeReportVoucherVisible}">
                                             <f:ajax render="tbl" />
                                         </h:selectBooleanCheckbox>
@@ -717,7 +737,7 @@
                         <p:dataTable
                                 id="tblBillType"
                                 style="padding: 0px!important; margin: 0px!important; font-size: #{pharmacySummaryReportController.fontSizeForScreen}!important;"
-                                styleClass="ui-datatable-borderless ui-datatable-sm compact-datatable"
+                                styleClass="ui-datatable-borderless ui-datatable-sm p-datatable-sm compact-datatable"
                                 value="#{pharmacySummaryReportController.bundle.rows}" var="row"
                                 paginator="true"
                                 rows="#{pharmacySummaryReportController.rowsPerPageForScreen}"
@@ -810,6 +830,19 @@
                                 <f:facet name="footer">
                                     <h:outputText
                                             value="#{pharmacySummaryReportController.bundle.summaryRow.eWalletValue}"
+                                            style="padding: 0px!important; margin: 0px!important; font-weight: bold">
+                                        <f:convertNumber pattern="#,##0.00"/>
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+                            <p:column headerText="Online Settlement" width="10em" class="text-end"
+                                      style="padding: 0px!important; margin: 0px!important;">
+                                <h:outputText value="#{row.onlineSettlementValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText
+                                            value="#{pharmacySummaryReportController.bundle.summaryRow.onlineSettlementValue}"
                                             style="padding: 0px!important; margin: 0px!important; font-weight: bold">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
@@ -1009,7 +1042,7 @@
                         <p:dataTable
                                 id="tblGroupedByDiscountAndAdmission"
                                 style="padding: 0px!important; margin: 0px!important; font-size: #{pharmacySummaryReportController.fontSizeForScreen}!important;"
-                                styleClass="ui-datatable-borderless ui-datatable-sm compact-datatable"
+                                styleClass="ui-datatable-borderless ui-datatable-sm p-datatable-sm compact-datatable"
                                 value="#{pharmacySummaryReportController.bundle.rows}" var="row"
                                 paginator="true"
                                 rows="#{pharmacySummaryReportController.rowsPerPageForScreen}"
@@ -1099,6 +1132,19 @@
                                 <f:facet name="footer">
                                     <h:outputText
                                             value="#{pharmacySummaryReportController.bundle.summaryRow.eWalletValue}"
+                                            style="padding: 0px!important; margin: 0px!important; font-weight: bold">
+                                        <f:convertNumber pattern="#,##0.00"/>
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+                            <p:column headerText="Online Settlement" width="10em" class="text-end"
+                                      style="padding: 0px!important; margin: 0px!important;">
+                                <h:outputText value="#{row.onlineSettlementValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText
+                                            value="#{pharmacySummaryReportController.bundle.summaryRow.onlineSettlementValue}"
                                             style="padding: 0px!important; margin: 0px!important; font-weight: bold">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>
@@ -1298,7 +1344,7 @@
                         <p:dataTable
                                 id="tblGroupedByBillTypeAndDiscountAdmission"
                                 style="padding: 0px!important; margin: 0px!important; font-size: #{pharmacySummaryReportController.fontSizeForScreen}!important;"
-                                styleClass="ui-datatable-borderless ui-datatable-sm compact-datatable"
+                                styleClass="ui-datatable-borderless ui-datatable-sm p-datatable-sm compact-datatable"
                                 value="#{pharmacySummaryReportController.bundle.rows}" var="row"
                                 paginator="true"
                                 rows="#{pharmacySummaryReportController.rowsPerPageForScreen}"
@@ -1348,6 +1394,19 @@
                                 <f:facet name="footer">
                                     <h:outputText
                                             value="#{pharmacySummaryReportController.bundle.summaryRow.chequeValue}"
+                                            style="padding: 0px!important; margin: 0px!important; font-weight: bold">
+                                        <f:convertNumber pattern="#,##0.00"/>
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+                            <p:column headerText="Online Settlement" width="10em" class="text-end"
+                                      style="padding: 0px!important; margin: 0px!important;">
+                                <h:outputText value="#{row.onlineSettlementValue}">
+                                    <f:convertNumber pattern="#,##0.00"/>
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText
+                                            value="#{pharmacySummaryReportController.bundle.summaryRow.onlineSettlementValue}"
                                             style="padding: 0px!important; margin: 0px!important; font-weight: bold">
                                         <f:convertNumber pattern="#,##0.00"/>
                                     </h:outputText>

@@ -1,0 +1,456 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+        "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+<h:body>
+    <ui:composition template="/reports/index.xhtml">
+        <ui:define name="subcontent">
+            <h:form id="frm">
+                <p:panel id="pnlReport">
+                    <f:facet name="header">
+                        <h:outputText styleClass="fa-solid fa-user-doctor me-2"/>
+                        <h:outputText value="Number of Tests Done by Individuals (MLT)"/>
+                    </f:facet>
+
+                    <!-- Filters: 8-column grid, three label/input pairs per row -->
+                    <h:panelGrid columns="8" styleClass="w-100 form-grid"
+                                 columnClasses="label-icon-column, input-column">
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf073;" styleClass="fa me-2"/>
+                            <p:outputLabel value="From" for="fromDate" class="mx-3"/>
+                        </h:panelGroup>
+                        <p:calendar id="fromDate"
+                                    styleClass="w-100"
+                                    inputStyleClass="w-100 form-control"
+                                    value="#{labTestsByIndividualReportController.fromDate}"
+                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+
+                        <p:spacer width="50"/>
+
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf073;" styleClass="fa me-2"/>
+                            <p:outputLabel value="To" for="toDate" class="mx-3"/>
+                        </h:panelGroup>
+                        <p:calendar id="toDate"
+                                    styleClass="w-100"
+                                    inputStyleClass="w-100 form-control"
+                                    value="#{labTestsByIndividualReportController.toDate}"
+                                    navigator="false"
+                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+
+                        <p:spacer width="50"/>
+                        <p:spacer width="50"/>
+                        <p:spacer width="50"/>
+
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf19c;" styleClass="fa me-2"/>
+                            <p:outputLabel value="Institution" for="cmbIns" class="mx-3"/>
+                        </h:panelGroup>
+                        <p:selectOneMenu id="cmbIns"
+                                         styleClass="w-100 form-control"
+                                         value="#{labTestsByIndividualReportController.institution}"
+                                         filter="true" filterMatchMode="contains">
+                            <f:selectItem itemLabel="All Institutions"/>
+                            <f:selectItems value="#{institutionController.companies}" var="ins"
+                                           itemLabel="#{ins.name}" itemValue="#{ins}"/>
+                            <p:ajax process="cmbIns" update="cmbDept"/>
+                        </p:selectOneMenu>
+
+                        <p:spacer/>
+
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf3c5;" styleClass="fa me-2"/>
+                            <p:outputLabel value="Site" for="siteMenu" class="mx-3"/>
+                        </h:panelGroup>
+                        <p:selectOneMenu id="siteMenu"
+                                         styleClass="w-100 form-control"
+                                         value="#{labTestsByIndividualReportController.site}"
+                                         filter="true" filterMatchMode="contains">
+                            <f:selectItem itemLabel="All Sites"/>
+                            <f:selectItems value="#{institutionController.sites}" var="s"
+                                           itemLabel="#{s.name}" itemValue="#{s}"/>
+                            <p:ajax process="siteMenu" update="cmbDept"/>
+                        </p:selectOneMenu>
+
+                        <p:spacer/>
+
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf0e8;" styleClass="fa me-2"/>
+                            <h:outputLabel value="Department" class="mx-3"/>
+                        </h:panelGroup>
+                        <h:panelGroup id="cmbDept">
+                            <p:selectOneMenu rendered="#{labTestsByIndividualReportController.institution eq null and labTestsByIndividualReportController.site eq null}"
+                                             styleClass="w-100 form-control"
+                                             value="#{labTestsByIndividualReportController.department}"
+                                             filter="true" filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite()}"
+                                               var="d" itemLabel="#{d.name}" itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                            <p:selectOneMenu rendered="#{labTestsByIndividualReportController.institution eq null and labTestsByIndividualReportController.site ne null}"
+                                             styleClass="w-100 form-control"
+                                             value="#{labTestsByIndividualReportController.department}"
+                                             filter="true" filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(labTestsByIndividualReportController.site)}"
+                                               var="d" itemLabel="#{d.name}" itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                            <p:selectOneMenu rendered="#{labTestsByIndividualReportController.institution ne null and labTestsByIndividualReportController.site eq null}"
+                                             styleClass="w-100 form-control"
+                                             value="#{labTestsByIndividualReportController.department}"
+                                             filter="true" filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSiteForInstitution(labTestsByIndividualReportController.institution)}"
+                                               var="d" itemLabel="#{d.name}" itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                            <p:selectOneMenu rendered="#{labTestsByIndividualReportController.institution ne null and labTestsByIndividualReportController.site ne null}"
+                                             styleClass="w-100 form-control"
+                                             value="#{labTestsByIndividualReportController.department}"
+                                             filter="true" filterMatchMode="contains">
+                                <f:selectItem itemLabel="All Departments"/>
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(labTestsByIndividualReportController.institution, labTestsByIndividualReportController.site)}"
+                                               var="d" itemLabel="#{d.name}" itemValue="#{d}"/>
+                            </p:selectOneMenu>
+                        </h:panelGroup>
+
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf007;" styleClass="fa me-2"/>
+                            <p:outputLabel value="Count By" for="cmbCountBy" class="mx-3"/>
+                        </h:panelGroup>
+                        <p:selectOneMenu id="cmbCountBy"
+                                         styleClass="w-100 form-control"
+                                         value="#{labTestsByIndividualReportController.countBy}">
+                            <f:selectItem itemValue="DATA_ENTRY" itemLabel="Data Entered By"/>
+                            <f:selectItem itemValue="APPROVED" itemLabel="Approved By"/>
+                        </p:selectOneMenu>
+
+                        <p:spacer/>
+
+                        <h:panelGroup layout="block" styleClass="form-group">
+                            <h:outputText value="&#xf080;" styleClass="fa me-2"/>
+                            <p:outputLabel value="Report Type" for="cmbReportType" class="mx-3"/>
+                        </h:panelGroup>
+                        <p:selectOneMenu id="cmbReportType"
+                                         styleClass="w-100 form-control"
+                                         value="#{labTestsByIndividualReportController.reportType}">
+                            <f:selectItem itemValue="SUMMARY" itemLabel="Summary"/>
+                            <f:selectItem itemValue="BY_TEST" itemLabel="By Test"/>
+                        </p:selectOneMenu>
+                    </h:panelGrid>
+
+                    <!-- Action row: Process, then exports -->
+                    <div class="d-flex flex-wrap align-items-center mt-2">
+                        <p:commandButton id="btnProcess"
+                                         value="Process"
+                                         ajax="false"
+                                         icon="fa-solid fa-gears"
+                                         styleClass="ui-button-warning m-1"
+                                         title="Count the tests for each user in the selected period"
+                                         action="#{labTestsByIndividualReportController.processReport}"/>
+                        <p:commandButton id="btnExcel"
+                                         value="Excel"
+                                         ajax="false"
+                                         icon="fa-solid fa-file-excel"
+                                         styleClass="ui-button-success m-1"
+                                         title="Download the report as an Excel file"
+                                         disabled="#{empty labTestsByIndividualReportController.rows}"
+                                         actionListener="#{labTestsByIndividualReportController.downloadExcel}"/>
+                        <p:commandButton id="print"
+                                         value="Print"
+                                         type="button"
+                                         icon="fa-solid fa-print"
+                                         styleClass="ui-button-info m-1"
+                                         title="Print the report"
+                                         disabled="#{empty labTestsByIndividualReportController.rows}">
+                            <p:printer target="results"/>
+                        </p:commandButton>
+                    </div>
+                    <p:defaultCommand target="btnProcess"/>
+
+                    <!-- Results: same layout as the print view -->
+                    <h:panelGroup layout="block" id="results" styleClass="mt-3"
+                                  rendered="#{not empty labTestsByIndividualReportController.rows}">
+                        <style>
+                            .tbi-paper {
+                                width: 210mm;
+                                margin: 0 auto;
+                                padding: 8mm 10mm;
+                                background: #fff;
+                                color: #000;
+                                font-family: Arial, Helvetica, sans-serif;
+                                font-size: 11px;
+                            }
+                            @media screen {
+                                .tbi-paper {
+                                    box-shadow: 0 0 6px rgba(0, 0, 0, .25);
+                            
+                                }
+                            }
+                            .tbi-print-only { display: none; }
+                            .tbi-paper.tbi-screen { width: 75%; min-width: 600px; max-width: none; margin: 0 auto; font-size: 13.5px; padding: 6mm 8mm; }
+                            .tbi-paper.tbi-screen .tbi-meta { font-size: 13px; }
+                            .tbi-paper.tbi-screen .tbi-tbl th, .tbi-paper.tbi-screen .tbi-tbl td { padding: 4px 8px; }
+                            .tbi-paper.tbi-screen .tbi-summary .tbi-sl { font-size: 11px; }
+                            .tbi-paper.tbi-screen .tbi-summary .tbi-sv { font-size: 17px; }
+                            .tbi-paper.tbi-screen .tbi-tbl tbody tr:not(.tbi-group):not(.tbi-subtotal):hover td { background: #f5f8fb; }
+                            .tbi-head { text-align: center; border-bottom: 2px solid #000; padding-bottom: 2mm; margin-bottom: 2mm; }
+                            .tbi-head .tbi-ins { font-size: 17px; font-weight: 700; text-transform: uppercase; }
+                            .tbi-head .tbi-addr { font-size: 10px; }
+                            .tbi-head .tbi-title { font-size: 14px; font-weight: 700; margin-top: 2mm; }
+                            .tbi-meta { width: 100%; border-collapse: collapse; margin-bottom: 2mm; font-size: 10.5px; }
+                            .tbi-meta td { padding: .4mm 1mm; vertical-align: top; }
+                            .tbi-meta .tbi-k { font-weight: 700; width: 24mm; white-space: nowrap; }
+                            .tbi-summary { display: flex; border: 1px solid #000; margin-bottom: 3mm; }
+                            .tbi-summary > div { flex: 1; text-align: center; padding: 1mm; border-right: 1px solid #000; }
+                            .tbi-summary > div:last-child { border-right: none; }
+                            .tbi-summary .tbi-sl { font-size: 9px; text-transform: uppercase; }
+                            .tbi-summary .tbi-sv { font-size: 13px; font-weight: 700; }
+                            .tbi-tbl { width: 100%; border-collapse: collapse; }
+                            .tbi-tbl th, .tbi-tbl td { border: 1px solid #000; padding: .6mm 1.5mm; text-align: left; }
+                            .tbi-tbl thead th { background: #e0e0e0; font-weight: 700; }
+                            .tbi-tbl .tbi-n { text-align: right; white-space: nowrap; }
+                            .tbi-tbl .tbi-c { text-align: center; }
+                            .tbi-tbl .tbi-group td { background: #f2f2f2; font-weight: 700; }
+                            .tbi-tbl .tbi-subtotal td { font-weight: 700; border-top: 1.5px solid #000; }
+                            .tbi-tbl tfoot td { font-weight: 700; font-size: 12px; border-top: 2px solid #000; background: #e0e0e0; }
+                            .tbi-foot { display: flex; justify-content: space-between; margin-top: 4mm; font-size: 9.5px; }
+                            .tbi-sign { margin-top: 14mm; display: flex; justify-content: space-between; font-size: 10px; }
+                            .tbi-sign > div { width: 55mm; border-top: 1px dotted #000; text-align: center; padding-top: 1mm; }
+                            @media print {
+                                .tbi-paper.tbi-screen { width: auto; min-width: 0; padding: 0; box-shadow: none; font-size: 11px; }
+                                .tbi-paper.tbi-screen .tbi-meta { font-size: 10.5px; }
+                                .tbi-paper.tbi-screen .tbi-tbl th, .tbi-paper.tbi-screen .tbi-tbl td { padding: .6mm 1.5mm; }
+                                .tbi-paper.tbi-screen .tbi-summary .tbi-sl { font-size: 9px; }
+                                .tbi-paper.tbi-screen .tbi-summary .tbi-sv { font-size: 13px; }
+                                .tbi-print-only { display: block; }
+                                @page {
+                                    size: A4 portrait;
+                                    margin: 10mm 8mm 14mm 8mm;
+                                    @bottom-left {
+                                        content: "Number of Tests Done by Individuals (MLT)";
+                                        font-family: Arial, Helvetica, sans-serif;
+                                        font-size: 8.5pt;
+                                        color: #444;
+                                    }
+                                    @bottom-right {
+                                        content: "Page " counter(page) " of " counter(pages);
+                                        font-family: Arial, Helvetica, sans-serif;
+                                        font-size: 9pt;
+                                    }
+                                }
+                                .tbi-paper { width: auto; padding: 0; box-shadow: none; min-height: 0; }
+                                .tbi-tbl thead { display: table-header-group; }
+                                .tbi-tbl tr { page-break-inside: avoid; }
+                                .tbi-tbl thead th, .tbi-tbl .tbi-group td, .tbi-tbl tfoot td {
+                                    -webkit-print-color-adjust: exact; print-color-adjust: exact;
+                                }
+                            }
+                        </style>
+
+                            <div class="tbi-paper tbi-screen">
+                                <!-- Header -->
+                                <div class="tbi-head">
+                                    <div class="tbi-ins">
+                                        <h:outputText value="#{sessionController.institution.name}"/>
+                                    </div>
+                                    <div class="tbi-addr">
+                                        <h:outputText value="#{sessionController.institution.address}"/>
+                                    </div>
+                                    <div class="tbi-title">
+                                        <h:outputText value="Number of Tests Done by Individuals (MLT)"/>
+                                    </div>
+                                </div>
+
+                                <!-- Filters used -->
+                                <table class="tbi-meta">
+                                    <tr>
+                                        <td class="tbi-k">From</td>
+                                        <td>
+                                            <h:outputText value="#{labTestsByIndividualReportController.processedFromDate}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                            </h:outputText>
+                                        </td>
+                                        <td class="tbi-k">To</td>
+                                        <td>
+                                            <h:outputText value="#{labTestsByIndividualReportController.processedToDate}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                            </h:outputText>
+                                        </td>
+                                    </tr>
+                                    <tr>
+                                        <td class="tbi-k">Count By</td>
+                                        <td><h:outputText value="#{labTestsByIndividualReportController.countByLabel}"/></td>
+                                        <td class="tbi-k">Report Type</td>
+                                        <td><h:outputText value="#{labTestsByIndividualReportController.byTestView ? 'By Test' : 'Summary'}"/></td>
+                                    </tr>
+                                    <tr>
+                                        <td class="tbi-k">Institution</td>
+                                        <td><h:outputText value="#{labTestsByIndividualReportController.processedInstitution ne null ? labTestsByIndividualReportController.processedInstitution.name : 'All'}"/></td>
+                                        <td class="tbi-k">Department</td>
+                                        <td>
+                                            <h:outputText value="#{labTestsByIndividualReportController.processedDepartment ne null ? labTestsByIndividualReportController.processedDepartment.name : 'All'}"/>
+                                            <h:outputText value=" (Site: #{labTestsByIndividualReportController.processedSite.name})"
+                                                          rendered="#{labTestsByIndividualReportController.processedSite ne null}"/>
+                                        </td>
+                                    </tr>
+                                </table>
+
+                                <!-- Key figures -->
+                                <div class="tbi-summary">
+                                    <div>
+                                        <div class="tbi-sl">Total Tests</div>
+                                        <div class="tbi-sv">
+                                            <h:outputText value="#{labTestsByIndividualReportController.totalCount}">
+                                                <f:convertNumber pattern="#,##0"/>
+                                            </h:outputText>
+                                        </div>
+                                    </div>
+                                    <div>
+                                        <div class="tbi-sl">Staff Members</div>
+                                        <div class="tbi-sv"><h:outputText value="#{labTestsByIndividualReportController.staffCount}"/></div>
+                                    </div>
+                                    <div>
+                                        <div class="tbi-sl">Average per Staff</div>
+                                        <div class="tbi-sv">
+                                            <h:outputText value="#{labTestsByIndividualReportController.averagePerStaff}">
+                                                <f:convertNumber pattern="#,##0.0"/>
+                                            </h:outputText>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- Summary view: one row per staff member -->
+                                <h:panelGroup rendered="#{not labTestsByIndividualReportController.byTestView}">
+                                    <table class="tbi-tbl">
+                                        <thead>
+                                            <tr>
+                                                <th class="tbi-c" style="width: 12mm;">Rank</th>
+                                                <th>Staff Member</th>
+                                                <th style="width: 35mm;">User Name</th>
+                                                <th class="tbi-n" style="width: 24mm;">Test Count</th>
+                                                <th class="tbi-n" style="width: 18mm;">Share</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <ui:repeat value="#{labTestsByIndividualReportController.groups}" var="g">
+                                                <tr>
+                                                    <td class="tbi-c"><h:outputText value="#{g.rank}"/></td>
+                                                    <td><h:outputText value="#{g.displayName}"/></td>
+                                                    <td><h:outputText value="#{g.userName}"/></td>
+                                                    <td class="tbi-n">
+                                                        <h:outputText value="#{g.total}">
+                                                            <f:convertNumber pattern="#,##0"/>
+                                                        </h:outputText>
+                                                    </td>
+                                                    <td class="tbi-n">
+                                                        <h:outputText value="#{g.sharePercent}">
+                                                            <f:convertNumber pattern="0.0'%'"/>
+                                                        </h:outputText>
+                                                    </td>
+                                                </tr>
+                                            </ui:repeat>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr>
+                                                <td colspan="3" class="tbi-n">Total</td>
+                                                <td class="tbi-n">
+                                                    <h:outputText value="#{labTestsByIndividualReportController.totalCount}">
+                                                        <f:convertNumber pattern="#,##0"/>
+                                                    </h:outputText>
+                                                </td>
+                                                <td class="tbi-n">100.0%</td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </h:panelGroup>
+
+                                <!-- By Test view: tests grouped per staff member, with subtotals -->
+                                <h:panelGroup rendered="#{labTestsByIndividualReportController.byTestView}">
+                                    <table class="tbi-tbl">
+                                        <thead>
+                                            <tr>
+                                                <th class="tbi-c" style="width: 10mm;">No</th>
+                                                <th style="width: 25mm;">Code</th>
+                                                <th>Test</th>
+                                                <th class="tbi-n" style="width: 24mm;">Count</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <ui:repeat value="#{labTestsByIndividualReportController.groups}" var="g">
+                                                <tr class="tbi-group">
+                                                    <td colspan="4">
+                                                        <h:outputText value="#{g.rank}. #{g.displayName}"/>
+                                                        <h:outputText value=" (#{g.userName})" style="font-weight: 400;"/>
+                                                    </td>
+                                                </tr>
+                                                <ui:repeat value="#{g.tests}" var="t" varStatus="ts">
+                                                    <tr>
+                                                        <td class="tbi-c"><h:outputText value="#{ts.index + 1}"/></td>
+                                                        <td><h:outputText value="#{t.testCode}"/></td>
+                                                        <td><h:outputText value="#{t.testDisplayName}"/></td>
+                                                        <td class="tbi-n">
+                                                            <h:outputText value="#{t.count}">
+                                                                <f:convertNumber pattern="#,##0"/>
+                                                            </h:outputText>
+                                                        </td>
+                                                    </tr>
+                                                </ui:repeat>
+                                                <tr class="tbi-subtotal">
+                                                    <td colspan="3" class="tbi-n">
+                                                        <h:outputText value="Subtotal - #{g.displayName}"/>
+                                                    </td>
+                                                    <td class="tbi-n">
+                                                        <h:outputText value="#{g.total}">
+                                                            <f:convertNumber pattern="#,##0"/>
+                                                        </h:outputText>
+                                                    </td>
+                                                </tr>
+                                            </ui:repeat>
+                                        </tbody>
+                                        <tfoot>
+                                            <tr>
+                                                <td colspan="3" class="tbi-n">Grand Total</td>
+                                                <td class="tbi-n">
+                                                    <h:outputText value="#{labTestsByIndividualReportController.totalCount}">
+                                                        <f:convertNumber pattern="#,##0"/>
+                                                    </h:outputText>
+                                                </td>
+                                            </tr>
+                                        </tfoot>
+                                    </table>
+                                </h:panelGroup>
+
+                                <!-- Signatures and footer: on paper only -->
+                                <div class="tbi-print-only">
+                                <div class="tbi-sign">
+                                    <div>Prepared By</div>
+                                    <div>Checked By</div>
+                                </div>
+                                <div class="tbi-foot">
+                                    <div>
+                                        <h:outputText value="Printed By: #{sessionController.loggedUser.webUserPerson.name}"/>
+                                    </div>
+                                    <div>
+                                        <h:outputText value="Generated At: "/>
+                                        <h:outputText value="#{labTestsByIndividualReportController.processedAt}">
+                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                                        </h:outputText>
+                                    </div>
+                                </div>
+                                </div>
+                            </div>
+                    </h:panelGroup>
+                    <h:panelGroup layout="block" styleClass="text-center text-muted p-3"
+                                  rendered="#{labTestsByIndividualReportController.rows ne null and empty labTestsByIndividualReportController.rows}">
+                        <h:outputText value="No tests found. Change the filters and click Process."/>
+                    </h:panelGroup>
+                </p:panel>
+            </h:form>
+        </ui:define>
+    </ui:composition>
+</h:body>
+</html>

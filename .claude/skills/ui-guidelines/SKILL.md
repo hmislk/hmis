@@ -97,6 +97,8 @@ Bounds:
 - Keep the tidy-up in its own commit (`style(ui): ...`) so reviewers can separate it.
 - Shared templates, layout files and anything under `resources/` or composite components are excluded.
 - Hotfix branches: do not apply it unless asked; keep hotfixes minimal.
+- Keep what Enter does. Without `p:defaultCommand`, the browser fires the form's first submit button. If the tidy-up moves buttons, add `<p:defaultCommand target="..."/>` for the button that Enter fired before (for example Settle; #26241 PR 26332). Do not point Enter at a different action.
+- Change only pages that users can reach: a rendered menu item, or a rendered button on a page that is itself reachable. Trace each page (not `rendered="false"`, not `... and false`, not commented out) before you change it. List unreachable pages in the PR body as left unchanged (#26241).
 
 ## For complete reference
 

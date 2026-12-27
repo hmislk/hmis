@@ -15,6 +15,7 @@ import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.ejb.PharmacyBean;
+import com.divudi.ejb.PharmacyCalculation;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BilledBill;
@@ -40,6 +41,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.inject.Inject;
 import javax.inject.Named;
 import javax.transaction.Transactional;
+import com.divudi.service.pharmacy.TransferReceiveNativeSqlService;
 
 /**
  * Controller for handling pharmacy transfer issue cancellation operations.
@@ -99,6 +101,10 @@ public class TransferIssueCancellationController implements Serializable {
     private BillNumberGenerator billNumberBean;
     @EJB
     private PharmacyBean pharmacyBean;
+    @EJB
+    private TransferReceiveNativeSqlService transferReceiveNativeSqlService;
+    @Inject
+    private PharmacyCalculation pharmacyCalculation;
 
     // CDI Dependencies
     @Inject
@@ -139,32 +145,37 @@ public class TransferIssueCancellationController implements Serializable {
             return "";
         }
 
-        // Load the original bill
-        originalBill = billFacade.find(originalBillId);
-        if (com.divudi.core.util.CancellationBillCheck.refuse(originalBill)) {
+        // Load the chosen bill. The fields of the page change only when every check has passed.
+        Bill chosenBill = billFacade.find(originalBillId);
+        if (com.divudi.core.util.CancellationBillCheck.refuse(chosenBill)) {
             return "";
         }
 
         // Validation 2: Check if bill exists
-        if (originalBill == null) {
+        if (chosenBill == null) {
             JsfUtil.addErrorMessage("Bill not found");
             return "";
         }
 
         // Validation 3: Check if already cancelled
-        if (!validateNotAlreadyCancelled()) {
+        if (!validateNotAlreadyCancelled(chosenBill)) {
             return "";
         }
 
         // Validation 4: Check if not already returned
-        if (!validateNotAlreadyReturned()) {
+        if (!validateNotAlreadyReturned(chosenBill)) {
             return "";
         }
 
         // Validation 5: Check if not accepted at receiving end
-        if (!validateNotAcceptedAtReceivingEnd()) {
+        if (!validateNotAcceptedAtReceivingEnd(chosenBill)) {
             return "";
         }
+
+        // The bean lives for the whole login: the page opens with its form for the bill just chosen.
+        originalBill = chosenBill;
+        printPreview = false;
+        cancellationReason = null;
 
         // Create cancellation bill preview
         createCancellationBillPreview();
@@ -178,14 +189,14 @@ public class TransferIssueCancellationController implements Serializable {
      *
      * @return true if validation passes, false otherwise
      */
-    private boolean validateNotAlreadyCancelled() {
-        if (originalBill.isCancelled()) {
+    private boolean validateNotAlreadyCancelled(Bill bill) {
+        if (bill.isCancelled()) {
             JsfUtil.addErrorMessage("This bill has already been cancelled");
             return false;
         }
 
         // Check if there's a cancellation bill already created
-        if (originalBill.getCancelledBill() != null) {
+        if (bill.getCancelledBill() != null) {
             JsfUtil.addErrorMessage("A cancellation bill already exists for this transfer issue");
             return false;
         }
@@ -199,9 +210,9 @@ public class TransferIssueCancellationController implements Serializable {
      *
      * @return true if validation passes, false otherwise
      */
-    private boolean validateNotAlreadyReturned() {
-        if (originalBill.getForwardReferenceBills() != null && !originalBill.getForwardReferenceBills().isEmpty()) {
-            for (Bill refBill : originalBill.getForwardReferenceBills()) {
+    private boolean validateNotAlreadyReturned(Bill bill) {
+        if (bill.getForwardReferenceBills() != null && !bill.getForwardReferenceBills().isEmpty()) {
+            for (Bill refBill : bill.getForwardReferenceBills()) {
                 if (refBill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_ISSUE_RETURN
                     && !refBill.isRetired() && !refBill.isCancelled()) {
                     JsfUtil.addErrorMessage("This transfer issue has been returned and cannot be cancelled. Return Bill: " + refBill.getInsId());
@@ -218,9 +229,9 @@ public class TransferIssueCancellationController implements Serializable {
      *
      * @return true if validation passes, false otherwise
      */
-    private boolean validateNotAcceptedAtReceivingEnd() {
-        if (originalBill.getForwardReferenceBills() != null && !originalBill.getForwardReferenceBills().isEmpty()) {
-            for (Bill refBill : originalBill.getForwardReferenceBills()) {
+    private boolean validateNotAcceptedAtReceivingEnd(Bill bill) {
+        if (bill.getForwardReferenceBills() != null && !bill.getForwardReferenceBills().isEmpty()) {
+            for (Bill refBill : bill.getForwardReferenceBills()) {
                 if (refBill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_RECEIVE
                     && !refBill.isRetired() && !refBill.isCancelled()) {
                     JsfUtil.addErrorMessage("This transfer issue has been received at the destination and cannot be cancelled. Receive Bill: " + refBill.getInsId());
@@ -338,6 +349,8 @@ public class TransferIssueCancellationController implements Serializable {
             cancellationItem.setRetired(false);
             cancellationItem.setCreatedAt(new Date());
             cancellationItem.setCreater(sessionController.getLoggedUser());
+            // Link to the issue item, as the other cancel flow does (reports and audit).
+            cancellationItem.setReferanceBillItem(originalItem);
 
             // Reverse quantity - original was negative, cancellation is positive
             double originalQty = originalItem.getQty();
@@ -582,6 +595,14 @@ public class TransferIssueCancellationController implements Serializable {
                 return;
             }
 
+            // Before any other read or write: locks the issue row until commit, so a
+            // receive of this issue cannot settle beside the cancellation (#27289).
+            String refusal = transferReceiveNativeSqlService.lockIssueForCancel(originalBill.getId());
+            if (refusal != null) {
+                JsfUtil.addErrorMessage(refusal);
+                return;
+            }
+
             // Re-validate the original bill hasn't been cancelled in the meantime
             Bill freshOriginalBill = billFacade.find(originalBill.getId());
             if (freshOriginalBill.isCancelled()) {
@@ -640,6 +661,20 @@ public class TransferIssueCancellationController implements Serializable {
             freshOriginalBill.getForwardReferenceBills().add(cancellationBill);
 
             billFacade.edit(freshOriginalBill);
+
+            // The cancelled issue frees its quantity on the transfer request, so the
+            // request is no longer fully issued and can be issued again (#26371).
+            Bill requestBill = freshOriginalBill.getBackwardReferenceBill();
+            if (requestBill != null && requestBill.getId() != null) {
+                pharmacyCalculation.restoreTransferRequestRemainingQty(requestBill);
+                Bill freshRequest = billFacade.findWithoutCache(requestBill.getId());
+                if (freshRequest != null && freshRequest.isFullyIssued()) {
+                    freshRequest.setFullyIssued(false);
+                    freshRequest.setFullyIssuedAt(null);
+                    freshRequest.setFullyIssuedBy(null);
+                    billFacade.edit(freshRequest);
+                }
+            }
 
             // Reload the cancellation bill to get all persisted data
             Bill savedCancellationBill = billFacade.find(cancellationBill.getId());

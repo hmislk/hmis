@@ -20,13 +20,16 @@
                             <h:outputLabel value="Item" ></h:outputLabel>
                             <p:autoComplete id="acItem"   value="#{reorderController.item}" 
                                             forceSelection="true"
-                                            minQueryLength="3" queryDelay="300" completeMethod="#{itemController.completeAmpItem}" 
+                                            minQueryLength="3" queryDelay="300" completeMethod="#{itemController.completeAmpItemForReport}" 
                                             var="vt" itemLabel="#{vt.name}" itemValue="#{vt}" >
                                 <p:column headerText="Item" >
                                     <h:outputLabel value="#{vt.name}"></h:outputLabel>
                                 </p:column>
                                 <p:column headerText="Code" >
                                     <h:outputLabel value="#{vt.code}"></h:outputLabel>
+                                </p:column>
+                                <p:column headerText="Status">
+                                    <p:badge value="#{vt.inactive ? 'Inactive' : 'Active'}" severity="#{vt.inactive ? 'danger' : 'success'}" style="font-size: 0.65em;"/>
                                 </p:column>
                             </p:autoComplete>
 

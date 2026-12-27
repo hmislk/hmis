@@ -1,5 +1,6 @@
 package com.divudi.core.entity;
 
+import com.divudi.core.data.ClientAccountApprovalStatus;
 import com.divudi.core.data.ClientAccountCreationChannel;
 import java.io.Serializable;
 import java.util.Date;
@@ -58,6 +59,20 @@ public class ClientAccount implements Serializable {
     private Date retiredAt;
 
     private String retireComments;
+
+    // Staff approval of the registration (#25849). Null status = account made before
+    // approvals existed; it counts as approved.
+    @Enumerated(EnumType.STRING)
+    private ClientAccountApprovalStatus approvalStatus;
+
+    @ManyToOne
+    private WebUser approvedBy;
+
+    @Temporal(TemporalType.TIMESTAMP)
+    private Date approvedAt;
+
+    // Reason shown to the patient when the registration is rejected.
+    private String approvalComments;
 
     public Long getId() {
         return id;
@@ -194,5 +209,50 @@ public class ClientAccount implements Serializable {
 
     public void setRetireComments(String retireComments) {
         this.retireComments = retireComments;
+    }
+
+    public ClientAccountApprovalStatus getApprovalStatus() {
+        return approvalStatus;
+    }
+
+    public void setApprovalStatus(ClientAccountApprovalStatus approvalStatus) {
+        this.approvalStatus = approvalStatus;
+    }
+
+    public WebUser getApprovedBy() {
+        return approvedBy;
+    }
+
+    public void setApprovedBy(WebUser approvedBy) {
+        this.approvedBy = approvedBy;
+    }
+
+    public Date getApprovedAt() {
+        return approvedAt;
+    }
+
+    public void setApprovedAt(Date approvedAt) {
+        this.approvedAt = approvedAt;
+    }
+
+    public String getApprovalComments() {
+        return approvalComments;
+    }
+
+    public void setApprovalComments(String approvalComments) {
+        this.approvalComments = approvalComments;
+    }
+
+    /** True when the patient may use the portal: approved, or made before approvals existed. */
+    public boolean isApproved() {
+        return approvalStatus == null || approvalStatus == ClientAccountApprovalStatus.APPROVED;
+    }
+
+    public boolean isApprovalPending() {
+        return approvalStatus == ClientAccountApprovalStatus.PENDING;
+    }
+
+    public boolean isApprovalRejected() {
+        return approvalStatus == ClientAccountApprovalStatus.REJECTED;
     }
 }

@@ -119,6 +119,8 @@ public class TransferIssueController implements Serializable {
     private Stock tmpStock;
     private StockDTO stockDto;
     UserStockContainer userStockContainer;
+    /** Id of the request the current userStockContainer was made for (#26852). */
+    Long userStockContainerRequestId;
     private List<Stock> substituteStocks;
     private Stock selectedSubstituteStock;
     private BillItem itemForSubstitution;
@@ -133,12 +135,44 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
+        if (refuseIfRequestCancelled()) {
+            return "";
+        }
         createRequestIssueBillItems(requestedBill);
         if (isFullyIssued(requestedBill)) {
             JsfUtil.addErrorMessage("All items have already been issued.");
             return "";
         }
         return "/pharmacy/pharmacy_transfer_issue?faces-redirect=true";
+    }
+
+    /**
+     * Refuses a cancelled transfer request (#26785). On refusal, retires the
+     * stock reservations this issue page holds, so other users do not see
+     * "stock unavailable" until they expire (#26852). Reservations of other
+     * users and other pages are not touched.
+     *
+     * @return true when the request is cancelled and the operation is refused
+     */
+    boolean refuseIfRequestCancelled() {
+        if (!PharmacyBillSearch.isTransferRequestCancelledFresh(getBillFacade(), requestedBill)) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("This transfer request has been cancelled and cannot be issued.");
+        releaseOwnReservations();
+        return true;
+    }
+
+    void releaseOwnReservations() {
+        if (userStockContainer == null || userStockController == null) {
+            return;
+        }
+        Long refusedId = requestedBill != null ? requestedBill.getId() : null;
+        if (userStockController.releaseForRefusedRequest(userStockContainer, userStockContainerRequestId,
+                refusedId, getSessionController().getLoggedUser())) {
+            userStockContainer = null;
+            userStockContainerRequestId = null;
+        }
     }
 
     /**
@@ -149,7 +183,7 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return "";
         }
-        requestedBill = billFacade.find(requestedBillId);
+        requestedBill = billFacade.findWithoutCache(requestedBillId);
         return navigateToPharmacyIssueForRequests();
     }
 
@@ -195,6 +229,9 @@ public class TransferIssueController implements Serializable {
     public String navigateToPharmacyDirectIssueForRequests() {
         if (requestedBill == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
+            return "";
+        }
+        if (refuseIfRequestCancelled()) {
             return "";
         }
         createRequestIssueBillItems(requestedBill);
@@ -269,6 +306,7 @@ public class TransferIssueController implements Serializable {
         toDate = null;
         billItems = null;
         userStockContainer = null;
+        userStockContainerRequestId = null;
         tmpStock = null;
         selectedBillItem = null;
     }
@@ -305,6 +343,7 @@ public class TransferIssueController implements Serializable {
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());
         makeNull();
         this.requestedBill = requestedBill;
+        userStockContainerRequestId = requestedBill != null ? requestedBill.getId() : null;
         issuedBill = null;
         generateBillComponent();
         calculateBillTotalsForTransferIssue(getIssuedBill());
@@ -337,6 +376,7 @@ public class TransferIssueController implements Serializable {
     public void generateBillComponent() {
         // Save the user stock container if this is a new bill
         UserStockContainer usc = userStockController.saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = getRequestedBill().getId();
 
         List<BillItem> billItemsOfRequest = billController.billItemsOfBill(getRequestedBill());
 
@@ -483,6 +523,7 @@ public class TransferIssueController implements Serializable {
 
     public void generateBillComponentsForIssueBillFromGrn(Bill grn) {
         UserStockContainer usc = userStockController.saveUserStockContainer(getUserStockContainer(), getSessionController().getLoggedUser());
+        userStockContainerRequestId = null; // not made for a transfer request
 
         List<BillItem> grnBillItems = billController.billItemsOfBill(grn);
         getIssuedBill().setDepartment(null);
@@ -747,6 +788,9 @@ public class TransferIssueController implements Serializable {
             JsfUtil.addErrorMessage("No Bill Items are added to Transfer");
             return;
         }
+        if (refuseIfRequestCancelled()) {
+            return;
+        }
         for (BillItem bi : getBillItems()) {
             if (bi.getPharmaceuticalBillItem().getItemBatch() != null) {
                 if (bi.getPharmaceuticalBillItem().getStock().getStock() < bi.getPharmaceuticalBillItem().getQty()) {
@@ -921,8 +965,8 @@ public class TransferIssueController implements Serializable {
 
         //Update ReferenceBill
         //     getRequestedBill().setReferenceBill(getIssuedBill());
+        // Hardening, tracked under #26852: the request bill is not saved here.
         getRequestedBill().getForwardReferenceBills().add(getIssuedBill());
-        getBillFacade().edit(getRequestedBill());
 
         Bill b = getBillFacade().find(getIssuedBill().getId());
         userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser());

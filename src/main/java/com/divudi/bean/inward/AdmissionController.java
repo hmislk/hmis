@@ -56,6 +56,7 @@ import com.divudi.core.facade.PatientRoomFacade;
 import com.divudi.core.facade.PatientTransferRequestFacade;
 import com.divudi.core.entity.inward.PatientTransferRequest;
 import com.divudi.core.data.inward.EncounterRegistrationFlag;
+import com.divudi.service.PatientMobileChangeGuard;
 import com.divudi.service.inward.AdmissionGuardianRules;
 import com.divudi.core.data.inward.TransferRequestStatus;
 import com.divudi.core.facade.PersonFacade;
@@ -138,6 +139,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     WebUserController webUserController;
 
     ////////////
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
     @EJB
     private com.divudi.service.AuditService auditService;
     @EJB
@@ -523,6 +526,13 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             JsfUtil.addErrorMessage("Invalid allergy selection");
             return;
         }
+        if (pa.getId() == null) {
+            // Not saved yet: nothing is stored, so only drop the clicked entry.
+            // equals() is true for any two entries without an id, so match the object itself.
+            getPatientAllergies().removeIf(a -> a == pa);
+            JsfUtil.addSuccessMessage("Allergy removed successfully");
+            return;
+        }
         try {
             Map<String, Object> before = new LinkedHashMap<>();
             before.put("allergyType", pa.getAllergyTypeLabel());
@@ -537,7 +547,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             auditService.logEncounterAudit(current, "Patient Allergy Removed",
                     before, after, getSessionController().getLoggedUser(),
                     "ClinicalFindingValue", pa.getId());
-            getPatientAllergies().remove(pa);
+            getPatientAllergies().removeIf(a -> a == pa || pa.getId().equals(a.getId()));
             JsfUtil.addSuccessMessage("Allergy removed successfully");
         } catch (Exception e) {
             logger.log(Level.SEVERE, "Failed to remove patient allergy with ID: " + (pa != null ? pa.getId() : "null"), e);
@@ -643,6 +653,11 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
                     it.remove();
                     break;
                 }
+            }
+            // Issue #26077: keep the admission's company in step with the added list
+            if (current != null) {
+                current.setCreditCompany(encounterCreditCompanies.isEmpty()
+                        ? null : encounterCreditCompanies.get(0).getInstitution());
             }
             encounterCreditCompany = new EncounterCreditCompany();
         }
@@ -827,64 +842,6 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             }
         }
 
-    }
-
-    /**
-     * Returns a list of discharged credit admissions with outstanding credit
-     * balances matching the given query.
-     *
-     * The query matches against BHT number, patient name, or credit company
-     * name. Only admissions with a positive credit balance, payment method set
-     * to credit, and not retired are included.
-     *
-     * @param qry the search string to match against BHT number, patient name,
-     * or credit company name
-     * @return a list of matching admissions with outstanding credit balances
-     */
-    public List<Admission> completeBhtCredit(String qry) {
-        List<Admission> a = null;
-        String sql;
-        HashMap hash = new HashMap();
-        if (qry != null) {
-            sql = "select c from Admission c "
-                    + " where abs(c.creditUsedAmount)-abs(c.creditPaidAmount) >:val  "
-                    + " and c.paymentMethod= :pm "
-                    + " and c.discharged=true "
-                    + " and c.retired=false "
-                    + " and ((c.bhtNo) like :q"
-                    + " or (c.patient.person.name) like :q "
-                    + " or (c.creditCompany.name) like :q ) "
-                    + " order by c.creditCompany.name";
-
-            hash.put("pm", PaymentMethod.Credit);
-            hash.put("val", 0.1);
-            hash.put("q", "%" + qry.toUpperCase() + "%");
-            a = getFacade().findByJpql(sql, hash, 20);
-        }
-        if (a == null) {
-            a = new ArrayList<>();
-        }
-        return a;
-    }
-
-    public List<Admission> getCreditBillsBht(Institution institution) {
-        String sql;
-        HashMap hash = new HashMap();
-
-        sql = "select c from PatientEncounter c "
-                + " where c.retired=false "
-                + " and abs(c.creditUsedAmount)-abs(c.creditPaidAmount) >:val "
-                + " and c.discharged=true "
-                + " and c.paymentMethod=:pm  "
-                + " and c.creditCompany=:ins ";
-
-        hash.put("pm", PaymentMethod.Credit);
-        hash.put("val", 0.1);
-        hash.put("ins", institution);
-        //     hash.put("pm", PaymentMethod.Credit);
-        List<Admission> lst = getFacade().findByJpql(sql, hash);
-
-        return lst;
     }
 
     public List<Bill> getCreditPaymentBillsBht(Institution institution) {
@@ -1446,7 +1403,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
 
         if (currentRoomInstitutionFilter != null) {
-            j += "  and c.currentPatientRoom.roomFacilityCharge.company=:curIns ";
+            j += "  and c.currentPatientRoom.roomFacilityCharge.department.institution=:curIns ";
             m.put("curIns", currentRoomInstitutionFilter);
         }
 
@@ -1538,7 +1495,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         institutionForSearch = null;
         loggedDepartment = null;
-        searchAdmissions(sessionController.getInstitution(), sessionController.getDepartment());
+        searchAdmissions(null, sessionController.getDepartment());
     }
 
     public void searchAdmissionsWithoutRoom() {
@@ -2174,7 +2131,26 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
 
     }
 
-    private void savePatient() {
+    /** Returns false when the admission must stop: the patient is retired in the database, or the check failed (#26631). */
+    private boolean savePatient() {
+        if (patientRefused()) {
+            return false;
+        }
+        return savePatientChecked();
+    }
+
+    /** Shows the refusal message and answers true when the patient must not be written (#26631). */
+    private boolean patientRefused() {
+        String refusal = InwardPatientGuard.refusalMessage(getPatientFacade(), getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
+    }
+
+    /** Writes the patient; the caller has already run the retired-patient check. */
+    private boolean savePatientChecked() {
         String tc = sessionController.getApplicationPreference().getChangeTextCasesPatientName();
         String updatedPersonName = CommonFunctions.changeTextCases(getPatient().getPerson().getName(), tc);
         String updatedAddress = CommonFunctions.changeTextCases(getPatient().getPerson().getAddress(), tc);
@@ -2248,6 +2224,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         if (getCurrent() != null) {
             getCurrent().setPatient(patient);
         }
+        return true;
     }
 
     private void saveGuardian() {
@@ -2454,12 +2431,13 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
 
         if (getCurrent().getPaymentMethod() == PaymentMethod.Credit) {
-            if (encounterCreditCompany.getInstitution() != null) {
-                getCurrent().setCreditCompany(encounterCreditCompany.getInstitution());
-                getCurrent().setCreditLimit(encounterCreditCompany.getCreditLimit());
-                getCurrent().setPolicyNo(encounterCreditCompany.getPolicyNo());
-                getCurrent().setReferanceNo(encounterCreditCompany.getReferanceNo());
-                //TO DO - Add credit limit, etc
+            // Issue #26077: a company only selected in Company Name (not added with
+            // Add Credit Company) must not be admitted; the admission's company
+            // comes only from the added list.
+            if (getEncounterCreditCompany().getInstitution() != null || getEncounterCreditCompanies().isEmpty()) {
+                getCurrent().setCreditCompany(null);
+                JsfUtil.addErrorMessage("Please click Add Credit Company, or clear the Company Name");
+                return true;
             }
 
             if (!getEncounterCreditCompanies().isEmpty()) {
@@ -2481,10 +2459,6 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
                 //TO Do - add other fields
             }
 
-            if (getCurrent().getCreditCompany() == null) {
-                JsfUtil.addErrorMessage("Select Credit Company");
-                return true;
-            }
         }
 
         // Rapid / Temp A&E admissions skip the "room is required" check and the
@@ -2944,6 +2918,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
                 ? originalBill.getPaymentMethod()
                 : getCurrent().getPaymentMethod();
         PaymentMethodData conversionPaymentMethodData = buildPaymentMethodDataFromOriginalPayment(originalBill, appointmentPaymentMethod, amount);
+        // A NEW deposit bill: the session's deposit bill may already be saved (#25641).
+        getInwardDepositController().makeNull();
         if (conversionPaymentMethodData != null) {
             getInwardDepositController().setPaymentMethodData(conversionPaymentMethodData);
         }
@@ -2952,7 +2928,14 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         getInwardDepositController().getCurrent().setPatientEncounter(current);
         getInwardDepositController().getCurrent().setTotal(amount);
         getInwardDepositController().pay();
-        lastConversionDepositBillId = getInwardDepositController().getCurrent().getId();
+        Long savedDepositBillId = getInwardDepositController().getCurrent().getId();
+        if (savedDepositBillId == null) {
+            getInwardDepositController().makeNull();
+            pendingAppointmentConversion = null;
+            JsfUtil.addErrorMessage("The inward deposit was not saved. The appointment deposit was not converted. Please check the appointment bill and the admission before trying again.");
+            return;
+        }
+        lastConversionDepositBillId = savedDepositBillId;
         getInwardDepositController().makeNull();
 
         pendingAppointmentConversion = null;
@@ -3640,6 +3623,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             return;
         }
 
+        patientMobileChangeGuard.applyRule(getPatient());
+
         admittingProcessStarted = true;
 
         // Auto-mark claimable for Credit admissions (server-side safety net)
@@ -3672,11 +3657,19 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         // demographics. Doing it here (rather than at button-click time) keeps
         // the patient untouched on a failed admit and prevents the placeholders
         // from leaking into a standard admission. (Issue #21183)
+        // Refuse a retired patient before the placeholders change the screen values (#26631).
+        if (patientRefused()) {
+            admittingProcessStarted = false;
+            return;
+        }
         if (isRapidTempAe()) {
             applyRapidTempPlaceholders();
         }
         final boolean isNewAdmission = getCurrent().getId() == null || getCurrent().getId() <= 0;
-        savePatient();
+        if (!savePatientChecked()) {
+            admittingProcessStarted = false;
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         boolean bhtCanBeEdited = configOptionApplicationController.getBooleanValueByKey("BHT Number can be edited at the time of admission");
@@ -3899,7 +3892,9 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         }
         snapshotAppointmentBeforeSave();
         Map<String, Object> conversionBefore = admissionSnapshotMap(getCurrentNonBht());
-        savePatient();
+        if (!savePatient()) {
+            return;
+        }
         savePatientAllergies();
         saveGuardian();
         // Always reserve the next BHT number from the counter

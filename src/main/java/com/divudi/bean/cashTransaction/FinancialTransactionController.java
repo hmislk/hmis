@@ -4291,6 +4291,13 @@ public class FinancialTransactionController implements Serializable {
         }
         bundle.setPaymentMethodHandoverTransactions(bundle.createPaymentMethodHandoverTransactions());
 
+        ShiftHandoverReceipt handoverReceipt = ShiftHandoverReceipt.fromBundle(bundle, startBill);
+        Drawer drawer = sessionController.getLoggedUserDrawer();
+        if (drawer != null) {
+            handoverReceipt.setDrawerName(drawer.getName());
+        }
+        bundle.setShiftHandoverReceipt(handoverReceipt);
+
         return "/cashier/shift_end_cash_in_hand?faces-redirect=true";
     }
 
@@ -6904,12 +6911,22 @@ public class FinancialTransactionController implements Serializable {
         bundle.setStartBill(cashInHandBillToView.getReferenceBill());
         List<DenominationTransaction> denominationTransactionsInCashHandover = billService.fetchDenominationTransactionFromBill(cashInHandBillToView);
         bundle.setDenominationTransactions(denominationTransactionsInCashHandover);
+        bundle.setShiftHandoverReceipt(ShiftHandoverReceipt.fromJson(cashInHandBillToView.getPaymentBreakdown()));
         return "shift_end_cash_in_hand_print?faces-redirect=true";
     }
 
     public String settleRecordingShiftEndCashInHand() {
         if (bundle == null) {
             JsfUtil.addErrorMessage("Error - Null Bundle");
+            return null;
+        }
+        // Pressing Enter submits without the blur event, so work the denomination
+        // values out again from the submitted counts. This also refreshes the
+        // receipt's actual cash, which stays null when no cash was typed.
+        bundle.calculateTotalHandoverByDenominationQuantities();
+        ShiftHandoverReceipt handoverReceipt = bundle.getShiftHandoverReceipt();
+        if (handoverReceipt != null && handoverReceipt.isCarriedForwardMoreThanCashInHand()) {
+            JsfUtil.addErrorMessage("Cash Left for Next Cashier cannot be more than the cash in hand.");
             return null;
         }
 
@@ -6947,6 +6964,11 @@ public class FinancialTransactionController implements Serializable {
 
         currentBill.setFromWebUser(sessionController.getLoggedUser());
         currentBill.setToWebUser(user);
+
+        if (handoverReceipt != null) {
+            handoverReceipt.setOtherMethodsFrom(bundle.getPaymentMethodHandoverTransactions());
+            currentBill.setPaymentBreakdown(handoverReceipt.toJson());
+        }
 
         billController.save(currentBill);
 

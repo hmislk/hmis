@@ -75,6 +75,11 @@ public class PaymentSchemeApi {
                 return errorResponse("Invalid JSON: " + e.getMessage(), 400);
             }
             if (request == null) return errorResponse("Request body is required", 400);
+            if (request.getMinimumBillValue() != null
+                    && (request.getMinimumBillValue().isNaN() || request.getMinimumBillValue().isInfinite()
+                    || request.getMinimumBillValue() < 0)) {
+                return errorResponse("minimumBillValue must be 0 or more", 400);
+            }
 
             return successResponse(paymentSchemeApiService.update(id, request));
         } catch (RuntimeException e) {

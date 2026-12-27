@@ -5,6 +5,7 @@
  */
 package com.divudi.service.pharmacy;
 
+import com.divudi.service.ItemAuditHelper;
 import com.divudi.core.data.ItemType;
 import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.dto.adjustment.AdjustmentResponseDTO;
@@ -39,6 +40,8 @@ import javax.persistence.TemporalType;
 @Named
 @RequestScoped
 public class PharmacyBatchApiService implements Serializable {
+    @EJB
+    private ItemAuditHelper itemAuditHelper;
 
     @EJB
     private AmpFacade ampFacade;
@@ -210,6 +213,37 @@ public class PharmacyBatchApiService implements Serializable {
     }
 
     /**
+     * Reads the department stock that {@link #findOrCreateItemBatch} and
+     * {@link #findOrCreateDepartmentStock} would use for this item, batch number
+     * and expiry. Creates nothing. The quantity is read fresh from the database.
+     *
+     * @return {stock id (Long), quantity (Double, can be null)}, or null when the
+     * batch or the department stock does not exist yet
+     */
+    public Object[] findDepartmentStockIdAndQuantity(Amp amp, String batchNo, Date expiryDate, Department department) {
+        if (amp == null || batchNo == null || expiryDate == null || department == null) {
+            return null;
+        }
+        ItemBatch batch = findExistingBatch(amp, batchNo, expiryDate);
+        if (batch == null) {
+            return null;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("batch", batch);
+        params.put("department", department);
+        List<Object[]> rows = stockFacade.findObjectsArrayByJpql(
+                "SELECT s.id, s.stock FROM Stock s WHERE s.itemBatch = :batch AND s.department = :department AND s.retired = false ORDER BY s.id",
+                params, null, 1);
+        if (rows == null || rows.isEmpty()) {
+            return null;
+        }
+        Object[] row = rows.get(0);
+        Long id = row[0] == null ? null : ((Number) row[0]).longValue();
+        Double qty = row[1] == null ? null : ((Number) row[1]).doubleValue();
+        return new Object[]{id, qty};
+    }
+
+    /**
      * Returns the non-retired ItemBatch with this item, batch number and
      * expiry, creating one with the given rates when none exists. An existing
      * batch keeps its own rates.
@@ -350,6 +384,7 @@ public class PharmacyBatchApiService implements Serializable {
         }
 
         ampFacade.createAndFlush(amp); // flush so getId() in the response is guaranteed populated
+        itemAuditHelper.logCreate(amp, user, "API");
         return amp;
     }
 

@@ -108,8 +108,8 @@
                                     </h:outputLabel>
                                 </td>
                                 <td style="text-align: right; padding-right: 4px; border: 1px solid black; vertical-align: middle;">
-                                    <h:outputLabel value="#{bip.pharmaceuticalBillItem.itemBatch.costRate}">
-                                        <f:convertNumber pattern="#,##0.00" />
+                                    <h:outputLabel value="#{bip.billItemFinanceDetails.costRate gt 0 ? bip.billItemFinanceDetails.costRate : (bip.pharmaceuticalBillItem.costRate gt 0 ? bip.pharmaceuticalBillItem.costRate : bip.pharmaceuticalBillItem.itemBatch.costRate)}">
+                                        <f:convertNumber pattern="#,##0.00##" />
                                     </h:outputLabel>
                                 </td>
                                 <td style="text-align: right; padding-right: 4px; border: 1px solid black; vertical-align: middle;">

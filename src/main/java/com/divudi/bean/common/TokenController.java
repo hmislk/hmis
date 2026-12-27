@@ -18,12 +18,15 @@ import com.divudi.core.entity.PreBill;
 import com.divudi.core.entity.Token;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.DepartmentFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.PaymentMethod;
 import javax.inject.Named;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.context.FacesContext;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -49,6 +52,8 @@ public class TokenController implements Serializable, ControllerWithPatient {
     BillFacade billFacade;
     @EJB
     BillItemFacade billItemFacade;
+    @EJB
+    DepartmentFacade departmentFacade;
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Controllers">
@@ -210,7 +215,152 @@ public class TokenController implements Serializable, ControllerWithPatient {
         return c.getTime();
     }
 
+    public static final String BOARD_NO_LOGIN_KEY
+            = "Pharmacy Sale for Cashier Token Display - Open Without Login";
+    public static final String BOARD_NO_LOGIN_DEPARTMENT_KEY
+            = "Pharmacy Sale for Cashier Token Display - Department Id Shown Without Login";
+    public static final String BOARD_NO_LOGIN_ADDITIONAL_DEPARTMENTS_KEY
+            = "Pharmacy Sale for Cashier Token Display - Additional Department Ids Allowed Without Login";
+    private static final String BOARD_DEPARTMENT_PARAM = "dep";
+
+    // True only for an anonymous request on a hospital that turned the option on.
+    // Read-only option read: an anonymous request must never create a config row.
+    public boolean isNoLoginBoard() {
+        return !sessionController.isLogged()
+                && configOptionApplicationController.getBooleanValueByKeyReadOnly(BOARD_NO_LOGIN_KEY, false);
+    }
+
+    // Keeps the "dep" URL parameter in the view map when the board page is first
+    // opened. This bean is session scoped, so a field would be shared by all tabs
+    // of one browser; the view map is per tab and lasts through the polls. A
+    // postback cannot change it.
+    public void captureBoardDepartmentRequest() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context.isPostback()) {
+            return;
+        }
+        String requested = context.getExternalContext().getRequestParameterMap().get(BOARD_DEPARTMENT_PARAM);
+        if (requested != null) {
+            context.getViewRoot().getViewMap().put(BOARD_DEPARTMENT_PARAM, requested);
+        }
+    }
+
+    private String requestedBoardDepartment() {
+        Map<String, Object> viewMap = FacesContext.getCurrentInstance().getViewRoot().getViewMap(false);
+        return viewMap == null ? null : (String) viewMap.get(BOARD_DEPARTMENT_PARAM);
+    }
+
+    // The department the Sale for Cashier board shows. A logged-in user: the
+    // session department (as before); the URL parameter is ignored. Without
+    // login, and only with the option on: the default department set in the
+    // option, or the one named by the URL parameter if an admin allowed it. Any
+    // other value gives no department, so the board stays empty.
+    public Department getBoardDepartment() {
+        if (!isNoLoginBoard()) {
+            return sessionController.getDepartment();
+        }
+        Long defaultId = configOptionApplicationController.getLongValueByKeyReadOnly(BOARD_NO_LOGIN_DEPARTMENT_KEY);
+        String requested = requestedBoardDepartment();
+        Long id = defaultId;
+        if (requested != null) {
+            id = parseId(requested);
+            if (id == null || !(id.equals(defaultId) || isAdditionalBoardDepartment(id))) {
+                return null;
+            }
+        }
+        if (id == null || id <= 0) {
+            return null;
+        }
+        Department d = departmentFacade.find(id);
+        if (d == null || d.isRetired()) {
+            return null;
+        }
+        return d;
+    }
+
+    private boolean isAdditionalBoardDepartment(Long id) {
+        String allowed = configOptionApplicationController.getShortTextValueByKeyReadOnly(BOARD_NO_LOGIN_ADDITIONAL_DEPARTMENTS_KEY, "");
+        if (allowed == null) {
+            return false;
+        }
+        for (String entry : allowed.split(",")) {
+            if (id.equals(parseId(entry))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // A positive id, or null for anything else.
+    private static Long parseId(String text) {
+        if (text == null) {
+            return null;
+        }
+        try {
+            long id = Long.parseLong(text.trim());
+            return id > 0 ? id : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    // The lists the board page renders. A logged-in user: the lists the polls
+    // fill (as before). Without login, two tabs of one browser can show
+    // different departments, so the lists are not kept in this session bean:
+    // they are read once for each request.
+    public List<Token> getBoardCalledTokens() {
+        if (!isNoLoginBoard()) {
+            return currentTokensSaleForCashier;
+        }
+        Map<String, Object> requestMap = FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
+        List<Token> tokens = (List<Token>) requestMap.get("boardCalledTokens");
+        if (tokens == null) {
+            tokens = findSaleForCashierCalledTokens(getBoardDepartment());
+            requestMap.put("boardCalledTokens", tokens);
+        }
+        return tokens;
+    }
+
+    public List<Token> getBoardInprogressTokens() {
+        if (!isNoLoginBoard()) {
+            return inprogressTokensSaleForCashier;
+        }
+        Map<String, Object> requestMap = FacesContext.getCurrentInstance().getExternalContext().getRequestMap();
+        List<Token> tokens = (List<Token>) requestMap.get("boardInprogressTokens");
+        if (tokens == null) {
+            tokens = findSaleForCashierInprogressTokens(getBoardDepartment());
+            requestMap.put("boardInprogressTokens", tokens);
+        }
+        return tokens;
+    }
+
+    public Institution getBoardInstitution() {
+        if (!isNoLoginBoard()) {
+            return sessionController.getInstitution();
+        }
+        Department d = getBoardDepartment();
+        return d == null ? null : d.getInstitution();
+    }
+
+    // Patient name, bill number and bill value are never shown without login.
+    public boolean isBoardOptionOn(String key, boolean defaultValue) {
+        if (!sessionController.isLogged()) {
+            return false;
+        }
+        return configOptionApplicationController.getBooleanValueByKey(key, defaultValue);
+    }
+
     public void fillSaleForCashierCalledBillsTokens(){
+        // The no-login board reads its lists in getBoardCalledTokens().
+        if (!isNoLoginBoard()) {
+            currentTokensSaleForCashier = findSaleForCashierCalledTokens(getBoardDepartment());
+        }
+    }
+
+    private List<Token> findSaleForCashierCalledTokens(Department department) {
+        if (department == null) {
+            return new ArrayList<>();
+        }
         Map m = new HashMap();
         String j = "Select t "
                 + " from Token t"
@@ -228,7 +378,7 @@ public class TokenController implements Serializable, ControllerWithPatient {
         
         Bill b = new Bill();
         b.getBillTypeAtomic();
-        m.put("dep", sessionController.getDepartment());
+        m.put("dep", department);
         m.put("bta", BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
         m.put("cal", true); // Tokens that are called
         m.put("com", false); // Tokens that are not completed
@@ -237,11 +387,21 @@ public class TokenController implements Serializable, ControllerWithPatient {
         // never completed tokens from earlier days cluttered the TV.
         m.put("fd", startOfToday());
         m.put("td", startOfTomorrow());
-        currentTokensSaleForCashier = findTokensForDisplay(j, m,
+        return findTokensForDisplay(j, m,
                 "Pharmacy Sale for Cashier Token Display - Maximum Number of Called Tokens to Show (0 for All)", true);
     }
     
     public void fillInprogressSaleForCashierBillsTokens(){
+        // The no-login board reads its lists in getBoardInprogressTokens().
+        if (!isNoLoginBoard()) {
+            inprogressTokensSaleForCashier = findSaleForCashierInprogressTokens(getBoardDepartment());
+        }
+    }
+
+    private List<Token> findSaleForCashierInprogressTokens(Department department) {
+        if (department == null) {
+            return new ArrayList<>();
+        }
         Map m = new HashMap();
         String j = "Select t "
                 + " from Token t"
@@ -260,7 +420,7 @@ public class TokenController implements Serializable, ControllerWithPatient {
         
         Bill b = new Bill();
         b.getBillTypeAtomic();
-        m.put("dep", sessionController.getDepartment());
+        m.put("dep", department);
         m.put("bta", BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
         m.put("cal", false); // Tokens that are called
         m.put("prog", true); // Tokens that are not in progress
@@ -270,7 +430,7 @@ public class TokenController implements Serializable, ControllerWithPatient {
         // never completed tokens from earlier days cluttered the TV.
         m.put("fd", startOfToday());
         m.put("td", startOfTomorrow());
-        inprogressTokensSaleForCashier = findTokensForDisplay(j, m,
+        return findTokensForDisplay(j, m,
                 "Pharmacy Sale for Cashier Token Display - Maximum Number of In-Progress Tokens to Show (0 for All)", false);
     }
 
@@ -572,7 +732,9 @@ public class TokenController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("Please select a patient");
             return "";
         } else {
-            patientController.save(patient);
+            if (!patientController.save(patient)) {
+                return "";
+            }
             currentToken.setPatient(getPatient());
         }
         if (currentToken.getToDepartment() == null) {

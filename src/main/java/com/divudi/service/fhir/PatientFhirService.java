@@ -5,6 +5,8 @@
  */
 package com.divudi.service.fhir;
 
+import com.divudi.service.PatientMobileChangeException;
+import com.divudi.service.PatientMobileChangeGuard;
 import ca.uhn.fhir.context.FhirContext;
 import com.divudi.core.data.Sex;
 import com.divudi.core.data.Title;
@@ -43,6 +45,9 @@ public class PatientFhirService {
 
     @EJB
     private PersonFacade personFacade;
+
+    @EJB
+    private PatientMobileChangeGuard patientMobileChangeGuard;
 
     @EJB
     private PatientService patientService;
@@ -171,6 +176,16 @@ public class PatientFhirService {
     // -------------------------------------------------------------------------
 
     public Patient updatePatient(Long id, org.hl7.fhir.r5.model.Patient fhirPt, WebUser editor) {
+        // The API-key user counts for the mobile number rule of patients with loyalty points (#25848).
+        PatientMobileChangeGuard.setActingUser(editor);
+        try {
+            return updatePatientAs(id, fhirPt, editor);
+        } finally {
+            PatientMobileChangeGuard.clearActingUser();
+        }
+    }
+
+    private Patient updatePatientAs(Long id, org.hl7.fhir.r5.model.Patient fhirPt, WebUser editor) {
         Patient patient = patientFacade.find(id);
         if (patient == null) {
             return null;
@@ -183,6 +198,11 @@ public class PatientFhirService {
         }
 
         mapFhirToPerson(fhirPt, person);
+        // A refused mobile number change refuses the whole call; nothing is saved (#25848).
+        String mobileRefusal = patientMobileChangeGuard.restoreIfRefused(patient);
+        if (mobileRefusal != null) {
+            throw new PatientMobileChangeException(mobileRefusal);
+        }
 //        person.setEditer(editor);
 //        person.setEditedAt(new Date());
         personFacade.edit(person);

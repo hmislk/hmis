@@ -15,6 +15,8 @@ import com.divudi.core.data.CategoryCount;
 import com.divudi.core.data.InstitutionType;
 import com.divudi.core.data.ItemCount;
 import com.divudi.core.data.ItemLight;
+import com.divudi.core.data.EncounterType;
+import com.divudi.core.data.inward.PatientEncounterType;
 import java.util.logging.Level;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.ReportTemplateRow;
@@ -2645,7 +2647,8 @@ public class ReportController implements Serializable, ControllerWithReportFilte
 
         String peJpql = "select pe.dateOfAdmission, pe.timeOfAdmission, pe.fromTime, "
                 + " pe.dateOfDischarge, pe.timeOfDischarge, pe.toTime, "
-                + " pe.bhtNo, pe.encounterId, at.name, cr.name "
+                + " pe.bhtNo, pe.encounterId, at.name, cr.name, "
+                + " pe.patientEncounterType, pe.encounterType "
                 + " from PatientEncounter pe"
                 + " left join pe.admissionType at"
                 + " left join pe.creater cr"
@@ -2680,16 +2683,24 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         Long encounterId = (Long) row[7];
         String admissionTypeName = (String) row[8];
         String userName = (String) row[9];
+        PatientEncounterType patientEncounterType = null;
+        EncounterType encounterType = null;
+        if (row.length >= 12) {
+            patientEncounterType = (PatientEncounterType) row[10];
+            encounterType = (EncounterType) row[11];
+        }
+        boolean opdVisit = patientEncounterType == PatientEncounterType.OpdVisit
+                || encounterType == EncounterType.Opd;
 
         String visitNo = firstNonEmpty(bhtNo, encounterId != null ? encounterId.toString() : null);
 
         Date admissionDate = firstNonNullDate(dateOfAdmission, timeOfAdmission, fromTime);
         if (admissionDate != null) {
-            String description = admissionTypeName != null ? admissionTypeName : "";
+            String description = admissionTypeName != null ? admissionTypeName : (opdVisit ? "OPD Visit" : "");
             patientJourneyRows.add(new PatientJourneyRow(
                     admissionDate,
                     visitNo,
-                    "Admission",
+                    opdVisit ? "OPD Visit" : "Admission",
                     visitNo,
                     description,
                     userName != null ? userName : ""));
@@ -6916,7 +6927,7 @@ public class ReportController implements Serializable, ControllerWithReportFilte
     }
 
     public String navigateToExpiryItem() {
-
+        pharmacyReportController.initExpiryReportDefaults();
         return "/reports/inventoryReports/expiry_item?faces-redirect=true";
     }
 
@@ -7763,6 +7774,11 @@ public class ReportController implements Serializable, ControllerWithReportFilte
             jpql += "and bi.bill.department.site = :site ";
         }
         jpql += "group by bi.item.name";
+        // Cancellations and refunds are stored with mixed signs; sum magnitudes so they always reduce the totals.
+        String absJpql = jpql;
+        for (String f : new String[]{"hospitalFee", "collectingCentreFee", "staffFee", "reagentFee", "otherFee", "discount", "netValue"}) {
+            absJpql = absJpql.replace("sum(bi." + f + ")", "sum(abs(bi." + f + "))");
+        }
 
         Map<String, Object> m = new HashMap<>();
         m.put("ret", false);
@@ -7795,12 +7811,12 @@ public class ReportController implements Serializable, ControllerWithReportFilte
         List<TestWiseCountReport> positiveResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
         // Now fetch results for OpdBillCancel (use a list for single bType)
         m.put("bType", Arrays.asList(BillTypeAtomic.OPD_BILL_CANCELLATION, BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION, BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION, BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION, BillTypeAtomic.CC_BILL_CANCELLATION, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION));
-        List<TestWiseCountReport> cancelResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
+        List<TestWiseCountReport> cancelResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(absJpql, m, TemporalType.TIMESTAMP);
 
         // Now fetch results for OpdBillRefund (use a list for single bType)
         m.put("bType", Arrays.asList(BillTypeAtomic.OPD_BILL_REFUND, BillTypeAtomic.PACKAGE_OPD_BILL_REFUND, BillTypeAtomic.CC_BILL_REFUND, BillTypeAtomic.INWARD_SERVICE_BILL_REFUND));
 
-        List<TestWiseCountReport> refundResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, m, TemporalType.TIMESTAMP);
+        List<TestWiseCountReport> refundResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(absJpql, m, TemporalType.TIMESTAMP);
 
         // Subtract cancel and refund results from the main results
         Map<String, TestWiseCountReport> resultMap = new HashMap<>();

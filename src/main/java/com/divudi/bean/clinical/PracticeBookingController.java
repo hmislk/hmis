@@ -474,7 +474,9 @@ public class PracticeBookingController implements Serializable {
             return;
         }
         opdVisit = new PatientEncounter();
-        opdVisit.setCreatedAt(Calendar.getInstance().getTime());
+        Date opdVisitStart = Calendar.getInstance().getTime();
+        opdVisit.setCreatedAt(opdVisitStart);
+        opdVisit.setFromTime(opdVisitStart);
         opdVisit.setCreater(getSessionController().getLoggedUser());
         opdVisit.setPatient(billSession.getBill().getPatient());
         opdVisit.setPatientEncounterType(PatientEncounterType.OpdVisit);

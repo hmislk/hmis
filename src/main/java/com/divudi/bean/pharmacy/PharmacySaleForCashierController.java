@@ -19,6 +19,7 @@ import com.divudi.bean.common.SearchController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.bean.common.TokenController;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.bean.membership.MembershipSchemeController;
 import com.divudi.bean.membership.PaymentSchemeController;
@@ -86,6 +87,7 @@ import com.divudi.core.facade.TokenFacade;
 import com.divudi.service.AuditService;
 import com.divudi.service.BillService;
 import com.divudi.service.DiscountSchemeValidationService;
+import com.divudi.service.FlatRateDiscountService;
 import com.divudi.service.PaymentService;
 import com.divudi.service.StockLockingService;
 
@@ -139,6 +141,8 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
 
     @Inject
     private PriceMatrixController priceMatrixController;
+    @EJB
+    private FlatRateDiscountService flatRateDiscountService;
     @Inject
     private PaymentSchemeController PaymentSchemeController;
     @Inject
@@ -945,7 +949,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
             if (arrSize == 0) {
                 return; // No payment methods added yet
             }
-            ComponentDetail pm = getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails().get(arrSize - 1);
+            ComponentDetail pm = com.divudi.core.data.dataStructure.ComponentDetail.autoFillTarget(getPaymentMethodData().getPaymentMethodMultiple().getMultiplePaymentMethodComponentDetails());
+            if (pm == null) {
+                return;
+            }
             if (pm.getPaymentMethodData() == null) {
                 return; // Payment method data not initialized
             }
@@ -1435,6 +1442,16 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         } else {
             JsfUtil.addSuccessMessage("All quantities doubled (" + processedCount + " items processed)");
         }
+    }
+
+    /** Stops the settle when the patient was merged or retired after it was selected (#26631). Fails closed. */
+    private boolean patientRetiredBlocksSettle() {
+        String refusal = PharmacyPatientRetiredGuard.refusalMessage(patientFacade, getPatient());
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return true;
+        }
+        return false;
     }
 
     private Patient savePatient() {
@@ -2473,6 +2490,13 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
     }
 
     public void calculatePreBillTotals() {
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.applyToRetailLines(getPreBill().getBillItems(), getPaymentScheme(), getPaymentMethod());
+        }
+        sumPreBillTotals();
+    }
+
+    private void sumPreBillTotals() {
         getPreBill().setTotal(0);
         double netTotal = 0.0, grossTotal = 0.0, discountTotal = 0.0;
         int index = 0;
@@ -2876,7 +2900,7 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
                     JsfUtil.addErrorMessage("Please enter the paid amount");
                     return true;
                 }
-                if (cashPaid < getPreBill().getNetTotal()) {
+                if (!CashTenderCheck.isTenderEnough(cashPaid, getPreBill().getNetTotal())) {
                     JsfUtil.addErrorMessage("Please select tendered amount correctly");
                     return true;
                 }
@@ -3104,6 +3128,17 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         getBillFacade().edit(getPreBill());
     }
 
+    // A line that fails on stock lowers the gross total. A flat rate bill keeps the rates quoted before
+    // Settle, so that its net total cannot rise above the amount tendered (#26591).
+    private void recalculateAfterStockDeduction() {
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            flatRateDiscountService.keepQuotedRates(getPreBill().getBillItems());
+            sumPreBillTotals();
+        } else {
+            calculateRatesForAllBillItemsInPreBill();
+        }
+    }
+
     private void savePreBillItems() {
         for (BillItem tbi : getPreBill().getBillItems()) {
 //            if (execureOnEditActions(tbi)) {
@@ -3177,7 +3212,7 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
         }
 
         //userStockController.retiredAllUserStockContainer(getSessionController().getLoggedUser()); // Commented out for performance
-        calculateRatesForAllBillItemsInPreBill();
+        recalculateAfterStockDeduction();
 
     }
 
@@ -3819,6 +3854,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
 
         // Stock validation successful - proceed with settlement using locked stocks
         try {
+            if (patientRetiredBlocksSettle()) {
+                billSettlingStarted = false;
+                return null;
+            }
             Patient pt = null;
             if (getPatient() != null && getPatient().getPerson() != null) {
                 String name = getPatient().getPerson().getName();
@@ -4069,6 +4108,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
             }
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = null;
         if (getPatient() != null && getPatient().getPerson() != null) {
             String name = getPatient().getPerson().getName();
@@ -4740,6 +4783,10 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
             return;
         }
 
+        if (patientRetiredBlocksSettle()) {
+            billSettlingStarted = false;
+            return;
+        }
         Patient pt = savePatient();
 
         calculateRatesForAllBillItemsInPreBill();
@@ -5239,6 +5286,12 @@ public class PharmacySaleForCashierController implements Serializable, Controlle
 //            }
 //        }
 //
+        // FLAT RATE SCHEME (#26591): the rate depends on the bill total, so it is put on all lines with the totals.
+        if (flatRateDiscountService.isFlatRateApplied(getPaymentScheme())) {
+            bi.setPriceMatrix(null);
+            return 0.0;
+        }
+
         //PAYMENTSCHEME DISCOUNT
 
         if (getPaymentScheme() != null && discountAllowed) {

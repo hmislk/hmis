@@ -175,6 +175,13 @@ public class StaffPaymentBillController implements Serializable {
         ));
 
         metadata.addConfigOption(new ConfigOptionInfo(
+            "OPD Doctor payment bill is five five printed paper",
+            "Uses the 5x5 voucher for pre-printed paper (no letterhead) for OPD Doctor Payment voucher (default off)",
+            "opd/professional_payments/payment_staff_bill",
+            OptionScope.APPLICATION
+        ));
+
+        metadata.addConfigOption(new ConfigOptionInfo(
             "OPD Doctor payment bill is POS paper",
             "Uses POS receipt format for OPD Doctor Payment voucher",
             "opd/professional_payments/payment_staff_bill",
@@ -400,7 +407,8 @@ public class StaffPaymentBillController implements Serializable {
             BillFee bf = new BillFee();
             bf.getBill();
         }
-        dueBillFees = getBillFeeFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+        // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+        dueBillFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "bf.bill.patient");
 
         if (configOptionApplicationController.getBooleanValueByKey("Remove Refunded Bill From OPD Staff Payment")) {
             List<BillFee> removeingBillFees = new ArrayList<>();
@@ -497,7 +505,8 @@ public class StaffPaymentBillController implements Serializable {
             params.put("td", toDate);
             params.put("staff", currentStaff);
 
-            dueBillFees = getBillFeeFacade().findByJpql(jpql, params, TemporalType.TIMESTAMP);
+            // Load the patient in the same query, so the page never lazy-loads it later (#26395)
+            dueBillFees = getBillFeeFacade().findByJpqlWithLeftJoinFetch(jpql, params, TemporalType.TIMESTAMP, "bf.bill.patient");
 
             if (configOptionApplicationController.getBooleanValueByKey("Remove Refunded Bill From OPD Staff Payment")) {
                 List<BillFee> removeingBillFees = new ArrayList<>();

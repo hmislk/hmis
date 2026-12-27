@@ -26,19 +26,23 @@
                         <p:panel>
                             <f:facet name="header">
 
-                                <div class="d-flex justify-content-between align-item-center">
-                                    <div>
+                                <div class="d-flex justify-content-between align-items-center w-100">
+                                    <div class="d-flex align-items-center gap-2">
                                         <h:outputText styleClass="fa-solid fa-stethoscope"/>
-                                        <h:outputText class="mx-4" value="Channel Schedule Management" />
+                                        <h:outputText value="Channel Schedule Management" />
                                     </div>
 
-                                    <p:commandButton value="Go To Channel Booking View"
-                                                     icon="fa-solid fa-location-arrow"
-                                                     class="ui-button-secondary"
-                                                     rendered="#{webUserController.hasPrivilege('ChannellingChannelBooking')}"
-                                                     action="/channel/channel_booking"
-                                                     immediate="true"
-                                                     ajax="false"  />
+                                    <div class="d-flex align-items-center gap-2">
+                                        <p:commandButton value="Go To Channel Booking View"
+                                                         icon="fa-solid fa-location-arrow"
+                                                         title="Open the channel booking screen"
+                                                         styleClass="ui-button-info ui-button-outlined"
+                                                         rendered="#{webUserController.hasPrivilege('ChannellingChannelBooking')}"
+                                                         action="/channel/channel_booking"
+                                                         immediate="true"
+                                                         ajax="false"  />
+                                    </div>
+                                    <div></div>
                                 </div>
 
                             </f:facet>
@@ -98,24 +102,22 @@
                                                 <p:ajax 
                                                     update="gpDetail" 
                                                     process="lstSelect" 
-                                                    listener="#{channelScheduleController.fillFees()}" >
+                                                    listener="#{channelScheduleController.selectSession()}" >
                                                 </p:ajax>
                                             </p:selectOneListbox>
 
                                         </h:panelGrid>
-                                        <h:panelGrid id="gpSelectButtons" columns="3" class="my-1 d-flex justify-content-center">
+                                        <h:panelGrid id="gpSelectButtons" columns="3" class="my-1 d-flex justify-content-center gap-2">
                                             <p:commandButton 
-                                                id="btnAdd" 
-                                                value="New" 
-                                                title="Clear Current &amp; Add New Session"
-                                                class="ui-button-success"
-                                                icon="fas fa-plus"
-                                                action="#{channelScheduleController.prepareAdd()}" 
-                                                process="btnAdd"
-                                                update="lstSelect gpDetail">
-                                            </p:commandButton>
+                                                ajax="false" 
+                                                id="btnCreateDefaultFeeSet"
+                                                value="Fees"
+                                                title="Create default fees for sessions that have none"
+                                                class="ui-button-secondary"
+                                                icon="fas fa-cog"
+                                                action="#{channelScheduleController.createOnCallFeeOldSession()}" />
                                             <p:commandButton 
-                                                class="ui-button-danger" 
+                                                class="ui-button-danger ui-button-outlined" 
                                                 icon="fas fa-trash" 
                                                 id="btnDelete" 
                                                 process="btnDelete lstSelect"
@@ -128,14 +130,15 @@
                                                 disabled="#{!webUserController.hasPrivilege('ChannellingChannelShedulRemove') and false}">
                                             </p:commandButton>
                                             <p:commandButton 
-                                                ajax="false" 
-                                                id="btnCreateDefaultFeeSet"
-                                                value="Fees"
-                                                title="Create Default Fees"
-
-                                                class="ui-button-secondary"
-                                                icon="fas fa-cog"
-                                                action="#{channelScheduleController.createOnCallFeeOldSession()}" />
+                                                id="btnAdd" 
+                                                value="New" 
+                                                title="Clear Current &amp; Add New Session"
+                                                class="ui-button-success"
+                                                icon="fas fa-plus"
+                                                action="#{channelScheduleController.prepareAdd()}" 
+                                                process="btnAdd"
+                                                update="lstSelect gpDetail">
+                                            </p:commandButton>
                                         </h:panelGrid>
 
                                     </p:panel>
@@ -143,16 +146,19 @@
                                 <div class="col-8">
                                     <p:panel id="gpDetail" >  
                                         <f:facet name="header">
-                                            <h:outputText styleClass="fa-solid fa-calendar-week"/>
-                                            <h:outputText class="mx-4" value="Session Details" />
+                                            <div class="d-flex justify-content-between align-items-center w-100">
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <h:outputText styleClass="fa-solid fa-calendar-week"/>
+                                                    <h:outputText value="Session Details" />
+                                                </div>
+                                                <div class="d-flex align-items-center gap-2">
+                                                    <p:commandButton ajax="false" id="btnSave" value="Save"  
+                                                                     title="Save the session, its fees and the upcoming session instances"
+                                                                     action="#{channelScheduleController.saveSelected}"
+                                                                     styleClass="ui-button-success" style="min-width:120px" icon="fas fa-save" />
+                                                </div>
+                                            </div>
                                         </f:facet>
-                                        <h:panelGrid columns="3" class="d-flex justify-content-end my-1">
-                                            <p:commandButton ajax="false" id="btnSave" value="Save"  
-                                                             action="#{channelScheduleController.saveSelected}"
-                                                             class="ui-button-warning" icon="fas fa-save" >
-
-                                            </p:commandButton>
-                                        </h:panelGrid>
 
                                         <p:tabView id="tvDetails" style="width: 100%!important;" activeIndex="#{channelScheduleController.tabIndex}">
                                             <p:tab title="Details">
@@ -192,7 +198,7 @@
                                                             <p:inputText class="w-100" disabled="true"  value="Wednesday" rendered="#{channelScheduleController.current.sessionWeekday eq 4 and channelScheduleController.current.sessionWeekday ne null}"/>
                                                             <p:inputText class="w-100" disabled="true"  value="Thursday" rendered="#{channelScheduleController.current.sessionWeekday eq 5 and channelScheduleController.current.sessionWeekday ne null}"/>
                                                             <p:inputText class="w-100" disabled="true"  value="Friday" rendered="#{channelScheduleController.current.sessionWeekday eq 6 and channelScheduleController.current.sessionWeekday ne null}"/>
-                                                            <p:inputText class="w-100" disabled="true"  value="Sutarday" rendered="#{channelScheduleController.current.sessionWeekday eq 7 and channelScheduleController.current.sessionWeekday ne null}"/>
+                                                            <p:inputText class="w-100" disabled="true"  value="Saturday" rendered="#{channelScheduleController.current.sessionWeekday eq 7 and channelScheduleController.current.sessionWeekday ne null}"/>
                                                         </h:panelGroup>
                                                         <h:panelGroup rendered="#{channelScheduleController.current.sessionDate ne null}" >
                                                             <p:inputText class="w-100" disabled="true"  value="#{channelScheduleController.current.sessionDate}" rendered="#{channelScheduleController.current.sessionWeekday eq null}">
@@ -298,7 +304,7 @@
                                                     <p:tabView  >
                                                         <p:tab title="Week Day">
                                                             <h:panelGroup rendered="#{not webUserController.hasPrivilege('ChannellingChannelSheduling')}" >
-                                                                <h:outputLabel value="You are NOT Autherized to manage Routeine Channel Scheduling" ></h:outputLabel>
+                                                                <h:outputLabel value="You are NOT authorized to manage Routine Channel Scheduling" ></h:outputLabel>
                                                             </h:panelGroup>
                                                             <h:panelGroup rendered="#{webUserController.hasPrivilege('ChannellingChannelSheduling')}" >
                                                                 <p:selectOneMenu 
@@ -319,7 +325,7 @@
                                                         </p:tab>
                                                         <p:tab title="Other Day" >
                                                             <h:panelGroup rendered="#{not webUserController.hasPrivilege('ChannellingSpecialChannelSheduling')}" >
-                                                                <h:outputLabel value="You are NOT Autherized to manage Special Channel Scheduling" ></h:outputLabel>
+                                                                <h:outputLabel value="You are NOT authorized to manage Special Channel Scheduling" ></h:outputLabel>
                                                             </h:panelGroup>
                                                             <h:panelGroup rendered="#{webUserController.hasPrivilege('ChannellingSpecialChannelSheduling')}" >
                                                                 <p:calendar class="w-100" inputStyleClass="w-100"  id="odate" value="#{channelScheduleController.current.sessionDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" disabled="#{channelScheduleController.current.id ne null}">                              
@@ -389,6 +395,9 @@
                                                                 <p:commandButton 
                                                                     id="btnFeeSave"
                                                                     value="Save" 
+                                                                    title="Add this fee to the session"
+                                                                    icon="fa fa-check"
+                                                                    styleClass="ui-button-success" 
                                                                     action="#{channelScheduleController.addNewFee()}" 
                                                                     style="margin-left: 30px;" 
                                                                     update="tblFees :#{p:resolveFirstComponentWithId('gpTotals',view).clientId}"
@@ -488,14 +497,14 @@
                                                 </p:panelGrid>
 
                                                 <h:panelGrid columns="1">
-                                                    <p:dataTable id="tblFees" value="#{channelScheduleController.itemFees}" var="i" >
+                                                    <p:dataTable id="tblFees" value="#{channelScheduleController.itemFees}" var="i" styleClass="p-datatable-sm" emptyMessage="No fees added yet" >
                                                         <p:column headerText="Name">
                                                             <h:outputLabel value="#{i.name}"/> 
                                                         </p:column>
                                                         <p:column headerText="Fee Type">
                                                             #{i.feeType.label}
                                                         </p:column>
-                                                        <p:column headerText="For for">
+                                                        <p:column headerText="Applies To">
                                                             <h:outputLabel rendered="#{i.speciality.name ne null}" value="#{i.speciality.name} - "></h:outputLabel>
 
                                                             <h:outputLabel rendered="#{i.staff.person.name ne null}"  value=" #{i.staff.person.name}"></h:outputLabel>
@@ -514,7 +523,7 @@
                                                                 <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
                                                             </p:inputText>
                                                         </p:column>
-                                                        <p:column headerText="Foriegn Fee">
+                                                        <p:column headerText="Foreign Fee">
                                                             <p:inputText value="#{i.ffee}" style="width: 100px!important;" onfocus="this.select()" >
                                                                 <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
                                                             </p:inputText>
@@ -523,6 +532,9 @@
                                                             <p:commandButton
                                                                 id="btnRemoveFee"
                                                                 value="Remove" 
+                                                                title="Remove this fee"
+                                                                icon="fa fa-trash"
+                                                                styleClass="ui-button-danger ui-button-outlined" 
                                                                 process="tblFees btnRemoveFee" 
                                                                 update="tblFees :#{p:resolveFirstComponentWithId('gpTotals',view).clientId}" 
                                                                 action="#{channelScheduleController.removeFee(i)}" ></p:commandButton>
@@ -576,6 +588,8 @@
                                                     id="tblAdditionalItems"
                                                     value="#{channelScheduleController.additionalItemsAddedForCurrentSession}" 
                                                     class="my-2"
+                                                    styleClass="p-datatable-sm"
+                                                    emptyMessage="No additional items"
                                                     var="ii" 
                                                     rowKey="#{ii.id}">
                                                     <p:column headerText="Item">
@@ -585,6 +599,9 @@
                                                         <p:commandButton 
                                                             id="btnRemoveAdditionalItem" 
                                                             value="Remove" 
+                                                            title="Remove this item"
+                                                            icon="fa fa-trash"
+                                                            styleClass="ui-button-danger ui-button-outlined" 
                                                             process="btnRemoveAdditionalItem @this"
                                                             update="tblAdditionalItems tblAdditionalItems"
                                                             action="#{channelScheduleController.removeAdditionalItems()}" >

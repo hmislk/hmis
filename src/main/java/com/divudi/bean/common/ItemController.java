@@ -45,6 +45,7 @@ import com.divudi.core.facade.InvestigationFacade;
 import com.divudi.core.facade.ItemMappingFacade;
 import com.divudi.core.facade.ServiceFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.service.ItemAuditHelper;
 import com.divudi.service.ItemFeeService;
 import java.io.IOException;
 import java.io.InputStream;
@@ -120,6 +121,8 @@ public class ItemController implements Serializable {
     DepartmentFacade departmentFacade;
     @EJB
     ItemFeeService itemFeeService;
+    @EJB
+    private ItemAuditHelper itemAuditHelper;
     /**
      * Managed Beans
      */
@@ -650,6 +653,7 @@ public class ItemController implements Serializable {
             }
 
             // Update item details
+            Map<String, Object> beforeNames = ItemAuditHelper.snapshot(item);
             item.setName(itemName);
             item.setRetired(retired);
             if (retired) {
@@ -660,6 +664,7 @@ public class ItemController implements Serializable {
             // Save the item
             itemsToSave.add(item);
             itemFacade.edit(item);
+            itemAuditHelper.logUpdate(beforeNames, item, sessionController.getLoggedUser(), "UI upload");
         }
 
         workbook.close(); // Always close the workbook to prevent memory leaks
@@ -1190,8 +1195,11 @@ public class ItemController implements Serializable {
         }
         if (current.getId() == null) {
             getFacade().create(current);
+            itemAuditHelper.logCreate(current, sessionController.getLoggedUser(), "UI");
         } else {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(current.getId());
             getFacade().edit(current);
+            itemAuditHelper.logUpdate(beforeNames, current, sessionController.getLoggedUser(), "UI");
         }
         return toListInvestigations();
     }
@@ -1257,6 +1265,7 @@ public class ItemController implements Serializable {
                 item.setCode(code);
                 item.setParentItem(parentItem);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
         }
         return item;
@@ -1293,6 +1302,7 @@ public class ItemController implements Serializable {
                 item.setCode(CommonFunctions.nameToCode(name));
                 item.setParentItem(parentItem);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
         }
         return item;
@@ -1334,6 +1344,7 @@ public class ItemController implements Serializable {
                 item = new Item();
                 item.setName(name);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
             return item;
         } catch (Exception e) {
@@ -1359,6 +1370,7 @@ public class ItemController implements Serializable {
                 item.setName(name);
                 item.setCode(code);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
             return item;
         } catch (Exception e) {
@@ -1384,6 +1396,7 @@ public class ItemController implements Serializable {
                 item.setName(name);
                 item.setCode(code);
                 getFacade().create(item);
+                itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI find-or-create");
             }
             return item;
         } catch (Exception e) {
@@ -1493,6 +1506,7 @@ public class ItemController implements Serializable {
                 sc.setCreater(sessionController.getLoggedUser());
                 sc.setName(ix.getName());
                 getFacade().create(sc);
+                itemAuditHelper.logCreate(sc, sessionController.getLoggedUser(), "UI auto sample component");
                 return sc;
             }
         }
@@ -1547,9 +1561,12 @@ public class ItemController implements Serializable {
 
         if (sampleComponent.getId() == null) {
             getFacade().create(sampleComponent);
+            itemAuditHelper.logCreate(sampleComponent, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Added");
         } else {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(sampleComponent.getId());
             getFacade().edit(sampleComponent);
+            itemAuditHelper.logUpdate(beforeNames, sampleComponent, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Updated");
         }
         fillInvestigationSampleComponents();
@@ -1570,6 +1587,7 @@ public class ItemController implements Serializable {
                     sampleComponent.setCreatedAt(new Date());
                     sampleComponent.setCreater(sessionController.getLoggedUser());
                     getFacade().create(sampleComponent);
+                    itemAuditHelper.logCreate(sampleComponent, sessionController.getLoggedUser(), "UI auto sample component");
                 } else {
                     if (scs.size() > 1) {
                         tix.setHasMoreThanOneComponant(true);
@@ -1595,6 +1613,7 @@ public class ItemController implements Serializable {
             tmpSampleComponent.setCreatedAt(new Date());
             tmpSampleComponent.setCreater(sessionController.getLoggedUser());
             getFacade().create(tmpSampleComponent);
+            itemAuditHelper.logCreate(tmpSampleComponent, sessionController.getLoggedUser(), "UI auto sample component");
         } else {
             if (scs.size() > 1) {
 
@@ -1673,9 +1692,12 @@ public class ItemController implements Serializable {
 
         if (current.getId() == null) {
             getFacade().create(current);
+            itemAuditHelper.logCreate(current, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Added");
         } else {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(current.getId());
             getFacade().edit(current);
+            itemAuditHelper.logUpdate(beforeNames, current, sessionController.getLoggedUser(), "UI");
             JsfUtil.addSuccessMessage("Updated");
         }
         fillMachineTests();
@@ -2110,6 +2132,7 @@ public class ItemController implements Serializable {
             ni.setDepartment(department);
             ni.setItemFee(null);
             getFacade().create(ni);
+            itemAuditHelper.logCreate(ni, sessionController.getLoggedUser(), "UI copy from master item");
             i.setItemFees(itemFeeManager.fillFees(i));
 
             for (ItemFee f : i.getItemFees()) {
@@ -2511,6 +2534,96 @@ public class ItemController implements Serializable {
         StringBuilder jpql = new StringBuilder(
                 "SELECT NEW com.divudi.core.data.dto.AmpDto(c.id, c.name, c.code, c.barcode, c.inactive, c.departmentType) "
                 + "FROM Amp c WHERE c.retired = false AND c.inactive = false AND (");
+
+        StringBuilder nameConditions = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) {
+                nameConditions.append(" AND ");
+            }
+            nameConditions.append("LOWER(c.name) LIKE :nameStr").append(i);
+        }
+
+        jpql.append("(").append(nameConditions).append(")")
+                .append(" OR LOWER(c.code) = :code")
+                .append(" OR c.barcode = :barcode)")
+                .append(" ORDER BY c.name");
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("code", query.toLowerCase().trim());
+        params.put("barcode", query.trim());
+
+        for (int i = 0; i < words.length; i++) {
+            params.put("nameStr" + i, "%" + words[i].toLowerCase() + "%");
+        }
+
+        return (List<AmpDto>) itemFacade.findLightsByJpql(jpql.toString(), params, TemporalType.TIMESTAMP, 30);
+    }
+
+    /**
+     * Report variant of completeAmpItem (issue #27080). Same search, but it
+     * also lists inactive AMPs, so that users can see the history of
+     * deactivated items. Packs are not listed, because issues save the AMP and
+     * so a report for a pack is empty. Use it only in report and history
+     * searches. Transactions (purchase, request) must keep using
+     * completeAmpItem.
+     */
+    public List<Item> completeAmpItemForReport(String query) {
+        return completeAmpOrAmppItemForReport(query, Amp.class);
+    }
+
+    private List<Item> completeAmpOrAmppItemForReport(String query, Class<? extends Item> amppType) {
+        List<Item> suggestions = new ArrayList<>();
+        if (query == null || query.trim().isEmpty()) {
+            return suggestions;
+        }
+
+        String[] words = query.split("\\s+");
+
+        StringBuilder jpql = new StringBuilder(
+                "SELECT c FROM Item c WHERE c.retired = false AND (type(c) = :amp OR type(c) = :ampp) AND (");
+
+        StringBuilder nameConditions = new StringBuilder();
+        for (int i = 0; i < words.length; i++) {
+            if (i > 0) {
+                nameConditions.append(" AND ");
+            }
+            nameConditions.append("LOWER(c.name) LIKE :nameStr").append(i);
+        }
+
+        jpql.append("(").append(nameConditions).append(")")
+                .append(" OR LOWER(c.code) = :code")
+                .append(" OR c.barcode = :barcode)")
+                .append(" ORDER BY c.name");
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("amp", Amp.class);
+        params.put("ampp", amppType);
+        params.put("code", query.toLowerCase().trim());
+        params.put("barcode", query.trim());
+
+        for (int i = 0; i < words.length; i++) {
+            params.put("nameStr" + i, "%" + words[i].toLowerCase() + "%");
+        }
+
+        suggestions = getFacade().findByJpql(jpql.toString(), params, TemporalType.TIMESTAMP, 30);
+        return suggestions;
+    }
+
+    /**
+     * Report variant of completeAmpItemDto (issue #27080). It also lists
+     * inactive AMPs. The DTO carries the inactive flag, so the page can show
+     * an Inactive badge.
+     */
+    public List<AmpDto> completeAmpItemDtoForReport(String query) {
+        if (query == null || query.trim().isEmpty()) {
+            return new ArrayList<>();
+        }
+
+        String[] words = query.split("\\s+");
+
+        StringBuilder jpql = new StringBuilder(
+                "SELECT NEW com.divudi.core.data.dto.AmpDto(c.id, c.name, c.code, c.barcode, c.inactive, c.departmentType) "
+                + "FROM Amp c WHERE c.retired = false AND (");
 
         StringBuilder nameConditions = new StringBuilder();
         for (int i = 0; i < words.length; i++) {
@@ -4347,11 +4460,14 @@ public class ItemController implements Serializable {
 
     public void saveSelected(Item item) {
         if (item.getId() != null && item.getId() > 0) {
+            Map<String, Object> beforeNames = itemAuditHelper.snapshotFromDb(item.getId());
             getFacade().edit(item);
+            itemAuditHelper.logUpdate(beforeNames, item, getSessionController().getLoggedUser(), "UI");
         } else {
             item.setCreatedAt(new Date());
             item.setCreater(getSessionController().getLoggedUser());
             getFacade().create(item);
+            itemAuditHelper.logCreate(item, getSessionController().getLoggedUser(), "UI");
         }
     }
 

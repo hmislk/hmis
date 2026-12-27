@@ -1,0 +1,19 @@
+{
+  "version": "v2.40.0",
+  "description": "Add approval columns to CLIENTACCOUNT for remote client portal registration",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-02",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["clientaccount"],
+  "affectedModules": ["Client Portal"],
+  "preRequisites": [
+    "Idempotent. Adds four nullable columns and marks existing accounts as approved.",
+    "Run before deploying the build that maps the new ClientAccount fields."
+  ],
+  "migrationSteps": [
+    {"description": "Add APPROVALSTATUS, APPROVEDBY_ID, APPROVEDAT and APPROVALCOMMENTS to CLIENTACCOUNT"},
+    {"description": "Set APPROVALSTATUS to APPROVED on existing accounts"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the four columns and the approval history in them."]
+}

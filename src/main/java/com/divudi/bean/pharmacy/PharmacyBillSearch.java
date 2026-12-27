@@ -28,7 +28,9 @@ import com.divudi.ejb.CashTransactionBean;
 import com.divudi.ejb.EjbApplication;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.ejb.PharmacyCalculation;
+import com.divudi.service.pharmacy.GrnReviewService;
 import com.divudi.service.StaffService;
+import com.divudi.core.entity.Request;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillComponent;
 import com.divudi.core.entity.BillEntry;
@@ -46,6 +48,7 @@ import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.PharmaceuticalBillItem;
 import com.divudi.core.facade.BillComponentFacade;
 import com.divudi.core.facade.BillFacade;
+import com.divudi.core.facade.BillFinanceDetailsFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillFeePaymentFacade;
 import com.divudi.core.facade.BillItemFacade;
@@ -56,6 +59,7 @@ import com.divudi.ejb.EmailManagerEjb;
 import com.divudi.core.entity.AppEmail;
 import com.divudi.core.data.MessageType;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.PharmacyItemRefundFlags;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.entity.BillFinanceDetails;
 import com.divudi.core.entity.BillItemFinanceDetails;
@@ -68,6 +72,8 @@ import com.divudi.service.BillService;
 import com.divudi.service.pharmacy.PharmacyPoCancellationException;
 import com.divudi.service.pharmacy.PharmacyPurchaseOrderApprovalCancellationService;
 import com.divudi.service.pharmacy.TransferIssueNativeSqlService;
+import com.divudi.service.pharmacy.BhtIssueReversalException;
+import com.divudi.service.pharmacy.BhtIssueReversalService;
 import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
@@ -83,6 +89,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -122,6 +130,8 @@ public class PharmacyBillSearch implements Serializable {
     @EJB
     BillService billService;
     @EJB
+    private GrnReviewService grnReviewService;
+    @EJB
     private BillFeeFacade billFeeFacade;
     @EJB
     private BillItemFacade billItemFacede;
@@ -129,6 +139,8 @@ public class PharmacyBillSearch implements Serializable {
     private BillComponentFacade billCommponentFacade;
     @EJB
     private BillFacade billFacade;
+    @EJB
+    private BillFinanceDetailsFacade billFinanceDetailsFacade;
     @EJB
     private PharmaceuticalBillItemFacade pharmaceuticalBillItemFacade;
 
@@ -144,6 +156,8 @@ public class PharmacyBillSearch implements Serializable {
     private EmailFacade emailFacade;
     @EJB
     private EmailManagerEjb emailManagerEjb;
+    @EJB
+    private BhtIssueReversalService bhtIssueReversalService;
     @EJB
     private TransferIssueNativeSqlService transferIssueNativeSqlService;
     @EJB
@@ -240,6 +254,10 @@ public class PharmacyBillSearch implements Serializable {
     // </editor-fold>
     // <editor-fold defaultstate="collapsed" desc="Navigation Methods">
     public String navigateToCancelPharmacyDirectIssueToInpatients() {
+        if (!webUserController.hasPrivilege(Privileges.PharmacySaleCancel.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return null;
+        }
         if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
             return null;
         }
@@ -251,18 +269,36 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("This bill is already checked. A checked bill cannot be cancelled.");
             return null;
         }
+        resetCancelPageState();
         return "/inward/pharmacy_cancel_bill_retail_bht?faces-redirect=true";
     }
 
     public String navigateToReversePharmacyDirectIssueToInpatients() {
+        if (!webUserController.hasPrivilege(Privileges.ReversePharmacyBhtIssue.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse a pharmacy BHT issue");
+            return null;
+        }
         if (bill == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
+        if (!BhtIssueReversalService.isReversibleDirectIssue(bill)) {
+            JsfUtil.addErrorMessage(BhtIssueReversalService.REQUEST_ISSUE_MESSAGE);
+            return null;
+        }
+        if (BhtIssueReversalService.isReversal(bill)) {
+            JsfUtil.addErrorMessage(BhtIssueReversalService.REVERSAL_OF_REVERSAL_MESSAGE);
+            return null;
+        }
+        printPreview = false;
         return "/dataAdmin/pharmacy_bill_reverse_bht?faces-redirect=true";
     }
 
     public String navigateToReversePharmacyDirectIssueToInpatientsById(Long billId) {
+        if (!webUserController.hasPrivilege(Privileges.ReversePharmacyBhtIssue.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse a pharmacy BHT issue");
+            return null;
+        }
         if (billId == null) {
             JsfUtil.addErrorMessage("No Bill ID Provided");
             return null;
@@ -276,6 +312,15 @@ public class PharmacyBillSearch implements Serializable {
 
         if (selectedBill.getBillType() != BillType.PharmacyBhtPre) {
             JsfUtil.addErrorMessage("Invalid Bill Type for Reversal");
+            return null;
+        }
+
+        if (!BhtIssueReversalService.isReversibleDirectIssue(selectedBill)) {
+            JsfUtil.addErrorMessage(BhtIssueReversalService.REQUEST_ISSUE_MESSAGE);
+            return null;
+        }
+        if (BhtIssueReversalService.isReversal(selectedBill)) {
+            JsfUtil.addErrorMessage(BhtIssueReversalService.REVERSAL_OF_REVERSAL_MESSAGE);
             return null;
         }
 
@@ -352,6 +397,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
+        resetCancelPageState();
         paymentMethod = bill.getPaymentMethod();
         return "/pharmacy/pharmacy_cancel_bill_retail?faces-redirect=true";
     }
@@ -453,6 +499,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         bill = tb;
+        printPreview = false;
         return "/pharmacy/pharmacy_reprint_purchase?faces-redirect=true";
     }
 
@@ -560,6 +607,7 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         bill = billService.reloadBill(bill);
+        resetCancelPageState();
         return "/pharmacy/pharmacy_reprint_bill_sale?faces-redirect=true";
     }
     
@@ -883,6 +931,7 @@ public class PharmacyBillSearch implements Serializable {
         }
 
         this.bill = bill;
+        printPreview = false;
 
         if (bill.getBillType() == BillType.PurchaseReturn) {
             return "/pharmacy/pharmacy_reprint_purchase_return?faces-redirect=true";
@@ -919,14 +968,90 @@ public class PharmacyBillSearch implements Serializable {
      * Used both to render the "Cancel Request" button disabled and, here, to actually
      * block the action server-side - the disabled attribute alone is not a real guard.
      */
-    public boolean isTransferRequestCancellable() {
+    /**
+     * Resolves the counterpart bill of an approved pharmacy transfer request pair:
+     * for {@code PHARMACY_TRANSFER_REQUEST_PRE} returns its approved
+     * {@code PHARMACY_TRANSFER_REQUEST} copy; for {@code PHARMACY_TRANSFER_REQUEST}
+     * returns the original {@code PHARMACY_TRANSFER_REQUEST_PRE} copy (#26726).
+     */
+    static Bill findPairedTransferRequestBill(Bill bill) {
         if (bill == null) {
+            return null;
+        }
+        Bill candidate = null;
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            candidate = bill.getForwardReferenceBill() != null
+                    ? bill.getForwardReferenceBill() : bill.getReferenceBill();
+            if (candidate != null && candidate.getBillTypeAtomic() != null
+                    && candidate.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+                candidate = null;
+            }
+        } else if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+            candidate = bill.getReferenceBill();
+            if (candidate != null && candidate.getBillTypeAtomic() != null
+                    && candidate.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+                candidate = null;
+            }
+        } else if (bill.getForwardReferenceBill() != null) {
+            Bill fwd = bill.getForwardReferenceBill();
+            if (!(fwd instanceof CancelledBill)) {
+                candidate = fwd;
+            }
+        }
+        if (candidate == null || candidate == bill) {
+            return null;
+        }
+        if (bill.getId() != null && bill.getId().equals(candidate.getId())) {
+            return null;
+        }
+        return candidate;
+    }
+
+    /**
+     * True when the transfer request or its paired pre/approved copy is cancelled or retired (#26726).
+     */
+    static boolean isTransferRequestCancelled(Bill bill) {
+        if (bill == null || bill.isCancelled() || bill.isRetired()) {
+            return true;
+        }
+        Bill paired = findPairedTransferRequestBill(bill);
+        return paired != null && (paired.isCancelled() || paired.isRetired());
+    }
+
+    /**
+     * Cache-bypassed cancellation check shared by issue controllers (#26726). Reads fresh database
+     * state for both the passed request bill and its paired copy before opening or completing an issue.
+     */
+    static boolean isTransferRequestCancelledFresh(BillFacade facade, Bill bill) {
+        if (bill == null) {
+            return true;
+        }
+        if (facade == null || bill.getId() == null) {
+            return isTransferRequestCancelled(bill);
+        }
+        Bill fresh = facade.findWithoutCache(bill.getId());
+        if (fresh == null || fresh.isCancelled() || fresh.isRetired()) {
+            return true;
+        }
+        Bill paired = findPairedTransferRequestBill(fresh);
+        if (paired == null) {
             return false;
         }
-        if (bill.isCancelled()) {
+        if (paired.getId() != null) {
+            Bill freshPaired = facade.findWithoutCache(paired.getId());
+            return freshPaired == null || freshPaired.isCancelled() || freshPaired.isRetired();
+        }
+        return paired.isCancelled() || paired.isRetired();
+    }
+
+    public boolean isTransferRequestCancellable() {
+        if (bill == null || isTransferRequestCancelled(bill)) {
             return false;
         }
-        Bill approvedBill = bill.getForwardReferenceBill() != null ? bill.getForwardReferenceBill() : bill;
+        Bill paired = findPairedTransferRequestBill(bill);
+        Bill approvedBill = (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE && paired != null)
+                ? paired
+                : (bill.getForwardReferenceBill() != null ? bill.getForwardReferenceBill() : bill);
         for (Bill downstream : approvedBill.getForwardReferenceBills()) {
             if (downstream != null
                     && downstream.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_ISSUE
@@ -940,6 +1065,11 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public String cancelPharmacyTransferRequestBill() {
+        // The Cancel Request button is hidden without this privilege, but a hidden
+        // button is not a guard: check it again here (issue #26574).
+        if (!isAuthorized("CANCEL_TRANSFER_REQUEST", "PharmacyTransferRequestCancel")) {
+            return "";
+        }
         if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
             return "";
         }
@@ -964,7 +1094,14 @@ public class PharmacyBillSearch implements Serializable {
             return "";
         }
         bill = freshBill;
-        if (bill.isCancelled()) {
+        Bill paired = findPairedTransferRequestBill(bill);
+        if (paired != null && paired.getId() != null) {
+            Bill freshPaired = billFacade.findWithoutCache(paired.getId());
+            if (freshPaired != null) {
+                paired = freshPaired;
+            }
+        }
+        if (bill.isCancelled() || (paired != null && paired.isCancelled())) {
             JsfUtil.addErrorMessage("This transfer request has already been cancelled.");
             return "";
         }
@@ -1010,15 +1147,29 @@ public class PharmacyBillSearch implements Serializable {
         bill.setCancelled(true);
         bill.setCancelledBill(cb);
         billFacade.edit(bill);
+        // Mark the paired approved/pre bill cancelled too so the issuing department sees
+        // Cancelled and cannot issue against it (#26726).
+        if (paired != null && !paired.isCancelled()) {
+            paired.setCancelled(true);
+            paired.setCancelledBill(cb);
+            billFacade.edit(paired);
+        }
         // Session-scoped: clear so this comment is not reused for the next cancellation.
         comment = null;
         JsfUtil.addSuccessMessage("Transfer Request Cancelled Successfully");
         // Keep the message across the redirect below; without this it is discarded.
-        javax.faces.context.FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext != null) {
+            facesContext.getExternalContext().getFlash().setKeepMessages(true);
+        }
         return "/pharmacy/pharmacy_transfer_request_list?faces-redirect=true";
     }
 
     public String navigateToCancelBhtRequest() {
+        if (!webUserController.hasPrivilege(com.divudi.core.data.Privileges.PharmacySaleCancel.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return "";
+        }
         if (com.divudi.core.util.CancellationBillCheck.refuse(bill)) {
             return "";
         }
@@ -1026,7 +1177,7 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Nothing to cancel");
             return "";
         }
-
+        resetCancelPageState();
         return "/inward/bht_bill_cancel?faces-redirect=true";
     }
 
@@ -1709,6 +1860,10 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
         grnController.setCurrentGrnBillPre(bill);
         return grnController.navigateToEditGrn();
     }
@@ -1752,9 +1907,15 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
         bill = billService.reloadBill(bill);
         grnCostingController.setCurrentGrnBillPre(bill);
-        return grnCostingController.navigateToEditGrnCosting();
+        return grnCostingController.navigateToEditGrnCosting(sendBack);
     }
 
     /**
@@ -1792,9 +1953,15 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
+        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+            JsfUtil.addErrorMessage("This GRN was rejected");
+            return null;
+        }
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
         bill = billService.reloadBill(bill);
         grnCostingNativeSqlController.setCurrentGrnBillPre(bill);
-        return grnCostingNativeSqlController.navigateToEditGrnCosting();
+        return grnCostingNativeSqlController.navigateToEditGrnCosting(sendBack);
     }
 
     /**
@@ -2010,6 +2177,18 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setPaymentMethod(PaymentMethod paymentMethod) {
         this.paymentMethod = paymentMethod;
+    }
+
+    /**
+     * Clears the per-page state that a cancel page reads, so a page opened
+     * after an earlier cancel starts in edit mode and not as a print preview
+     * (#27030). This bean is session scoped. Does not clear the selected bill
+     * or the bill id: the page needs them, and the cancelled bill that the
+     * print preview shows comes from the selected bill.
+     */
+    private void resetCancelPageState() {
+        printPreview = false;
+        comment = null;
     }
 
     public void recreateModel() {
@@ -2244,10 +2423,13 @@ public class PharmacyBillSearch implements Serializable {
                 + " and b.cancelled=false "
                 + " and b.billType=:bt "
                 + " and b.referenceBill=:ref "
-                + " and b.billedBill is null";
+                + " and b.billedBill is null"
+                + " and (b.billTypeAtomic is null or b.billTypeAtomic <> :cancelAtomic)";
         HashMap hm = new HashMap();
         hm.put("ref", getBill());
         hm.put("bt", BillType.PharmacySale);
+        // The cancellation bill of a refund also references the return bill; it is not an active refund.
+        hm.put("cancelAtomic", BillTypeAtomic.PHARMACY_RETURN_ITEMS_AND_PAYMENTS_CANCELLATION);
         Long count = getBillFacade().findLongByJpql(sql, hm);
         return count != null && count > 0;
     }
@@ -2318,6 +2500,11 @@ public class PharmacyBillSearch implements Serializable {
 
         cb.setBilledBill(originalBill);
         cb.copy(originalBill);
+        // copy() clones the original BillFinanceDetails. When the original has a saved one,
+        // calculateCancelledRetailSaleFinancials replaces the clone, so do not save the clone (#26979).
+        if (originalBill.hasBillFinanceDetails() && originalBill.getBillFinanceDetails().getId() != null) {
+            cb.setBillFinanceDetails(null);
+        }
         cb.setReferenceBill(originalBill.getReferenceBill());
         cb.invertAndAssignValuesFromOtherBill(originalBill);
 
@@ -2383,6 +2570,27 @@ public class PharmacyBillSearch implements Serializable {
             // Set finance details on bill item (will be cascade saved when bill item is saved)
             cancelledItem.setBillItemFinanceDetails(cancelledBifd);
         }
+    }
+
+    /**
+     * Saves a new BillFinanceDetails of an already saved bill with create(), then links it
+     * again. edit() of a saved bill that holds an unsaved BillFinanceDetails saves a COPY of it
+     * and leaves the original without an id, so every later edit() of the same bill saved one
+     * more copy (#26979). Each facade call here is its own transaction, so the back reference is
+     * set only after create(); set before, the persist would cascade to the bill and save a
+     * second bill row.
+     */
+    private void saveNewFinanceDetailsFirst(Bill savedBill) {
+        if (savedBill == null || savedBill.getId() == null || !savedBill.hasBillFinanceDetails()) {
+            return;
+        }
+        BillFinanceDetails newBfd = savedBill.getBillFinanceDetails();
+        if (newBfd.getId() != null) {
+            return;
+        }
+        newBfd.setBill(null);
+        getBillFinanceDetailsFacade().create(newBfd);
+        savedBill.setBillFinanceDetails(newBfd);
     }
 
     private void calculateCancelledRetailSaleFinancials(CancelledBill cancelledBill, Bill originalBill) {
@@ -3271,7 +3479,66 @@ public class PharmacyBillSearch implements Serializable {
 
     private boolean cancellationStarted;
 
-    public void pharmacyRetailCancelBillWithStock() throws ParseException {
+    /**
+     * Reads the id of the bill that the submitting cancel page shows. The page
+     * sends it as the request parameter "shownBillId". Returns null when the
+     * parameter is missing or is not a number.
+     */
+    private Long shownBillIdFromRequest() {
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext == null) {
+            return null;
+        }
+        return com.divudi.core.util.ShownBillCheck.parseShownBillId(
+                facesContext.getExternalContext().getRequestParameterMap().get("shownBillId"));
+    }
+
+    /** Page that a refused retail sale cancel goes to (#27030). */
+    static final String RETAIL_CANCEL_REFUSED_OUTCOME
+            = "/pharmacy/pharmacy_search_sale_bill?faces-redirect=true";
+
+    /** Page that a refused inpatient issue cancel goes to (#27030). */
+    static final String BHT_ISSUE_CANCEL_REFUSED_OUTCOME
+            = "/inward/pharmacy_search_sale_bill_bht?faces-redirect=true";
+
+    /**
+     * Refuses the action when the submitting cancel page shows a bill that is
+     * not the session bill. On a refusal, puts back the stored comment into
+     * the session bill (the old page wrote its own into it), keeps the same
+     * bill object, and sends the old page to a search page: if it rendered
+     * again, it would show the session bill and act on it (#27030).
+     *
+     * @return the outcome to return when the action must stop, else null
+     */
+    private String refuseIfPageShowsOtherBill(String refusedOutcome) {
+        if (!com.divudi.core.util.ShownBillCheck.refuse(shownBillIdFromRequest(), getBill())) {
+            return null;
+        }
+        if (bill != null && bill.getId() != null) {
+            com.divudi.core.util.ShownBillCheck.restoreStoredValues(bill, getBillFacade().findWithoutCache(bill.getId()));
+        }
+        keepMessagesOverRedirect();
+        return refusedOutcome;
+    }
+
+    private void keepMessagesOverRedirect() {
+        javax.faces.context.FacesContext facesContext = javax.faces.context.FacesContext.getCurrentInstance();
+        if (facesContext != null) {
+            facesContext.getExternalContext().getFlash().setKeepMessages(true);
+        }
+    }
+
+    public String pharmacyRetailCancelBillWithStock() throws ParseException {
+        String refusedOutcome = refuseIfPageShowsOtherBill(RETAIL_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
+            paymentMethod = bill == null ? null : bill.getPaymentMethod();
+            return refusedOutcome;
+        }
+        pharmacyRetailCancelBillWithStockChecked();
+        return null;
+    }
+
+    private void pharmacyRetailCancelBillWithStockChecked() throws ParseException {
         if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
             return;
         }
@@ -3363,6 +3630,7 @@ public class PharmacyBillSearch implements Serializable {
 
             // Calculate and set BillFinanceDetails for retail sale cancellation
             calculateCancelledRetailSaleFinancials(newlyCreatedRetailSaleCancellationBill, getBill());
+            saveNewFinanceDetailsFirst(newlyCreatedRetailSaleCancellationBill);
             getBillFacade().edit(newlyCreatedRetailSaleCancellationBill);
 
             getBill().setCancelled(true);
@@ -3518,82 +3786,144 @@ public class PharmacyBillSearch implements Serializable {
      * Runs one inward issue cancel under that bill's lock, after re-reading the
      * bill from the database: a cancelled bill is refused before any stock is
      * moved. Facade calls inside still commit on their own.
+     *
+     * @param billId the id of the bill that the submitted page shows, read once
+     * by the caller: the same login can open another bill at any time
+     * @return true when the session holds a different bill, so nothing was done
+     * and the submitting page must not render again
      */
-    private void cancelIssueToBhtOnce(Runnable cancel) {
-        if (getBill() == null || getBill().getId() == null) {
+    private boolean cancelIssueToBhtOnce(Long billId, Consumer<Bill> cancel) {
+        if (billId == null) {
             JsfUtil.addErrorMessage("No Bill Found");
-            return;
+            return false;
         }
-        ReentrantLock lock = ISSUE_CANCEL_LOCKS.computeIfAbsent(getBill().getId(), k -> new ReentrantLock());
+        ReentrantLock lock = ISSUE_CANCEL_LOCKS.computeIfAbsent(billId, k -> new ReentrantLock());
         lock.lock();
         try {
-            Bill fresh = getBillFacade().findWithoutCache(getBill().getId());
+            final Bill pageBill = getBill();
+            if (com.divudi.core.util.ShownBillCheck.refuse(billId, pageBill)) {
+                return true;
+            }
+            Bill fresh = getBillFacade().findWithoutCache(billId);
             if (fresh == null) {
                 JsfUtil.addErrorMessage("No Bill Found");
-                return;
+                return false;
             }
             if (fresh.isCancelled() || fresh.getCancelledBill() != null) {
                 // Show the page as cancelled; nothing is saved.
-                getBill().setCancelled(true);
+                pageBill.setCancelled(true);
                 JsfUtil.addErrorMessage(ISSUE_ALREADY_CANCELLED_MESSAGE);
-                return;
+                return false;
             }
-            // Cancel from the database copy, not the page's: the checks, the porter
-            // and stock reversal and the final save all read getBill(). The field is
-            // set directly; setBill() would run recreateModel().
+            // Cancel the database copy, not the page's. The action gets this
+            // reference and must not read getBill(): the same login can open
+            // another bill while it runs. The page shows the result, so the
+            // field is set too, directly; setBill() would run recreateModel().
             bill = fresh;
-            cancel.run();
+            cancel.accept(fresh);
+            return false;
         } finally {
             lock.unlock();
         }
     }
 
-    public void cancelPharmacyDirectIssueToBht() {
-        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
-            return;
+    /**
+     * Once-only issue cancel that keeps the reason typed on the cancel page. The
+     * reason sits on the page's bill, and the once-only claim swaps that bill
+     * for the database copy, so it is read first (#27290). The page edits only
+     * the part of the comments before any data correction record.
+     *
+     * @param shownBillId the id of the bill that the submitted page shows
+     * @return true when the session holds a different bill, so nothing was done
+     */
+    boolean cancelIssueToBhtOnceWithTypedReason(Long shownBillId, BiConsumer<Bill, String> cancel) {
+        // One reference for the check, the id and the text: all must be of the same bill.
+        final Bill typedPage = getBill();
+        if (com.divudi.core.util.ShownBillCheck.refuse(shownBillId, typedPage)) {
+            return true;
         }
-        cancelIssueToBhtOnce(this::cancelPharmacyDirectIssueToBhtUnderLock);
+        final Long typedBillId = typedPage == null ? null : typedPage.getId();
+        final String typedComments = typedPage == null ? null : typedPage.getDiscountCommentText();
+        try {
+            return cancelIssueToBhtOnce(typedBillId, issue -> cancel.accept(issue, typedComments));
+        } finally {
+            if (!printPreview && getBill() != null && typedBillId != null && typedBillId.equals(getBill().getId())) {
+                // The cancel did not happen and the page bill may now be the database
+                // copy: put the typed reason back so a resubmit does not use the stored comment.
+                getBill().setDiscountCommentText(typedComments);
+            }
+        }
     }
 
-    private void cancelPharmacyDirectIssueToBhtUnderLock() {
-        if (getBill().getBillType() != BillType.PharmacyBhtPre) {
+    /**
+     * Writes the typed cancel reason to the cancelled bill, the field that the
+     * pharmacy retail sale cancel saves it in. A data correction record in that
+     * field is kept. A blank reason keeps the stored comment.
+     */
+    static void applyTypedCancelReason(Bill cancelledBill, String typedComments) {
+        if (typedComments != null && !typedComments.trim().isEmpty()) {
+            cancelledBill.setDiscountCommentText(typedComments);
+        }
+    }
+
+    public String cancelPharmacyDirectIssueToBht() {
+        if (!webUserController.hasPrivilege(Privileges.PharmacySaleCancel.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return null;
+        }
+        String refusedOutcome = refuseIfPageShowsOtherBill(BHT_ISSUE_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
+            return refusedOutcome;
+        }
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return null;
+        }
+        if (cancelIssueToBhtOnceWithTypedReason(shownBillIdFromRequest(), this::cancelPharmacyDirectIssueToBhtUnderLock)) {
+            keepMessagesOverRedirect();
+            return BHT_ISSUE_CANCEL_REFUSED_OUTCOME;
+        }
+        return null;
+    }
+
+    private void cancelPharmacyDirectIssueToBhtUnderLock(Bill issue, String typedComments) {
+        if (issue.getBillType() != BillType.PharmacyBhtPre) {
             return;
         }
-        if (isIssueAcceptedByWard(getBill())) {
+        if (isIssueAcceptedByWard(issue)) {
             JsfUtil.addErrorMessage(WARD_ALREADY_RECEIVED_MESSAGE);
             return;
         }
-        if (getBill().getPatientEncounter().isPaymentFinalized()) {
+        if (issue.getPatientEncounter().isPaymentFinalized()) {
             JsfUtil.addErrorMessage("This Bill Already Discharged");
             return;
         }
-        if (getBill().getCheckedBy() != null) {
+        if (issue.getCheckedBy() != null) {
             JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
             return;
         }
-        if (getBill().checkActiveReturnBhtIssueBills()) {
+        if (issue.checkActiveReturnBhtIssueBills()) {
             JsfUtil.addErrorMessage("There some return Bill for this please cancel that bills first");
             return;
         }
-        if (checkDepartment(getBill())) {
+        if (checkDepartment(issue)) {
             return;
         }
         // Discharge medicine issues and issues against a ward request cancel to their own atomic;
         // all other inward direct issues to the regular one.
         BillTypeAtomic cancellationAtomic;
-        if (getBill().getBillTypeAtomic() == BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE) {
+        if (issue.getBillTypeAtomic() == BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE) {
             cancellationAtomic = BillTypeAtomic.DIRECT_ISSUE_INWARD_DISCHARGE_MEDICINE_CANCELLATION;
-        } else if (getBill().getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD) {
+        } else if (issue.getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD) {
             cancellationAtomic = BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION;
         } else {
             cancellationAtomic = BillTypeAtomic.DIRECT_ISSUE_INWARD_MEDICINE_CANCELLATION;
         }
         // Bills settled through InpatientDirectIssueNativeSqlService write their real netTotal
         // and BillItem rows via native SQL after this session-scoped bean's `bill` reference was
-        // already populated from an earlier (now stale) query, so getBill() here can still show
+        // already populated from an earlier (now stale) query, so that reference can still show
         // netTotal=0 and an empty item list even though the database row is correct. Bypassing the
         // cache guarantees the reversal is built from the real billed amount (#22599).
-        Bill billToCancel = getBillFacade().findWithoutCache(getBill().getId());
+        Bill billToCancel = getBillFacade().findWithoutCache(issue.getId());
         if (billToCancel.getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD) {
             // The issue moved the quantity to the porter's staff stock; take it back out
             // before the department stock is restored, and stop if that fails (#25525).
@@ -3619,14 +3949,17 @@ public class PharmacyBillSearch implements Serializable {
         // Fixes #18144 - This redundant call was overwriting correct positive values with incorrect negative values
         // billService.createBillFinancialDetailsForPharmacyBill(newlyCreatedCancellationBill);
 
-        // Merge through billToCancel (not the stale getBill()): its billItems collection is
+        // Merge through billToCancel (not a stale reference): its billItems collection is
         // empty on the stale reference, and Bill.billItems cascades ALL/orphanRemoval, so
         // merging the stale bill here would delete the original BillItem rows the reversal
         // above just linked to via referanceBillItem_ID.
         billToCancel.setCancelled(true);
         billToCancel.setCancelledBill(newlyCreatedCancellationBill);
+        applyTypedCancelReason(billToCancel, typedComments);
         getBillFacade().edit(billToCancel);
         setBill(billToCancel);
+        // The cancel moved the original off the surgery header: recompute it from the captured link.
+        billBean.refreshSurgeryHeaderAfterChildChange(originalForwardReferenceBill);
         if (billToCancel.getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD
                 && billToCancel.getReferenceBill() != null) {
             reopenPharmacyRequestAfterIssueCancellation(billToCancel.getReferenceBill());
@@ -3637,192 +3970,157 @@ public class PharmacyBillSearch implements Serializable {
 
     }
 
-    private Bill createReversalBillWithCorrectStockAdjustment(Bill originalBill, WebUser user, Department department, BillNumberSuffix billNumberSuffix) {
-        // Create a new reversal bill using built-in copy method
-        Bill reversalBill = new Bill();
-        reversalBill.copy(originalBill);
-
-        // Set reversal-specific properties
-        reversalBill.setCreatedAt(new Date());
-        reversalBill.setCreater(user);
-        reversalBill.setDepartment(department);
-
-        // Set reference relationships
-        reversalBill.setReferenceBill(originalBill);
-        reversalBill.setBilledBill(originalBill);
-
-        // Initialize bill items collection
-        reversalBill.setBillItems(new ArrayList<>());
-
-        // Create reversal bill items using built-in methods
-        for (BillItem originalItem : originalBill.getBillItems()) {
-            // Create new bill item using copy method
-            BillItem reversalItem = new BillItem();
-            reversalItem.copy(originalItem);
-            reversalItem.setBill(reversalBill);
-            reversalItem.setCreatedAt(new Date());
-            reversalItem.setCreater(user);
-
-            // Use built-in invert method
-            reversalItem.invertValue(originalItem);
-
-            // Handle pharmaceutical bill item if it exists
-            if (originalItem.getPharmaceuticalBillItem() != null) {
-                PharmaceuticalBillItem originalPbi = originalItem.getPharmaceuticalBillItem();
-
-                // Create new PBI using copy method
-                PharmaceuticalBillItem reversalPbi = new PharmaceuticalBillItem();
-                reversalPbi.copy(originalPbi);
-                reversalPbi.setBillItem(reversalItem);
-                reversalPbi.setCreatedAt(new Date());
-                reversalPbi.setCreater(user);
-
-                // Use built-in invert method
-                reversalPbi.invertValue(originalPbi);
-
-                reversalItem.setPharmaceuticalBillItem(reversalPbi);
-
-                // Apply correct stock adjustment using the reversed quantity
-                if (reversalPbi.getQty() != 0 && reversalPbi.getStock() != null) {
-                    getPharmacyBean().addToStock(reversalPbi.getStock(), reversalPbi.getQty(), reversalPbi, department);
-                }
-            }
-
-            // Add the bill item to the reversal bill
-            reversalBill.getBillItems().add(reversalItem);
+    public String reversePharmacyDirectIssueToBht() {
+        if (!webUserController.hasPrivilege(Privileges.ReversePharmacyBhtIssue.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse a pharmacy BHT issue");
+            return null;
         }
-
-        return reversalBill;
+        String refusedOutcome = refuseIfPageShowsOtherBill(BHT_ISSUE_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
+            return refusedOutcome;
+        }
+        // Same once-only claim as the BHT issue cancel: a concurrent reverse or
+        // cancel of this bill waits, then finds it cancelled.
+        if (cancelIssueToBhtOnceWithTypedReason(shownBillIdFromRequest(), this::reversePharmacyDirectIssueToBhtUnderLock)) {
+            // This page would now render the other bill's reversal form.
+            keepMessagesOverRedirect();
+            return BHT_ISSUE_CANCEL_REFUSED_OUTCOME;
+        }
+        return null;
     }
 
-    public void reversePharmacyDirectIssueToBht() {
-        if (getBill() == null) {
-            JsfUtil.addErrorMessage("No Bill Found");
-            return;
-        }
-        if (getBill().getBillType() != BillType.PharmacyBhtPre) {
+    private void reversePharmacyDirectIssueToBhtUnderLock(Bill issue, String typedComments) {
+        if (issue.getBillType() != BillType.PharmacyBhtPre) {
             JsfUtil.addErrorMessage("Invalid Bill Type for Reversal");
             return;
         }
-        if (getBill().getPatientEncounter().isPaymentFinalized()) {
-            JsfUtil.addErrorMessage("This Bill Already Discharged");
+        if (!BhtIssueReversalService.isReversibleDirectIssue(issue)) {
+            JsfUtil.addErrorMessage(BhtIssueReversalService.REQUEST_ISSUE_MESSAGE);
             return;
         }
-        if (getBill().getCheckedBy() != null) {
-            JsfUtil.addErrorMessage("Checked Bill. Can not reverse");
+        if (BhtIssueReversalService.isReversal(issue)) {
+            JsfUtil.addErrorMessage(BhtIssueReversalService.REVERSAL_OF_REVERSAL_MESSAGE);
             return;
         }
-        if (getBill().checkActiveReturnBhtIssueBills()) {
-            JsfUtil.addErrorMessage("There are some return bills for this. Please cancel those bills first");
-            return;
-        }
-        if (checkDepartment(getBill())) {
-            return;
-        }
-        if (getBill().isCancelled()) {
-            JsfUtil.addErrorMessage("Bill is already cancelled. Cannot reverse cancelled bills");
+        if (checkDepartment(issue)) {
             return;
         }
 
         // Generate new bill number for reversal
         String deptId = billNumberBean.departmentBillNumberGeneratorYearly(
                 sessionController.getDepartment(),
-                getBill().getBillTypeAtomic() // Keep the same bill type atomic
+                issue.getBillTypeAtomic() // Keep the same bill type atomic
         );
 
-        // Create reversal bill using custom logic to handle proper stock adjustments
-        Bill reversalBill = createReversalBillWithCorrectStockAdjustment(
-                getBill(),
-                getSessionController().getLoggedUser(),
-                getSessionController().getDepartment(),
-                BillNumberSuffix.PHISSCAN
-        );
+        // One transaction: save the reversal, put the stock back, mark the original
+        // cancelled. A failure rolls everything back (#26109). The service checks
+        // the bill again from the database inside the transaction.
+        Bill reversalBill;
+        try {
+            final Long billId = issue.getId();
+            reversalBill = pharmacyBean.runStockSave(() -> bhtIssueReversalService.reverse(
+                    billId,
+                    getSessionController().getLoggedUser(),
+                    getSessionController().getInstitution(),
+                    getSessionController().getDepartment(),
+                    deptId,
+                    typedComments));
+        } catch (BhtIssueReversalException e) {
+            JsfUtil.addErrorMessage(e.getMessage());
+            return;
+        } catch (RuntimeException e) {
+            JsfUtil.addErrorMessage("The bill could not be reversed. Nothing was changed.");
+            return;
+        }
+        // Show the page as reversed.
+        issue.setCancelled(true);
+        issue.setCancelledBill(reversalBill);
+        billBean.refreshSurgeryHeaderAfterChildChange(issue.getForwardReferenceBill());
 
-        // Set reversal bill properties - keep original bill type and bill type atomic
-        reversalBill.setForwardReferenceBill(getBill().getForwardReferenceBill());
-        reversalBill.setBillType(getBill().getBillType()); // Keep same bill type
-        reversalBill.setBillTypeAtomic(getBill().getBillTypeAtomic()); // Keep same bill type atomic
-        reversalBill.setDeptId(deptId);
-        reversalBill.setReferenceBill(getBill()); // Reference to original bill
-        reversalBill.setBilledBill(getBill()); // Reference as billedBill
-
-        // Save the reversal bill
-        getBillFacade().edit(reversalBill);
-        billService.createBillFinancialDetailsForPharmacyBill(reversalBill);
-
-        // Update original bill to mark as reversed
-        getBill().setCancelled(true);
-        getBill().setCancelledBill(reversalBill);
-        getBillFacade().edit(getBill());
-
+        // The result view shows the reversed bill, also when another bill was opened meanwhile.
+        setBill(issue);
         JsfUtil.addSuccessMessage("Bill Reversed Successfully. Reversal Bill No: " + reversalBill.getDeptId());
         printPreview = true;
     }
 
-    public void cancelPharmacyRequestIssueToBht() {
-        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
-            return;
+    public String cancelPharmacyRequestIssueToBht() {
+        if (!webUserController.hasPrivilege(com.divudi.core.data.Privileges.PharmacySaleCancel.toString())) {
+            JsfUtil.addErrorMessage("You do not have the privilege to cancel a pharmacy BHT issue");
+            return null;
         }
-        cancelIssueToBhtOnce(this::cancelPharmacyRequestIssueToBhtUnderLock);
+        String refusedOutcome = refuseIfPageShowsOtherBill(BHT_ISSUE_CANCEL_REFUSED_OUTCOME);
+        if (refusedOutcome != null) {
+            return refusedOutcome;
+        }
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return null;
+        }
+        if (cancelIssueToBhtOnceWithTypedReason(shownBillIdFromRequest(), this::cancelPharmacyRequestIssueToBhtUnderLock)) {
+            keepMessagesOverRedirect();
+            return BHT_ISSUE_CANCEL_REFUSED_OUTCOME;
+        }
+        return null;
     }
 
-    private void cancelPharmacyRequestIssueToBhtUnderLock() {
-        if (getBill() == null) {
-            JsfUtil.addErrorMessage("No Bill Found");
+    private void cancelPharmacyRequestIssueToBhtUnderLock(Bill issue, String typedComments) {
+        if (issue.getBillType() != BillType.PharmacyBhtPre) {
             return;
         }
-        if (getBill().getBillType() != BillType.PharmacyBhtPre) {
-            return;
-        }
-        if (isIssueAcceptedByWard(getBill())) {
+        if (isIssueAcceptedByWard(issue)) {
             JsfUtil.addErrorMessage(WARD_ALREADY_RECEIVED_MESSAGE);
             return;
         }
-        if (getBill().getPatientEncounter().isPaymentFinalized()) {
+        if (issue.getPatientEncounter().isPaymentFinalized()) {
             JsfUtil.addErrorMessage("This Bill Already Discharged");
             return;
         }
-        if (getBill().getCheckedBy() != null) {
+        if (issue.getCheckedBy() != null) {
             JsfUtil.addErrorMessage("Checked Bill. Can not cancel");
             return;
         }
-        if (getBill().checkActiveReturnBhtIssueBills()) {
+        if (issue.checkActiveReturnBhtIssueBills()) {
             JsfUtil.addErrorMessage("There some return Bill for this please cancel that bills first");
             return;
         }
-        if (checkDepartment(getBill())) {
+        if (checkDepartment(issue)) {
             return;
         }
-        boolean requestIssue = getBill().getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD;
+        boolean requestIssue = issue.getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD;
         if (requestIssue) {
             // The issue moved the quantity to the porter's staff stock; take it back out
             // before the department stock is restored, and stop if that fails (#25525).
-            String porterShortfall = getPharmacyBean().porterStockShortfallForIssueCancellation(getBill());
+            String porterShortfall = getPharmacyBean().porterStockShortfallForIssueCancellation(issue);
             if (porterShortfall != null) {
                 JsfUtil.addErrorMessage(porterShortfall);
                 return;
             }
-            if (!getPharmacyBean().deductPorterStockForIssueCancellation(getBill())) {
+            if (!getPharmacyBean().deductPorterStockForIssueCancellation(issue)) {
                 JsfUtil.addErrorMessage("Cannot cancel: the porter's stock changed while cancelling. Nothing was changed; please try again.");
                 return;
             }
         }
         String deptId = billNumberBean.departmentBillNumberGeneratorYearly(sessionController.getDepartment(), BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
-        Bill newlyCreatedCancellationBill = getPharmacyBean().reAddToStock(getBill(), getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PHISSCAN);
-        newlyCreatedCancellationBill.setForwardReferenceBill(getBill().getForwardReferenceBill());
+        // reAddToStock moves the original's link; keep the surgery header to recompute it after.
+        final Bill headerBeforeCancel = issue.getForwardReferenceBill();
+        Bill newlyCreatedCancellationBill = getPharmacyBean().reAddToStock(issue, getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PHISSCAN);
+        newlyCreatedCancellationBill.setForwardReferenceBill(headerBeforeCancel);
         newlyCreatedCancellationBill.setBillTypeAtomic(BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD_CANCELLATION);
         newlyCreatedCancellationBill.setDeptId(deptId);
-        newlyCreatedCancellationBill.setReferenceBill(getBill());
+        newlyCreatedCancellationBill.setReferenceBill(issue);
         getBillFacade().edit(newlyCreatedCancellationBill);
         billService.createBillFinancialDetailsForPharmacyBill(newlyCreatedCancellationBill);
 
-        getBill().setCancelled(true);
-        getBill().setCancelledBill(newlyCreatedCancellationBill);
-        getBillFacade().edit(getBill());
-        if (getBill().getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD
-                && getBill().getReferenceBill() != null) {
-            reopenPharmacyRequestAfterIssueCancellation(getBill().getReferenceBill());
+        issue.setCancelled(true);
+        issue.setCancelledBill(newlyCreatedCancellationBill);
+        applyTypedCancelReason(issue, typedComments);
+        getBillFacade().edit(issue);
+        billBean.refreshSurgeryHeaderAfterChildChange(headerBeforeCancel);
+        if (issue.getBillTypeAtomic() == BillTypeAtomic.ISSUE_MEDICINE_ON_REQUEST_INWARD
+                && issue.getReferenceBill() != null) {
+            reopenPharmacyRequestAfterIssueCancellation(issue.getReferenceBill());
         }
+        // The result view shows the cancelled bill, also when another bill was opened meanwhile.
+        setBill(issue);
         JsfUtil.addSuccessMessage("Cancelled");
 
         printPreview = true;
@@ -3997,6 +4295,9 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public void pharmacyReturnPreCancel() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (pharmacyErrorCheck()) {
                 return;
@@ -4036,6 +4337,8 @@ public class PharmacyBillSearch implements Serializable {
     //            }
                 getBill().setCancelledBill(cb);
                 getBillFacade().edit(getBill());
+                // The return is cancelled: recompute its surgery header (acts only on a surgery header).
+                billBean.refreshSurgeryHeaderAfterChildChange(getBill().getForwardReferenceBill());
                 clearSaleBillRefundedFlagIfNoActiveReturns(getBill());
                 JsfUtil.addSuccessMessage("Cancelled");
 
@@ -4133,6 +4436,8 @@ public class PharmacyBillSearch implements Serializable {
                 // cancelPreBillFees(cb.getBillItems());
                 getBill().setCancelledBill(cb);
                 getBillFacade().edit(getBill());
+                // The return is cancelled: recompute its surgery header (acts only on a surgery header).
+                billBean.refreshSurgeryHeaderAfterChildChange(getBill().getForwardReferenceBill());
                 JsfUtil.addSuccessMessage("Cancelled");
 
                 printPreview = true;
@@ -4146,6 +4451,9 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public void pharmacyReturnCashCancel() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (pharmacyErrorCheck()) {
                 return;
@@ -4171,6 +4479,12 @@ public class PharmacyBillSearch implements Serializable {
 
                 getBill().setCancelledBill(cb);
                 getBillFacade().edit(getBill());
+                // The return is cancelled: recompute its surgery header (acts only on a surgery header).
+                billBean.refreshSurgeryHeaderAfterChildChange(getBill().getForwardReferenceBill());
+                if (getBill().getBillTypeAtomic() == BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEM_PAYMENTS
+                        || getBill().getBillTypeAtomic() == BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_AND_PAYMENTS) {
+                    clearItemRefundFlagsIfNoActiveRefund(getBill());
+                }
 
                 getCashTransactionBean().saveBillCashInTransaction(cb, getSessionController().getLoggedUser());
 
@@ -4184,6 +4498,9 @@ public class PharmacyBillSearch implements Serializable {
                     }
                 }
 
+                // The refund took its amount out of the drawer; a cancelled refund puts it back (#26196).
+                drawerController.reverseDrawerEntriesOfBill(getBill(), cb, getSessionController().getLoggedUser());
+
                 printPreview = true;
             } catch (RuntimeException e) {
                 releaseReturnCancellationClaimAfterFailure(cb, reversalStarted, e);
@@ -4191,6 +4508,80 @@ public class PharmacyBillSearch implements Serializable {
 
         } else {
             JsfUtil.addErrorMessage("No Bill to cancel");
+        }
+    }
+
+    /**
+     * After the payment of an items-only return is cancelled, clears the refund
+     * flags this refund set on the original sale items, so Search Sale Bill
+     * Items stops showing "Refunded". An item keeps its flags when another
+     * refund payment that is not cancelled still covers it (#24485). A failure
+     * here is logged and never reported as a failed cancellation.
+     *
+     * @param cancelledRefundBill the refund payment bill that was just cancelled
+     */
+    private void clearItemRefundFlagsIfNoActiveRefund(Bill cancelledRefundBill) {
+        try {
+            if (cancelledRefundBill == null || cancelledRefundBill.getId() == null) {
+                return;
+            }
+            Map<String, Object> params = new HashMap<>();
+            params.put("refundId", cancelledRefundBill.getId());
+            // Fresh query, not the lazy bill item list: that list can be stale across requests.
+            // An items-only refund payment reaches the original through its return item; a
+            // "Return Items and Payments" bill keeps the pre return bill as its reference bill,
+            // and that bill's items point at the original.
+            List<BillItem> originals;
+            if (cancelledRefundBill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_AND_PAYMENTS) {
+                originals = getBillItemFacede().findByJpql(
+                        "SELECT DISTINCT o FROM Bill f, BillItem ri JOIN ri.referanceBillItem o "
+                        + "WHERE f.id = :refundId AND ri.bill.id = f.referenceBill.id AND ri.qty <> 0", params);
+            } else {
+                originals = getBillItemFacede().findByJpql(
+                        "SELECT DISTINCT o FROM BillItem sbi JOIN sbi.referanceBillItem tbi JOIN tbi.referanceBillItem o "
+                        + "WHERE sbi.bill.id = :refundId", params);
+            }
+            if (originals == null) {
+                return;
+            }
+            for (BillItem original : originals) {
+                // One parameter map per query: EclipseLink rejects a parameter the query does not use.
+                Map<String, Object> pWithItems = new HashMap<>();
+                pWithItems.put("refundId", cancelledRefundBill.getId());
+                pWithItems.put("originalId", original.getId());
+                pWithItems.put("btaWithItems", BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_AND_PAYMENTS);
+                Map<String, Object> pItemOnly = new HashMap<>();
+                pItemOnly.put("refundId", cancelledRefundBill.getId());
+                pItemOnly.put("originalId", original.getId());
+                pItemOnly.put("bta", BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEM_PAYMENTS);
+                Long othersWithItems = getBillItemFacede().countByJpql(
+                        "SELECT COUNT(ri) FROM Bill f, BillItem ri "
+                        + "WHERE ri.bill.id = f.referenceBill.id "
+                        + "AND ri.retired = false "
+                        + "AND ri.qty <> 0 "
+                        + "AND f.id <> :refundId "
+                        + "AND f.cancelled = false "
+                        + "AND f.retired = false "
+                        + "AND f.billTypeAtomic = :btaWithItems "
+                        + "AND ri.referanceBillItem.id = :originalId", pWithItems);
+                Long others = getBillItemFacede().countByJpql(
+                        "SELECT COUNT(sbi) FROM BillItem sbi "
+                        + "WHERE sbi.retired = false "
+                        + "AND sbi.bill.id <> :refundId "
+                        + "AND sbi.bill.cancelled = false "
+                        + "AND sbi.bill.retired = false "
+                        + "AND sbi.bill.billTypeAtomic = :bta "
+                        + "AND sbi.referanceBillItem.referanceBillItem.id = :originalId", pItemOnly);
+                if (others == null || othersWithItems == null) {
+                    continue;
+                }
+                if (PharmacyItemRefundFlags.clearAfterRefundCancelled(original, others + othersWithItems)) {
+                    getBillItemFacede().edit(original);
+                }
+            }
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.SEVERE, "Could not clear the item refund flags after cancelling refund bill id "
+                    + (cancelledRefundBill == null ? null : cancelledRefundBill.getId()), e);
         }
     }
 
@@ -4336,6 +4727,9 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public void pharmacyGrnCancel() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (!isAuthorized("PHARMACY_GRN_CANCEL", "PharmacyGrnCancel")) {
             return;
         }
@@ -4465,6 +4859,20 @@ public class PharmacyBillSearch implements Serializable {
             getBill().setCancelledBill(cb);
             getBillFacade().edit(getBill());
 
+            // The cancelled issue frees its quantity on the transfer request, so the
+            // request is no longer fully issued and can be issued again (#26371).
+            Bill requestBill = getBill().getBackwardReferenceBill();
+            if (requestBill != null && requestBill.getId() != null) {
+                pharmacyCalculation.restoreTransferRequestRemainingQty(requestBill);
+                Bill freshRequest = getBillFacade().findWithoutCache(requestBill.getId());
+                if (freshRequest != null && freshRequest.isFullyIssued()) {
+                    freshRequest.setFullyIssued(false);
+                    freshRequest.setFullyIssuedAt(null);
+                    freshRequest.setFullyIssuedBy(null);
+                    getBillFacade().edit(freshRequest);
+                }
+            }
+
 //            getBill().getBackwardReferenceBill().setForwardReferenceBill(null);
 //            getBillFacade().edit(getBill().getBackwardReferenceBill());
 //
@@ -4560,6 +4968,9 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public void pharmacyPurchaseCancel() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (pharmacyErrorCheck()) {
                 return;
@@ -4656,6 +5067,9 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public void pharmacyGrnReturnCancel() {
+        if (com.divudi.core.util.CancellationBillCheck.refuse(getBill())) {
+            return;
+        }
         if (!isAuthorized("PHARMACY_GRN_RETURN_CANCEL", "PharmacyGrnReturnCancel")) {
             return;
         }
@@ -5381,6 +5795,10 @@ public class PharmacyBillSearch implements Serializable {
         this.billBean = billBean;
     }
 
+    public BillFinanceDetailsFacade getBillFinanceDetailsFacade() {
+        return billFinanceDetailsFacade;
+    }
+
     public BillFacade getBillFacade() {
         return billFacade;
     }
@@ -5644,9 +6062,9 @@ public class PharmacyBillSearch implements Serializable {
             }
         }
         
-        // Set the bill in PreReturnController and navigate directly to return process
+        // Same path as the menu: checks department and return policy, and builds the item list
         preReturnController.setBill(bill);
-        return "/pharmacy/pharmacy_bill_return_pre?faces-redirect=true";
+        return preReturnController.navigateToReturnRetailSaleItemsOnly();
     }
 
     /**
@@ -5747,6 +6165,8 @@ public class PharmacyBillSearch implements Serializable {
 
     public void setBillId(Long billId) {
         this.billId = billId;
+        // A list selects another bill through this setter: its pages start without the preview.
+        printPreview = false;
         if (billId != null) {
             this.bill = billService.reloadBill(billId);
         } else {
@@ -6267,10 +6687,11 @@ public class PharmacyBillSearch implements Serializable {
                 + "it.id, COALESCE(it.name, ''), COALESCE(it.code, ''), "
                 + "bi.qty, bi.netValue, "
                 + "COALESCE(pp.name, ''), "
-                + "rb.cancelled, rb.refunded) "
+                + "rb.cancelled, bi.refunded, lbi.refunded) "
                 + "FROM BillItem bi "
                 + "JOIN bi.bill b "
                 + "JOIN b.referenceBill rb "
+                + "LEFT JOIN bi.referanceBillItem lbi "
                 + "LEFT JOIN bi.item it "
                 + "LEFT JOIN b.patient p "
                 + "LEFT JOIN p.person pp "
@@ -6320,6 +6741,32 @@ public class PharmacyBillSearch implements Serializable {
         if (saleBillItemDtos == null) {
             saleBillItemDtos = new ArrayList<>();
         }
+        markRowsWhoseBilledItemIsRefunded();
+    }
+
+    /**
+     * The cashier settle flow copies a pre-bill item into the billed bill with no
+     * item level link, and the refund flags the billed item. So the label also
+     * shows when the billed bill holds a refunded item for the same item (#24485).
+     */
+    private void markRowsWhoseBilledItemIsRefunded() {
+        if (saleBillItemDtos.isEmpty()) {
+            return;
+        }
+        Map<String, Object> m = new HashMap<>();
+        m.put("rClass", com.divudi.core.entity.BilledBill.class);
+        m.put("rBType", com.divudi.core.data.BillType.PharmacySale);
+        m.put("fromDate", searchController.getFromDate());
+        m.put("toDate", searchController.getToDate());
+        m.put("ins", sessionController.getInstitution());
+        List<?> pairs = getBillItemFacade().findLightsByJpql(
+                "SELECT x.bill.id, x.item.id FROM BillItem x "
+                + "WHERE x.refunded = true AND x.retired = false "
+                + "AND type(x.bill) = :rClass "
+                + "AND x.bill.billType = :rBType "
+                + "AND x.bill.institution = :ins "
+                + "AND x.bill.createdAt BETWEEN :fromDate AND :toDate", m, TemporalType.TIMESTAMP);
+        PharmacyItemRefundFlags.applyBilledItemFlags(saleBillItemDtos, PharmacyItemRefundFlags.lineKeys(pairs));
     }
 
     // -----------------------------------------------------------------------
@@ -6380,7 +6827,10 @@ public class PharmacyBillSearch implements Serializable {
             sql += " AND b.toDepartment.name LIKE :toDep";
             m.put("toDep", "%" + searchController.getSearchKeyword().getDepartment().trim() + "%");
         }
-        if (searchController.getSearchKeyword().getNetTotal() != null
+        // The search panel does not show the Net Total filter when the option hides
+        // request values, so a value left from another search is ignored.
+        if (!configOptionApplicationController.getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false)
+                && searchController.getSearchKeyword().getNetTotal() != null
                 && !searchController.getSearchKeyword().getNetTotal().trim().isEmpty()) {
             sql += JsfUtil.exactAmountFilter("b.netTotal", "netTotal", searchController.getSearchKeyword().getNetTotal(), "Net Total", m);
         }
