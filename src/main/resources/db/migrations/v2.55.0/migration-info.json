@@ -15,7 +15,7 @@
     {"description": "Create ANALYZERMESSAGE when it is missing"},
     {"description": "Add each missing column: received time, endpoint, department analyzer, analyzer, analyzer text, address, hash, status, error text, counts, trusted time, duplicate link, body cleared time"},
     {"description": "Change MESSAGE to LONGTEXT utf8mb4 when it is not"},
-    {"description": "Add the indexes on the hash, on (department analyzer, received time) and on the received time"}
+    {"description": "Add the indexes on the hash, on (department analyzer, received time) on the received time, and on (body cleared time, received time)"}
   ],
   "rollbackNotes": ["rollback.sql drops only the new columns and indexes. The table, its rows and the old columns stay. The header data of the raw messages is lost."]
 }

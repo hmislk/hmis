@@ -21,7 +21,6 @@ import javax.ejb.Stateless;
 import javax.ejb.TransactionAttribute;
 import javax.ejb.TransactionAttributeType;
 import javax.inject.Inject;
-import javax.persistence.TemporalType;
 
 /**
  * Saves the raw messages of analyzers and middleware programs (issue 27236).
@@ -39,6 +38,7 @@ public class AnalyzerMessageService {
     public static final String KEY_RETENTION_MONTHS = "Analyzer Message Retention in Months";
     public static final long DEFAULT_RESEND_WINDOW_MINUTES = 10L;
     public static final int DEFAULT_RETENTION_MONTHS = 12;
+    public static final int MAX_RETENTION_MONTHS = 1200;
     static final int PURGE_BATCH = 500;
     static final int PURGE_MAX_BATCHES = 200;
 
@@ -83,7 +83,12 @@ public class AnalyzerMessageService {
         m.setDepartmentMachine(activeDepartmentMachine(d.departmentMachineId));
         m.setMachine(activeMachine(d.machineId));
         if (d.contentHash != null && d.user != null) {
-            m.setDuplicateOf(findEarlier(d, now));
+            try {
+                m.setDuplicateOf(findEarlier(d, now));
+            } catch (RuntimeException e) {
+                // the row must not be lost: it is saved with no link
+                LOGGER.log(Level.WARNING, "Duplicate search of an analyzer message failed: {0}", e.getClass().getName());
+            }
         }
         analyzerMessageFacade.create(m);
         // the id is needed by the caller before the commit
@@ -142,14 +147,9 @@ public class AnalyzerMessageService {
             p.put("since", new Date(now.getTime() - resendWindowMinutes() * 60_000L));
         }
         j.append(" order by m.id");
-        AnalyzerMessage earlier = analyzerMessageFacade.findFirstByJpql(j.toString(), p, TemporalType.TIMESTAMP);
-        if (earlier == null) {
-            return null;
-        }
-        if (earlier.getStatus() == AnalyzerMessageStatus.DUPLICATE && earlier.getDuplicateOf() != null) {
-            return earlier.getDuplicateOf();
-        }
-        return earlier;
+        // in its own transaction: a query fault must not mark this one for rollback
+        Long earlierId = analyzerMessageFacade.findEarlierId(j.toString(), p);
+        return earlierId == null ? null : analyzerMessageFacade.find(earlierId);
     }
 
     protected long resendWindowMinutes() {
@@ -166,7 +166,11 @@ public class AnalyzerMessageService {
 
     /** An empty, zero or negative setting works as 12 months. */
     public static int retentionMonthsOf(Long setting) {
-        return setting == null || setting <= 0 || setting > 1200 ? DEFAULT_RETENTION_MONTHS : setting.intValue();
+        if (setting == null || setting <= 0) {
+            return DEFAULT_RETENTION_MONTHS;
+        }
+        // a larger number must never delete earlier than the setting says
+        return setting > MAX_RETENTION_MONTHS ? MAX_RETENTION_MONTHS : setting.intValue();
     }
 
     public static Date cutoffOf(Date now, int months) {

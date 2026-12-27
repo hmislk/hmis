@@ -553,6 +553,7 @@ public class LimsMiddlewareController {
         } else {
             // One transaction for the whole message: the investigations are locked in ascending id order,
             // and all values of the message are saved or none.
+            sysmexValuesWritten = 0;
             temMsgs = runLocked(idsOf(targets), locked -> {
                 StringBuilder answer = new StringBuilder();
                 for (PatientInvestigation pi : locked) {
@@ -616,7 +617,7 @@ public class LimsMiddlewareController {
                 }
                 return answer.toString();
             });
-            recordResultSaved();
+            recordSysmexSaved();
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
 
@@ -685,7 +686,10 @@ public class LimsMiddlewareController {
      * Puts a value of a Sysmex message into the report item. A blank value is
      * not a result: the item stays as it is.
      */
-    private static void saveSysmexValue(PatientReportItemValue priv, String value) {
+    /** The number of values that the Sysmex save methods wrote in this request. */
+    private int sysmexValuesWritten;
+
+    private void saveSysmexValue(PatientReportItemValue priv, String value) {
         Double number = sysmexNumber(value);
         String text = value.trim();
         if (text.isEmpty() || "null".equalsIgnoreCase(text)) {
@@ -693,6 +697,16 @@ public class LimsMiddlewareController {
         }
         priv.setStrValue(value);
         priv.setDoubleValue(number);
+        sysmexValuesWritten++;
+    }
+
+    /** Counts the message as saved only when at least one value was written. */
+    private void recordSysmexSaved() {
+        if (sysmexValuesWritten > 0) {
+            recordResultSaved();
+        } else {
+            recordReason("No value of the message was saved");
+        }
     }
 
     /**
@@ -1095,6 +1109,7 @@ public class LimsMiddlewareController {
         } else {
             // One transaction for the whole message: the investigations are locked in ascending id order,
             // and all values of the message are saved or none.
+            sysmexValuesWritten = 0;
             temMsgs = runLocked(idsOf(targets), locked -> {
                 StringBuilder answer = new StringBuilder();
                 for (PatientInvestigation pi : locked) {
@@ -1162,7 +1177,7 @@ public class LimsMiddlewareController {
                 }
                 return answer.toString();
             });
-            recordResultSaved();
+            recordSysmexSaved();
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
     }

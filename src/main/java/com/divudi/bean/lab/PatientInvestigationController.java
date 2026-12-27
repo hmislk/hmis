@@ -991,6 +991,22 @@ public class PatientInvestigationController implements Serializable {
         return null;
     }
 
+    /** The message cannot be read: a row with no body, status FAILED and the size. */
+    private void recordMwapiUnreadable(String endpoint) {
+        try {
+            if (analyzerMessageRecorder == null) {
+                return;
+            }
+            AnalyzerMessageDraft d = new AnalyzerMessageDraft();
+            d.endpoint = endpoint;
+            d.user = sessionController.getLoggedUser();
+            d.ipAddress = mwapiClientIp();
+            analyzerMessageRecorder.beginUnreadable(d, msg == null ? 0 : msg.length());
+        } catch (Throwable t) {
+            System.err.println("Analyzer message could not be recorded: " + t.getClass().getName());
+        }
+    }
+
     private void recordMwapiReason(String reason) {
         if (analyzerMessageRecorder != null) {
             analyzerMessageRecorder.reason(reason);
@@ -1001,7 +1017,13 @@ public class PatientInvestigationController implements Serializable {
         String temMsgs = "";
         Dimension dim = new Dimension();
         dim.setInputStringBytesSpaceSeperated(msg);
-        dim.analyzeReceivedMessage();
+        try {
+            dim.analyzeReceivedMessage();
+        } catch (RuntimeException e) {
+            // a message that cannot be read: a FAILED row with the size, and the same fault
+            recordMwapiUnreadable("mwapi/Dimension");
+            throw e;
+        }
         recordDimensionMessage(dim);
 
         if (dim.getAnalyzerMessageType() == com.divudi.core.data.lab.MessageType.Poll) {
@@ -1067,6 +1089,9 @@ public class PatientInvestigationController implements Serializable {
         com.divudi.core.data.lab.MessageType t = dim.getAnalyzerMessageType();
         if (t == com.divudi.core.data.lab.MessageType.Poll
                 || t == com.divudi.core.data.lab.MessageType.QueryMessage
+                || t == com.divudi.core.data.lab.MessageType.EnhancedQueryMessage
+                || t == com.divudi.core.data.lab.MessageType.ResultAcceptance
+                || t == com.divudi.core.data.lab.MessageType.NoRequest
                 || t == com.divudi.core.data.lab.MessageType.RequestAcceptance) {
             return;
         }
@@ -1231,6 +1256,10 @@ public class PatientInvestigationController implements Serializable {
         return "#{success=false|msg=Wrong Data Communication}";
     }
 
+    /** The codes that the 255-byte SysMex message writes (the cases of the switch below). */
+    private static final java.util.Set<String> SYSMEX_ADF2_CODES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "WBC", "NEUT%", "LYMPH%", "BASO%", "MONO%", "EO%", "RBC", "HGB", "HCT", "MCV", "MCH", "MCHC", "PLT"));
+
     public String extractDataFromSysMexAdf2(SysMexAdf2 adf2) {
         StringBuilder temMsgs = new StringBuilder();
         long sampleId = adf2.getSampleId();
@@ -1268,6 +1297,9 @@ public class PatientInvestigationController implements Serializable {
                 for (PatientReportItemValue priv : tpr.getPatientReportItemValues()) {
                     if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
                         String test = priv.getInvestigationItem().getTest().getCode().toUpperCase();
+                        if (SYSMEX_ADF2_CODES.contains(test)) {
+                            anySaved = true;
+                        }
                         switch (test) {
                             case "WBC":
                                 priv.setStrValue(adf2.getWbc());
@@ -1319,11 +1351,14 @@ public class PatientInvestigationController implements Serializable {
                 temMsgs.append("Bill No = ").append(tpr.getPatientInvestigation().getBillItem().getBill().getInsId()).append("\n");
                 temMsgs.append("Investigation = ").append(tpr.getPatientInvestigation().getInvestigation().getName()).append("\n");
                 getPrFacade().edit(tpr);
-                anySaved = true;
             }
         }
-        if (anySaved && analyzerMessageRecorder != null) {
-            analyzerMessageRecorder.resultSaved();
+        if (analyzerMessageRecorder != null) {
+            if (anySaved) {
+                analyzerMessageRecorder.resultSaved();
+            } else {
+                analyzerMessageRecorder.reason("No value of the message was saved");
+            }
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
     }

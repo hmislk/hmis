@@ -26,6 +26,23 @@ public class AnalyzerMessageFacade extends AbstractFacade<AnalyzerMessage> {
     }
 
     /**
+     * The id of the first message of the query. For a message that is a duplicate
+     * itself, the id of its first message. In its own transaction, so a fault of
+     * the query cannot mark the transaction of the caller for rollback.
+     */
+    @TransactionAttribute(TransactionAttributeType.REQUIRES_NEW)
+    public Long findEarlierId(String jpql, java.util.Map<String, Object> parameters) {
+        AnalyzerMessage e = findFirstByJpql(jpql, parameters, TemporalType.TIMESTAMP);
+        if (e == null) {
+            return null;
+        }
+        if (e.getStatus() == com.divudi.core.data.lab.AnalyzerMessageStatus.DUPLICATE && e.getDuplicateOf() != null) {
+            return e.getDuplicateOf().getId();
+        }
+        return e.getId();
+    }
+
+    /**
      * Empties the text of one batch of old messages, in its own transaction.
      * The header, the hash and the status stay. A row without a received time
      * is never touched.

@@ -32,6 +32,7 @@ public class AnalyzerMessageRecorder {
     private int received;
     private int saved;
     private String firstError;
+    private boolean firstFault;
     private boolean noResultsExpected;
 
     /**
@@ -46,11 +47,23 @@ public class AnalyzerMessageRecorder {
         received = 0;
         saved = 0;
         firstError = draft.errorText;
+        firstFault = false;
         noResultsExpected = false;
         try {
             messageId = analyzerMessageService.saveReceived(draft);
         } catch (Throwable t) {
             logFailure("save", t);
+            if (draft.body != null) {
+                // one more try with no body: the hash and the size stay
+                draft.errorText = "Body could not be stored; size " + draft.body.length();
+                draft.body = null;
+                firstError = draft.errorText;
+                try {
+                    messageId = analyzerMessageService.saveReceived(draft);
+                } catch (Throwable t2) {
+                    logFailure("save without body", t2);
+                }
+            }
         }
     }
 
@@ -142,6 +155,9 @@ public class AnalyzerMessageRecorder {
 
     /** The first fault or reason is kept; later ones are dropped. */
     public void fault(Throwable t) {
+        if (t != null) {
+            firstFault = true;
+        }
         if (firstError == null && t != null) {
             firstError = AnalyzerMessageBody.errorTextOf(t);
         }
@@ -165,7 +181,7 @@ public class AnalyzerMessageRecorder {
         }
         try {
             int total = Math.max(declared, received);
-            AnalyzerMessageStatus s = statusOf(total, saved, noResultsExpected);
+            AnalyzerMessageStatus s = statusOf(total, saved, noResultsExpected, firstFault);
             String error = s == AnalyzerMessageStatus.PROCESSED ? firstError : errorTextOf(total, saved, firstError);
             analyzerMessageService.finish(messageId, s, error, total, saved);
         } catch (Throwable t) {
@@ -177,9 +193,9 @@ public class AnalyzerMessageRecorder {
      * All received saved = PROCESSED; some = PARTIAL (also when a fault stopped
      * the loop after some saves); none = FAILED.
      */
-    static AnalyzerMessageStatus statusOf(int total, int saved, boolean noResultsExpected) {
+    static AnalyzerMessageStatus statusOf(int total, int saved, boolean noResultsExpected, boolean fault) {
         if (noResultsExpected) {
-            return AnalyzerMessageStatus.PROCESSED;
+            return fault ? AnalyzerMessageStatus.FAILED : AnalyzerMessageStatus.PROCESSED;
         }
         if (saved > 0) {
             return saved >= total ? AnalyzerMessageStatus.PROCESSED : AnalyzerMessageStatus.PARTIAL;

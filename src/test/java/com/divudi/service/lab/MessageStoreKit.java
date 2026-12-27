@@ -24,6 +24,8 @@ public final class MessageStoreKit {
     public final List<AnalyzerMessage> rows = new ArrayList<>();
     public boolean failCreate;
     public boolean failEdit;
+    public boolean failCreateWithBody;
+    public boolean failSearch;
     public int clearCalls;
     public final DepartmentMachine departmentMachine = new DepartmentMachine();
     public final Machine machine = new Machine();
@@ -33,7 +35,7 @@ public final class MessageStoreKit {
     public final AnalyzerMessageFacade facade = new AnalyzerMessageFacade() {
         @Override
         public void create(AnalyzerMessage entity) {
-            if (failCreate) {
+            if (failCreate || (failCreateWithBody && entity.getMessage() != null)) {
                 throw new IllegalStateException("table is not there");
             }
             entity.setId(nextId++);
@@ -62,10 +64,19 @@ public final class MessageStoreKit {
         }
 
         @Override
-        public AnalyzerMessage findFirstByJpql(String jpql, Map<String, Object> p, TemporalType tt) {
-            if (tt != TemporalType.TIMESTAMP) {
-                throw new AssertionError("a date-time range needs TemporalType.TIMESTAMP");
+        public Long findEarlierId(String jpql, Map<String, Object> p) {
+            if (failSearch) {
+                throw new IllegalStateException("search failed");
             }
+            AnalyzerMessage e = search(p);
+            if (e == null) {
+                return null;
+            }
+            return e.getStatus() == AnalyzerMessageStatus.DUPLICATE && e.getDuplicateOf() != null
+                    ? e.getDuplicateOf().getId() : e.getId();
+        }
+
+        private AnalyzerMessage search(Map<String, Object> p) {
             for (AnalyzerMessage m : rows) {
                 if (!p.get("h").equals(m.getContentHash()) || !p.get("e").equals(m.getEndpoint())
                         || !p.get("u").equals(m.getWebUser())

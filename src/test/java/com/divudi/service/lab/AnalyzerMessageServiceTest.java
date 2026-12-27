@@ -44,7 +44,7 @@ public class AnalyzerMessageServiceTest {
     @Test
     public void newRowHasTheHeaderAndStatusReceived() {
         AnalyzerMessageDraft d = draft("h1", false);
-        d.ipAddress = "10.0.0.1";
+        d.ipAddress = "192.0.2.1";
         d.messageType = "OUL^R22";
         d.messageId = "C1";
         Long id = save(d);
@@ -184,6 +184,16 @@ public class AnalyzerMessageServiceTest {
     }
 
     @Test
+    public void aFaultInTheDuplicateSearchDoesNotLoseTheRow() {
+        kit.service.finish(save(draft("h1", false)), AnalyzerMessageStatus.PROCESSED, null, 1, 1);
+        kit.failSearch = true;
+        Long id = save(draft("h1", false));
+        assertNotNull(id);
+        assertEquals(2, kit.rows.size());
+        assertNull(kit.rows.get(1).getDuplicateOf());
+    }
+
+    @Test
     public void rowWithoutBodyAndHashIsNeverADuplicate() {
         AnalyzerMessageDraft d = draft(null, false);
         d.body = null;
@@ -202,7 +212,9 @@ public class AnalyzerMessageServiceTest {
         assertEquals(12, AnalyzerMessageService.retentionMonthsOf(0L));
         assertEquals(12, AnalyzerMessageService.retentionMonthsOf(-3L));
         assertEquals(6, AnalyzerMessageService.retentionMonthsOf(6L));
-        assertEquals(12, AnalyzerMessageService.retentionMonthsOf(1_000_000L));
+        assertEquals(1200, AnalyzerMessageService.retentionMonthsOf(1_000_000L));
+        assertEquals(1200, AnalyzerMessageService.retentionMonthsOf(1201L));
+        assertEquals(1200, AnalyzerMessageService.retentionMonthsOf(1200L));
     }
 
     @Test

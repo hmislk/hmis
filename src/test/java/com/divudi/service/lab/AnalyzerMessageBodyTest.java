@@ -127,12 +127,39 @@ public class AnalyzerMessageBodyTest {
     }
 
     @Test
-    public void errorTextHasNoValuesAndIsCut() {
-        String t = AnalyzerMessageBody.errorTextOf(new IllegalStateException("Bad value 'Jane Doe' for sample 123456789 and \"x y\""));
-        assertTrue(t.startsWith("IllegalStateException: "), t);
-        assertFalse(t.contains("Jane"), t);
-        assertFalse(t.contains("123456789"), t);
+    public void errorTextIsTheClassNameOnly() {
+        assertEquals("IllegalStateException", AnalyzerMessageBody.errorTextOf(new IllegalStateException("Bad value 'Jane Doe' for sample 123456789")));
         assertEquals("NullPointerException", AnalyzerMessageBody.errorTextOf(new NullPointerException()));
-        assertTrue(AnalyzerMessageBody.errorTextOf(new RuntimeException("a".repeat(5000))).length() <= 300);
+        assertNull(AnalyzerMessageBody.errorTextOf(null));
+    }
+
+    @Test
+    public void bodyOverTheLimitIsStoredAsHashAndSizeButTheHashIsOfTheWholeText() {
+        String big = "x".repeat(1_000_001);
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forText(big);
+        assertEquals("[message sha256=" + AnalyzerMessageBody.sha256(big) + " size=1000001]", p.storedBody);
+        assertEquals(AnalyzerMessageBody.sha256(big), p.hash);
+        assertEquals(1_000_000, AnalyzerMessageBody.forText("x".repeat(1_000_000)).storedBody.length());
+        assertTrue(AnalyzerMessageBody.forHl7("MSH|^~\\&|a|b|c|d|t||ORU|1|P|2.5\rNTE|1||" + big).storedBody.startsWith("[message sha256="));
+        assertTrue(AnalyzerMessageBody.forAstm(big).storedBody.startsWith("[message sha256="));
+        assertTrue(AnalyzerMessageBody.forMachineText("M", big).storedBody.startsWith("[message sha256="));
+        assertTrue(AnalyzerMessageBody.forJson("{\"a\":\"" + "y".repeat(3000) + "\",\"b\":[" + "1,".repeat(500_000) + "1]}").storedBody.startsWith("[message sha256="));
+    }
+
+    @Test
+    public void imageWithLineBreaksInsideIsJoinedBeforeItIsReplaced() {
+        String image = "^Image^BMP^Base64^QUJD";
+        String broken = "MSH|^~\\&|HumaLyte|LAB1|oHIMS|HOSP|20260101120000||OUL^R22|C1|P|2.5\r"
+                + "SPM|1|100\r"
+                + "OBX|1|ED|IMG^Histogram||" + image + "\r\nRFVGR0hJ\nSktM|||||F\r";
+        String joined = broken.replace("\r\nRFVGR0hJ\nSktM", "RFVGR0hJSktM");
+        AnalyzerMessageBody.Prepared p = AnalyzerMessageBody.forHl7(broken);
+        assertFalse(p.storedBody.contains("RFVGR0hJ"), p.storedBody);
+        assertFalse(p.storedBody.contains("SktM"), p.storedBody);
+        assertTrue(p.storedBody.contains("size=" + (image + "RFVGR0hJSktM").length() + "]"), p.storedBody);
+        assertEquals(AnalyzerMessageBody.forHl7(joined).hash, p.hash);
+        // a normal message is not changed
+        String normal = "MSH|^~\\&|a|b|c|d|t||OUL^R22|C1|P|2.5\rSPM|1|100\rOBX|1|NM|NA||136|u|||||F\r";
+        assertEquals("MSH|^~\\&|a|b|c|d|t||OUL^R22|C1|P|2.5\rSPM|1|100\rOBX|1|NM|NA||136|u|||||F", AnalyzerMessageBody.forHl7(normal).storedBody);
     }
 }

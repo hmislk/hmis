@@ -402,6 +402,20 @@ public class AnalyzerMessageRecordingTest {
     }
 
     @Test
+    public void sysmexMessageThatWritesNoValueIsFailed() {
+        PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", "WBC", "HGB");
+        pi.getInvestigation().setMachine(store.machine);
+        String blank = "H|\\^&|||XN\rO|1||^^100|\rR|1|^^^^WBC| |\rR|2|^^^^HGB| |\rL|1|N\r";
+        assertEquals(200, kit.lims.receiveSysmexMessage(blank, BASIC).getStatus());
+        assertEquals(AnalyzerMessageStatus.FAILED, store.only().getStatus());
+        assertEquals(0, store.only().getSavedCount());
+        assertEquals("No value of the message was saved", store.only().getErrorText());
+        // a message with a value is processed again with a fresh count
+        kit.lims.receiveSysmexMessage(sysmexMessage(), BASIC);
+        assertEquals(AnalyzerMessageStatus.PROCESSED, store.statusOf(1));
+    }
+
+    @Test
     public void sysmexFaultKeepsTheFaultAndMakesAFailedRow() {
         PatientInvestigation pi = kit.addInvestigation(1L, "MWSIM test", "WBC", "PLT");
         pi.getInvestigation().setMachine(store.machine);

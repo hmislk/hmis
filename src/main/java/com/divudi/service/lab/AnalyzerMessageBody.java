@@ -39,6 +39,8 @@ public final class AnalyzerMessageBody {
 
     /** A value longer than this is taken as an image or a blob. */
     public static final int MAX_VALUE_LENGTH = 4000;
+    /** A stored body longer than this is stored as its hash and size. */
+    public static final int MAX_BODY_LENGTH = 1_000_000;
     private static final String IMAGE_START = "^Image^";
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final String SEGMENT_BREAK = "\r\n|\r|\n";
@@ -79,7 +81,7 @@ public final class AnalyzerMessageBody {
         JsonElement stripped = strip(root);
         Prepared p = new Prepared();
         p.hash = sha256(GSON.toJson(canonical(stripped)));
-        p.storedBody = GSON.toJson(replaceImages(stripped));
+        p.storedBody = capped(GSON.toJson(replaceImages(stripped)));
         return p;
     }
 
@@ -164,7 +166,7 @@ public final class AnalyzerMessageBody {
         Prepared p = new Prepared();
         List<String> storedSegments = new ArrayList<>();
         List<String> hashSegments = new ArrayList<>();
-        for (String segment : segmentsOf(text)) {
+        for (String segment : hl7SegmentsOf(text)) {
             String stored = segment;
             String hashed = segment;
             if (segment.startsWith("MSH|")) {
@@ -193,7 +195,7 @@ public final class AnalyzerMessageBody {
             storedSegments.add(stored);
             hashSegments.add(hashed);
         }
-        p.storedBody = String.join("\r", storedSegments);
+        p.storedBody = capped(String.join("\r", storedSegments));
         p.hash = sha256(String.join("\r", hashSegments));
         return p;
     }
@@ -207,7 +209,7 @@ public final class AnalyzerMessageBody {
      */
     public static Prepared forAstm(String text) {
         Prepared p = new Prepared();
-        p.storedBody = text == null ? "" : text;
+        p.storedBody = capped(text == null ? "" : text);
         List<String> hashSegments = new ArrayList<>();
         for (String segment : segmentsOf(text)) {
             String hashed = segment;
@@ -232,8 +234,8 @@ public final class AnalyzerMessageBody {
     /** The mwapi message: the machine name and the message text. */
     public static Prepared forMachineText(String machine, String msg) {
         Prepared p = new Prepared();
-        p.storedBody = msg == null ? "" : msg;
-        p.hash = sha256((machine == null ? "" : machine.trim()) + "\n" + p.storedBody);
+        p.storedBody = capped(msg == null ? "" : msg);
+        p.hash = sha256((machine == null ? "" : machine.trim()) + "\n" + (msg == null ? "" : msg));
         p.analyzerText = machine == null ? null : machine.trim();
         return p;
     }
@@ -241,12 +243,36 @@ public final class AnalyzerMessageBody {
     /** A plain text message (the sysmex address). */
     public static Prepared forText(String text) {
         Prepared p = new Prepared();
-        p.storedBody = text == null ? "" : text;
-        p.hash = sha256(p.storedBody);
+        String whole = text == null ? "" : text;
+        p.storedBody = capped(whole);
+        p.hash = sha256(whole);
         return p;
     }
 
     // -------------------------------------------------------------- helpers
+
+    /** A body over the limit is stored as its hash and size. */
+    static String capped(String body) {
+        return body.length() > MAX_BODY_LENGTH
+                ? "[message sha256=" + sha256(body) + " size=" + body.length() + "]" : body;
+    }
+
+    /**
+     * A line that does not start with a segment name (three capital letters or
+     * digits and "|") is a part of the segment before it (an image with line
+     * breaks inside). It is joined to that segment.
+     */
+    private static List<String> hl7SegmentsOf(String text) {
+        List<String> out = new ArrayList<>();
+        for (String line : segmentsOf(text)) {
+            if (!out.isEmpty() && !line.matches("^[A-Z0-9]{3}\\|.*")) {
+                out.set(out.size() - 1, out.get(out.size() - 1) + line);
+            } else {
+                out.add(line);
+            }
+        }
+        return out;
+    }
 
     private static List<String> segmentsOf(String text) {
         List<String> out = new ArrayList<>();
@@ -297,25 +323,11 @@ public final class AnalyzerMessageBody {
     }
 
     /**
-     * The error text of a row: the class name and a short cleaned message. Text
-     * in quotes and all numbers are replaced, because a message of an
-     * exception can have a value or a patient text. At most 300 characters.
+     * The error text of a row: the class name of the exception only. The
+     * message of an exception can have a value or a patient text, so it is never
+     * stored.
      */
     public static String errorTextOf(Throwable t) {
-        if (t == null) {
-            return null;
-        }
-        String name = t.getClass().getSimpleName();
-        String m = t.getMessage();
-        if (m == null || m.trim().isEmpty()) {
-            return name;
-        }
-        String clean = m.replaceAll("'[^']*'", "'?'")
-                .replaceAll("\"[^\"]*\"", "\"?\"")
-                .replaceAll("\\d+", "#")
-                .replaceAll("\\s+", " ")
-                .trim();
-        String text = name + ": " + clean;
-        return text.length() > 300 ? text.substring(0, 300) : text;
+        return t == null ? null : t.getClass().getSimpleName();
     }
 }

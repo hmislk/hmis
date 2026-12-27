@@ -18,11 +18,12 @@ public class AnalyzerMessageRecorderTest {
 
     @Test
     public void statusRuleAllSomeNone() {
-        assertEquals(AnalyzerMessageStatus.PROCESSED, AnalyzerMessageRecorder.statusOf(3, 3, false));
-        assertEquals(AnalyzerMessageStatus.PARTIAL, AnalyzerMessageRecorder.statusOf(3, 1, false));
-        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(3, 0, false));
-        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(0, 0, false));
-        assertEquals(AnalyzerMessageStatus.PROCESSED, AnalyzerMessageRecorder.statusOf(0, 0, true));
+        assertEquals(AnalyzerMessageStatus.PROCESSED, AnalyzerMessageRecorder.statusOf(3, 3, false, false));
+        assertEquals(AnalyzerMessageStatus.PARTIAL, AnalyzerMessageRecorder.statusOf(3, 1, false, false));
+        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(3, 0, false, false));
+        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(0, 0, false, false));
+        assertEquals(AnalyzerMessageStatus.PROCESSED, AnalyzerMessageRecorder.statusOf(0, 0, true, false));
+        assertEquals(AnalyzerMessageStatus.FAILED, AnalyzerMessageRecorder.statusOf(0, 0, true, true), "a calibration with a fault");
     }
 
     @Test
@@ -45,7 +46,7 @@ public class AnalyzerMessageRecorderTest {
         assertEquals(AnalyzerMessageStatus.PARTIAL, kit.only().getStatus());
         assertEquals(3, kit.only().getResultCount());
         assertEquals(1, kit.only().getSavedCount());
-        assertEquals("IllegalStateException: first", kit.only().getErrorText());
+        assertEquals("IllegalStateException", kit.only().getErrorText());
     }
 
     @Test
@@ -74,6 +75,28 @@ public class AnalyzerMessageRecorderTest {
         failingFinish.failEdit = true;
         failingFinish.recorder.beginAstm(draft(1), "H|\\^&");
         assertDoesNotThrow(() -> failingFinish.recorder.finish());
+    }
+
+    @Test
+    public void calibrationWithAFaultIsFailed() {
+        MessageStoreKit kit = new MessageStoreKit();
+        kit.recorder.beginText(draft(0), "C");
+        kit.recorder.expectNoResults();
+        kit.recorder.fault(new IllegalStateException("x"));
+        kit.recorder.finish();
+        assertEquals(AnalyzerMessageStatus.FAILED, kit.only().getStatus());
+    }
+
+    @Test
+    public void ifTheRowWithABodyCannotBeSavedItIsSavedOnceMoreWithoutTheBody() {
+        MessageStoreKit kit = new MessageStoreKit();
+        kit.failCreateWithBody = true;
+        kit.recorder.beginText(draft(1), "some text");
+        kit.recorder.finish();
+        assertNull(kit.only().getMessage());
+        assertEquals(AnalyzerMessageBody.sha256("some text"), kit.only().getContentHash());
+        assertEquals(AnalyzerMessageStatus.FAILED, kit.only().getStatus());
+        assertEquals("Body could not be stored; size 9", kit.only().getErrorText());
     }
 
     @Test

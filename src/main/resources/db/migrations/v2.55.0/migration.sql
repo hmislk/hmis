@@ -343,4 +343,20 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
+-- Step 19: index IDX_ANALYZERMESSAGE_CLEAR (for the nightly clear of old texts)
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZERMESSAGE' AND UPPER(INDEX_NAME) = 'IDX_ANALYZERMESSAGE_CLEAR'
+);
+SET @sql = IF(@am_table IS NULL,
+    'SELECT "SKIPPED: ANALYZERMESSAGE table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: index IDX_ANALYZERMESSAGE_CLEAR already exists" AS status',
+        CONCAT('ALTER TABLE ', @am_table, ' ADD INDEX IDX_ANALYZERMESSAGE_CLEAR (BODYCLEAREDAT, RECEIVEDAT)')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
 SELECT 'Migration v2.55.0 complete' AS status;

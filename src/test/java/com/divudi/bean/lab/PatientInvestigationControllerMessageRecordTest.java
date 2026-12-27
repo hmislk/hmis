@@ -219,6 +219,9 @@ public class PatientInvestigationControllerMessageRecordTest {
         send("Dimension", bytes("P", "1", "1", "1"));
         send("Dimension", bytes("I", "555"));
         send("Dimension", bytes("M", "A", "x", "y", "z", "w"));
+        send("Dimension", bytes("I", "1", "2", "3"));
+        send("Dimension", bytes("M", "A", "x"));
+        send("Dimension", bytes("N", "1"));
         assertTrue(store.rows.isEmpty());
     }
 
@@ -231,6 +234,17 @@ public class PatientInvestigationControllerMessageRecordTest {
         send("Dimension", bytes("D", "1", "2"));
         assertEquals(AnalyzerMessageStatus.FAILED, store.statusOf(1));
         assertEquals("Unknown message type", store.rows.get(1).getErrorText());
+    }
+
+    @Test
+    public void malformedDimensionMessageMakesAFailedRowWithTheSizeAndTheSameFault() {
+        String msg = bytes("R", "0", "P1", "100", "a", "b", "c", "d", "e", "f", "many");
+        assertThrows(NumberFormatException.class, () -> send("Dimension", msg));
+        AnalyzerMessage m = store.only();
+        assertEquals("mwapi/Dimension", m.getEndpoint());
+        assertEquals(AnalyzerMessageStatus.FAILED, m.getStatus());
+        assertNull(m.getMessage());
+        assertEquals("Body could not be read; size " + msg.length(), m.getErrorText());
     }
 
     @Test
