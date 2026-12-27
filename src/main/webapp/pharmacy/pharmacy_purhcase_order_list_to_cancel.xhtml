@@ -58,6 +58,7 @@
                             </f:facet>
                             <p:dataTable 
                                 id="tbl" 
+                                styleClass="p-datatable-sm"
                                 value="#{searchController.bills}" 
                                 var="b" rowKey="#{b.id}"
                                 rows="#{userSettingsController.pharmacyPurchaseOrderListToCancelPageSize}"
@@ -99,7 +100,7 @@
                                     <h:commandLink action="pharmacy_reprint_order_request" >
                                         <h:outputLabel value="#{b.creater.webUserPerson.name}" >                                      
                                         </h:outputLabel>
-                                        <f:setPropertyActionListener value="#{b}" target="#{billSearch.bill}"/>
+                                        <f:setPropertyActionListener value="#{b}" target="#{pharmacyBillSearch.bill}"/>
                                     </h:commandLink>
                                     <br/>
                                     <h:panelGroup rendered="#{b.cancelled}" >
@@ -169,6 +170,8 @@
                                         <div class="flex">
                                             <p:commandButton
                                                 value="Apply"
+                                                icon="fas fa-check"
+                                                class="ui-button-secondary"
                                                 ajax="false" />
                                         </div>
                                     </div>

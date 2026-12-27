@@ -6119,4 +6119,33 @@ public class PharmacyStockTakeController implements Serializable {
         }
     }
 
+    /**
+     * Gives the rate columns of a variance report download 4 decimals. The
+     * exporter sets its own number format, so the page format is not kept.
+     */
+    public void formatRateColumnsInExport(Object document) {
+        org.apache.poi.ss.usermodel.Workbook workbook = (org.apache.poi.ss.usermodel.Workbook) document;
+        org.apache.poi.ss.usermodel.Sheet sheet = workbook.getSheetAt(0);
+        java.util.Map<org.apache.poi.ss.usermodel.CellStyle, org.apache.poi.ss.usermodel.CellStyle> styles = new java.util.HashMap<>();
+        java.util.Set<Integer> rateColumns = new java.util.HashSet<>();
+        short format = workbook.createDataFormat().getFormat("#,##0.0000");
+        for (org.apache.poi.ss.usermodel.Row row : sheet) {
+            for (org.apache.poi.ss.usermodel.Cell cell : row) {
+                if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.STRING) {
+                    String text = cell.getStringCellValue();
+                    if ("Purchase Rate".equals(text) || "Retail Rate".equals(text) || "Cost Rate".equals(text)) {
+                        rateColumns.add(cell.getColumnIndex());
+                    }
+                } else if (cell.getCellType() == org.apache.poi.ss.usermodel.CellType.NUMERIC
+                        && rateColumns.contains(cell.getColumnIndex())) {
+                    cell.setCellStyle(styles.computeIfAbsent(cell.getCellStyle(), original -> {
+                        org.apache.poi.ss.usermodel.CellStyle copy = workbook.createCellStyle();
+                        copy.cloneStyleFrom(original);
+                        copy.setDataFormat(format);
+                        return copy;
+                    }));
+                }
+            }
+        }
+    }
 }

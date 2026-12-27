@@ -1,0 +1,62 @@
+{
+ "case": "results-mindray-cl1000i-hl7",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "results-mindray-cl1000i-hl7",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"TSH\",\"resultValue\":0.0,\"resultValueString\":\"13.184\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"uIU/mL\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"MindrayCL1000i\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM mindray-cl1000i", "component": "MWSIM mindray-cl1000i main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM mindray-cl1000i",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM mindray-cl1000i",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "TSH", "strValue": "13.184", "doubleValue": 13.184, "retired": false},
+          {"item": "FT4", "strValue": "", "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

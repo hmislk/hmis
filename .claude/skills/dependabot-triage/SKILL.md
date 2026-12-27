@@ -20,7 +20,7 @@ change. So a green PR is a candidate, never a verdict.
 | `pom.xml` has no `dependencyManagement`; versions are explicit | Sibling artifacts are NOT aligned automatically |
 | `maven-enforcer-plugin` `enforceBytecodeVersion maxJdkVersion=11` | `mvn package` catches Java 12+ jars (incl. transitive) — but only if you build |
 | `provided` scope (EclipseLink, `javaee-web-api`) | Payara's copy runs, not ours; a bump changes compile only |
-| Prod builds on `ubuntu-latest` (Maven 3.9.x); self-hosted runners use older Maven (local `/usr/bin/mvn` 3.8.7, NetBeans-bundled Maven on qa3 / Ruhunu-local) | Build-plugin bumps must work on **Maven 3.8.x** — check the plugin pom `<prerequisites>` |
+| Prod builds on `ubuntu-latest` (Maven 3.9.x); some self-hosted runners use older Maven (local `/usr/bin/mvn` 3.8.7, NetBeans-bundled Maven on Ruhunu-local; the qa3 runner has Maven 3.9.1) | Build-plugin bumps must work on **Maven 3.8.x** — check the plugin pom `<prerequisites>` |
 | `.github/dependabot.yml` already ignores all semver-major bumps and known-bad families | Read its comments first — they record earlier rejections |
 
 ### Known sibling sets (must move together)

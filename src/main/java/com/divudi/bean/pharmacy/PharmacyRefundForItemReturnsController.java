@@ -64,6 +64,7 @@ import com.divudi.core.facade.PharmaceuticalBillItemFacade;
 import com.divudi.core.facade.StockFacade;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.core.util.CommonFunctions;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.PharmacyItemRefundFlags;
 import com.divudi.ejb.BillNumberGenerator;
@@ -839,6 +840,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         netTotal = 0;
         balance = 0;
         editingQty = null;
+        refundComment = null;
 
     }
 
@@ -1019,7 +1021,7 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
         if (paymentService.checkPaymentMethodError(getRefundBill().getPaymentMethod(), getPaymentMethodData(), getRefundBill().getNetTotal(), cashPaid, getRefundBill().getPatient(), getRefundBill().getToStaff())) {
             return true;
         }
-        if (getRefundBill().getPaymentMethod() == PaymentMethod.Cash && (getCashPaid() - getRefundBill().getNetTotal()) < 0.0) {
+        if (getRefundBill().getPaymentMethod() == PaymentMethod.Cash && !CashTenderCheck.isTenderEnough(getCashPaid(), getRefundBill().getNetTotal())) {
             JsfUtil.addErrorMessage("Please select tendered amount correctly");
             return true;
         }
@@ -2389,6 +2391,12 @@ public class PharmacyRefundForItemReturnsController implements Serializable, Con
 
     public void settleRefundForReturnItems() {
         editingQty = null;
+
+        // (?U) makes \s match all Unicode whitespace (e.g. U+0085); \p{Z} adds the separators (e.g. non-breaking space).
+        if (refundComment == null || refundComment.replaceAll("(?U)[\\s\\p{Z}]", "").isEmpty()) {
+            JsfUtil.addErrorMessage("Enter Refund Comment");
+            return;
+        }
 
         // Also the original bill: its sale and pre-bill are the bills updateOriginalBillForRefund() changes.
         String openClaimMessage = creditCompanyClaimService.openClaimRefusal(getItemReturnBill(),

@@ -20,7 +20,6 @@ import javax.annotation.PostConstruct;
 import org.primefaces.model.StreamedContent;
 import org.primefaces.model.DefaultStreamedContent;
 import java.io.ByteArrayInputStream;
-import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.Date;
@@ -277,12 +276,13 @@ public class PageAdminController implements Serializable {
                 : "page_config";
             String filename = pageName + "_configuration_" + timestamp + ".csv";
 
-            // Create streamed content
-            InputStream stream = new ByteArrayInputStream(csvContent.toString().getBytes(StandardCharsets.UTF_8));
+            // Create streamed content. Make a new stream for each download,
+            // so that a second download does not get a used stream.
+            byte[] csvBytes = csvContent.toString().getBytes(StandardCharsets.UTF_8);
             return DefaultStreamedContent.builder()
                     .name(filename)
                     .contentType("text/csv")
-                    .stream(() -> stream)
+                    .stream(() -> new ByteArrayInputStream(csvBytes))
                     .build();
 
         } catch (Exception e) {

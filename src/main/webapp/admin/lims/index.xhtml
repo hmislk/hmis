@@ -107,6 +107,18 @@
                                         ajax="false"
                                         value="Analyzer Consumption"
                                         action="#{analyzerConsumptionController.navigateToAnalyzerConsumption()}" />
+                                    <p:commandButton
+                                        class="w-100"
+                                        ajax="false"
+                                        value="Control Materials"
+                                        rendered="#{webUserController.hasPrivilege('LabQualityControlSetup')}"
+                                        action="#{labControlMaterialController.navigateToControlMaterials()}" />
+                                    <p:commandButton
+                                        class="w-100"
+                                        ajax="false"
+                                        value="Control Lots and Targets"
+                                        rendered="#{webUserController.hasPrivilege('LabQualityControlSetup')}"
+                                        action="#{labControlLotController.navigateToControlLots()}" />
 
                                 </div>
                             </p:tab>

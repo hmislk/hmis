@@ -8,6 +8,7 @@ import com.divudi.bean.common.AuditEventApplicationController;
 import com.divudi.bean.common.BillSearch;
 import com.divudi.bean.common.ReportTimerController;
 import com.divudi.bean.common.SessionController;
+import com.divudi.bean.pharmacy.PharmacyBillSearch;
 
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.DepartmentType;
@@ -99,6 +100,8 @@ public class CommonReport implements Serializable {
     SessionController sessionController;
     @Inject
     BillSearch billSearch;
+    @Inject
+    PharmacyBillSearch pharmacyBillSearch;
 
     @Inject
     AuditEventApplicationController auditEventApplicationController;
@@ -281,9 +284,7 @@ public class CommonReport implements Serializable {
     }
 
     public String navigateToViewPOBillFromGRNSummary(Bill b) {
-        previewBill = null;
-        previewBill = b;
-        return "/pharmacy/pharmacy_reprint_po_bill?faces-redirect=true";
+        return openPurchaseOrderReprint(b);
     }
 
     public String navigateToViewCancelGRNBillFromGRNSummary(Bill b) {
@@ -305,8 +306,18 @@ public class CommonReport implements Serializable {
     }
 
     public String navigateToViewPOBillFromGRNBillItemReport(Long billId) {
-        previewBill = null;
-        previewBill = billFacade.find(billId);
+        return openPurchaseOrderReprint(billId == null ? null : billFacade.find(billId));
+    }
+
+    private String openPurchaseOrderReprint(Bill purchaseOrder) {
+        if (purchaseOrder == null) {
+            JsfUtil.addErrorMessage("Purchase order not found");
+            return null;
+        }
+        previewBill = purchaseOrder;
+        // The Cancel button of the reprint page works on the bill held by PharmacyBillSearch.
+        pharmacyBillSearch.setBill(purchaseOrder);
+        pharmacyBillSearch.setComment(null);
         return "/pharmacy/pharmacy_reprint_po_bill?faces-redirect=true";
     }
 
@@ -3974,6 +3985,8 @@ public class CommonReport implements Serializable {
 
             getChannelCancells().setBills(userBillsOwn(new CancelledBill(), btys, getWebUser(), getDepartment()));
             getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
+            // An Agent booking cancelled with Multiple Payment Methods: addPaymentSplit below adds its Payment rows to the method columns (#26470)
+            getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.MultiplePaymentMethods, getWebUser(), getDepartment()));
             getChannelCancells().setCard(calValue(new CancelledBill(), btys, PaymentMethod.Card, getWebUser(), getDepartment()));
             getChannelCancells().setCash(calValue(new CancelledBill(), btys, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelCancells().setCash(getChannelCancells().getCash() + calValue(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
@@ -4650,6 +4663,8 @@ public class CommonReport implements Serializable {
 
             getChannelCancells().setBills(userBillsOwn(new CancelledBill(), btys, getWebUser(), getDepartment()));
             getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));
+            // An Agent booking cancelled with Multiple Payment Methods: addPaymentSplit below adds its Payment rows to the method columns (#26470)
+            getChannelCancells().getBills().addAll(userBillsOwn(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.MultiplePaymentMethods, getWebUser(), getDepartment()));
             getChannelCancells().setCard(calValue(new CancelledBill(), btys, PaymentMethod.Card, getWebUser(), getDepartment()));
             getChannelCancells().setCash(calValue(new CancelledBill(), btys, PaymentMethod.Cash, getWebUser(), getDepartment()));
             getChannelCancells().setCash(getChannelCancells().getCash() + calValue(new CancelledBill(), BillType.ChannelAgent, PaymentMethod.Cash, getWebUser(), getDepartment()));

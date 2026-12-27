@@ -1639,6 +1639,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             newBillItem.setDeptId(originalBillItem.getDeptId());
             newBillItem.setInsId(originalBillItem.getInsId());
             newBillItem.setDiscount(0 - originalBillItem.getDiscount());
+            newBillItem.setMarginValue(0 - originalBillItem.getMarginValue());
             newBillItem.setQty(0 - originalBillItem.getQty());
             newBillItem.setRate(originalBillItem.getRate());
             newBillItem.setCreatedAt(new Date());

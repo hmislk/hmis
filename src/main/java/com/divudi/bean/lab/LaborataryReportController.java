@@ -1924,12 +1924,18 @@ public class LaborataryReportController implements Serializable {
 
         bundleReport = new ReportTemplateRowBundle();
 
+        //Items that are not investigations (e.g. services) are left out of the rows below and shown under Other Income
+        List<BillItemDTO> nonInvestigationItems = new ArrayList<>();
+        List<BillItemDTO> inwardNonInvestigationItems = new ArrayList<>();
+        //Multiple payment bills, and the bills holding their payments, already added in full to a row
+        Set<Long> countedMultiplePaymentBillIds = new HashSet<>();
+
         //Normal Income
         ReportTemplateRow normalIncomeRow = new ReportTemplateRow();
         normalIncomeRow.setItemName("Normal Income");
         initializeRows(normalIncomeRow);
         List<BillLight> normalIncomeList = billService.fetchBillDtos(fromDate, toDate, null, null, department, getOpdAndPackageBillTypeAtomics(), null, null);
-        normalIncomeRow = genarateRowBundle(normalIncomeList, normalIncomeRow);
+        normalIncomeRow = genarateRowBundle(normalIncomeList, normalIncomeRow, nonInvestigationItems, countedMultiplePaymentBillIds);
         bundleReport.getReportTemplateRows().add(normalIncomeRow);
 
         //Member Schemes
@@ -1939,7 +1945,7 @@ public class LaborataryReportController implements Serializable {
             paymentSchemeIncomeRow.setItemName(ps.getName() + " Income");
             initializeRows(paymentSchemeIncomeRow);
             List<BillLight> paymentSchemeIncome = billService.fetchBillDtos(fromDate, toDate, null, null, department, getOpdAndPackageBillTypeAtomics(), null, ps);
-            paymentSchemeIncomeRow = genarateRowBundle(paymentSchemeIncome, paymentSchemeIncomeRow);
+            paymentSchemeIncomeRow = genarateRowBundle(paymentSchemeIncome, paymentSchemeIncomeRow, nonInvestigationItems, countedMultiplePaymentBillIds);
             bundleReport.getReportTemplateRows().add(paymentSchemeIncomeRow);
         }
 
@@ -1951,7 +1957,7 @@ public class LaborataryReportController implements Serializable {
             inwardIncomeRow.setItemName(at + " Income");
             initializeRows(inwardIncomeRow);
             List<BillLight> inpatientIncome = billService.fetchBillDtos(fromDate, toDate, institution, site, department, null, getInwardBillTypeAtomics(), at,null);
-            inwardIncomeRow = genarateRowBundleInward(inpatientIncome, inwardIncomeRow);
+            inwardIncomeRow = genarateRowBundleInward(inpatientIncome, inwardIncomeRow, inwardNonInvestigationItems);
             bundleReport.getReportTemplateRows().add(inwardIncomeRow);
         }
 
@@ -1960,7 +1966,7 @@ public class LaborataryReportController implements Serializable {
         outPatientIncomeRow.setItemName("Outpatient Income");
         initializeRows(outPatientIncomeRow);
         List<BillLight> outPatientIncome = billService.fetchBillDtos(fromDate, toDate, institution, site, department, null, getOutPatientBillTypeAtomics(), null,null);
-        outPatientIncomeRow = genarateRowBundle(outPatientIncome, outPatientIncomeRow);
+        outPatientIncomeRow = genarateRowBundle(outPatientIncome, outPatientIncomeRow, nonInvestigationItems, countedMultiplePaymentBillIds);
         bundleReport.getReportTemplateRows().add(outPatientIncomeRow);
         
         //Float Income
@@ -1977,6 +1983,10 @@ public class LaborataryReportController implements Serializable {
         ReportTemplateRow otherIncomeRow = new ReportTemplateRow();
         otherIncomeRow.setItemName("Other Income");
         initializeRows(otherIncomeRow);
+        addNonInvestigationIncome(nonInvestigationItems, otherIncomeRow, countedMultiplePaymentBillIds);
+        for (BillItemDTO bi : inwardNonInvestigationItems) {
+            addInwardBillItemValue(bi, otherIncomeRow);
+        }
         bundleReport.getReportTemplateRows().add(otherIncomeRow);
         
         //calculate Addition Totals
@@ -2025,7 +2035,8 @@ public class LaborataryReportController implements Serializable {
         row.setServiceCharge(0.0);
     }
 
-    public ReportTemplateRow genarateRowBundle(List<BillLight> billLights, ReportTemplateRow row) {
+    public ReportTemplateRow genarateRowBundle(List<BillLight> billLights, ReportTemplateRow row,
+            List<BillItemDTO> nonInvestigationItems, Set<Long> countedMultiplePaymentBillIds) {
         List<BillItemDTO> billItems = new ArrayList<>();
         Set<Bill> processedMultipleBills = new HashSet<>();
         for (BillLight bl : billLights) {
@@ -2034,63 +2045,110 @@ public class LaborataryReportController implements Serializable {
         }
 
         for (BillItemDTO bi : billItems) {
-            if (!(bi.getItemClass().equals("Investigation"))) {
+            if (!"Investigation".equals(bi.getItemClass())) {
+                nonInvestigationItems.add(bi);
                 continue;
             }
-            if (null == bi.getPaymentMethod()) {
-                continue;
-            } else {
-                switch (bi.getPaymentMethod()) {
-                    case Cash:
-                        row.setCashValue(row.getCashValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case Card:
-                        row.setCardValue(row.getCardValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case Credit:
-                        row.setCreditValue(row.getCreditValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case OnlineSettlement:
-                        row.setOnlineSettlementValue(row.getOnlineSettlementValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
-                    case MultiplePaymentMethods:
-                        Bill b = billBean.fetchBill(bi.getBillId());
-                        if (!processedMultipleBills.contains(b)) {
-                            processMultiplePaymentBill(b, row);
-                            processedMultipleBills.add(b);
-                        }
-                        break;
-                    default:
-                        row.setOtherIncomeValue(row.getOtherIncomeValue() + bi.getBillNetTotal());
-                        row.setTotal(row.getTotal() + bi.getBillNetTotal());
-                        row.setDiscount(row.getDiscount() + bi.getDiscount());
-                        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
-                        break;
+            if (bi.getPaymentMethod() == PaymentMethod.MultiplePaymentMethods) {
+                Bill b = billBean.fetchBill(bi.getBillId());
+                if (!processedMultipleBills.contains(b)) {
+                    processMultiplePaymentBill(b, row, countedMultiplePaymentBillIds);
+                    processedMultipleBills.add(b);
                 }
+            } else {
+                addBillItemValue(bi, row);
             }
         }
         return row;
     }
 
-    private void processMultiplePaymentBill(Bill bill, ReportTemplateRow row) {
-        List<Payment> payments = new ArrayList<>();
-        if (getOpdAndPackageBillTypeAtomics().contains(bill.getBillTypeAtomic())) {
-            bill = bill.getBackwardReferenceBill();
+    private void addBillItemValue(BillItemDTO bi, ReportTemplateRow row) {
+        if (bi.getPaymentMethod() == null) {
+            return;
         }
-        payments = billService.fetchBillPayments(bill);
+        switch (bi.getPaymentMethod()) {
+            case Cash:
+                row.setCashValue(row.getCashValue() + bi.getBillNetTotal());
+                break;
+            case Card:
+                row.setCardValue(row.getCardValue() + bi.getBillNetTotal());
+                break;
+            case Credit:
+                row.setCreditValue(row.getCreditValue() + bi.getBillNetTotal());
+                break;
+            case OnlineSettlement:
+                row.setOnlineSettlementValue(row.getOnlineSettlementValue() + bi.getBillNetTotal());
+                break;
+            default:
+                row.setOtherIncomeValue(row.getOtherIncomeValue() + bi.getBillNetTotal());
+                break;
+        }
+        row.setTotal(row.getTotal() + bi.getBillNetTotal());
+        row.setDiscount(row.getDiscount() + bi.getDiscount());
+        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+    }
 
+    private void addInwardBillItemValue(BillItemDTO bi, ReportTemplateRow row) {
+        row.setInpatientTotal(row.getInpatientTotal() + bi.getBillNetTotal());
+        row.setTotal(row.getTotal() + bi.getBillNetTotal());
+        row.setDiscount(row.getDiscount() + bi.getDiscount());
+        row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+    }
+
+    /**
+     * Adds items that are not investigations to the Other Income row. A
+     * multiple payment bill is added by its payments, and only when no other
+     * row has already counted that bill or its batch bill.
+     */
+    private void addNonInvestigationIncome(List<BillItemDTO> items, ReportTemplateRow row, Set<Long> countedMultiplePaymentBillIds) {
+        for (BillItemDTO bi : items) {
+            if (bi.getPaymentMethod() != PaymentMethod.MultiplePaymentMethods) {
+                addBillItemValue(bi, row);
+                continue;
+            }
+            //Payments carry no discount or service charge, so these come from the item
+            row.setDiscount(row.getDiscount() + bi.getDiscount());
+            row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+            if (!countedMultiplePaymentBillIds.contains(bi.getBillId())) {
+                processMultiplePaymentBill(billBean.fetchBill(bi.getBillId()), row, countedMultiplePaymentBillIds);
+            }
+        }
+    }
+
+    /**
+     * Payments are held by the batch bill for a sale, by the batch
+     * cancellation bill for a batch cancellation, and by the bill itself for a
+     * single cancellation or a refund.
+     */
+    private Bill findPaymentBill(Bill bill) {
+        if (!getOpdAndPackageBillTypeAtomics().contains(bill.getBillTypeAtomic())) {
+            return bill;
+        }
+        if (bill.getBackwardReferenceBill() != null) {
+            return bill.getBackwardReferenceBill();
+        }
+        if ((bill.getBillTypeAtomic() == BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION
+                || bill.getBillTypeAtomic() == BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION)
+                && bill.getForwardReferenceBill() != null) {
+            return bill.getForwardReferenceBill();
+        }
+        return bill;
+    }
+
+    /**
+     * Adds the payments of a multiple payment bill to the row, once for each
+     * bill that holds payments, even when several bills share one batch bill.
+     */
+    private void processMultiplePaymentBill(Bill bill, ReportTemplateRow row, Set<Long> countedMultiplePaymentBillIds) {
+        Bill paymentBill = findPaymentBill(bill);
+        boolean notCounted = countedMultiplePaymentBillIds.add(paymentBill.getId());
+        countedMultiplePaymentBillIds.add(bill.getId());
+        if (notCounted) {
+            addPaymentValues(billService.fetchBillPayments(paymentBill), row);
+        }
+    }
+
+    private void addPaymentValues(List<Payment> payments, ReportTemplateRow row) {
         if (!payments.isEmpty()) {
             for (Payment p : payments) {
                 if (null == p.getPaymentMethod()) {
@@ -2123,20 +2181,19 @@ public class LaborataryReportController implements Serializable {
         }
     }
 
-    public ReportTemplateRow genarateRowBundleInward(List<BillLight> bills, ReportTemplateRow row) {
+    public ReportTemplateRow genarateRowBundleInward(List<BillLight> bills, ReportTemplateRow row,
+            List<BillItemDTO> nonInvestigationItems) {
         List<BillItemDTO> billItems = new ArrayList<>();
         for (BillLight bl : bills) {
             List<BillItemDTO> inpatientBiDtos = billBean.fillBillItemDTOs(bl.getId());
             billItems.addAll(inpatientBiDtos);
         }
         for (BillItemDTO bi : billItems) {
-            if (!(bi.getItemClass().equals("Investigation"))) {
+            if (!"Investigation".equals(bi.getItemClass())) {
+                nonInvestigationItems.add(bi);
                 continue;
             }
-            row.setInpatientTotal(row.getInpatientTotal() + bi.getBillNetTotal());
-            row.setTotal(row.getTotal() + bi.getBillNetTotal());
-            row.setDiscount(row.getDiscount() + bi.getDiscount());
-            row.setServiceCharge(row.getServiceCharge() + bi.getMarginValue());
+            addInwardBillItemValue(bi, row);
         }
         return row;
     }

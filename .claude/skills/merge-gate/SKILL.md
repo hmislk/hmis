@@ -91,6 +91,8 @@ review comment. Do not dispatch an extra subagent.
 
 1. What breaks first after the deploy?
 2. Which data can become wrong (bill, stock, balance)? Can we repair it?
+   Name each other bean that saves the same rows, also outside the diff, and check it
+   against the change.
 3. What happens on a double click, with two users or two tabs at once (for example,
    two admissions in two tabs that overwrite totals), or when the save fails half-way?
 4. Which ONE test proves the change is safe? The e2e must run that test.

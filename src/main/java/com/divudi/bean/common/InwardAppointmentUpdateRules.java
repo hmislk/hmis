@@ -60,6 +60,22 @@ public final class InwardAppointmentUpdateRules {
         return null;
     }
 
+    /**
+     * True when the appointment id that the page sent is the appointment open
+     * in the session. False when the id is missing, is not a number, or is a
+     * different appointment, for example one opened later in another tab.
+     */
+    public static boolean samePageAppointment(String submittedId, Long currentId) {
+        if (submittedId == null || currentId == null) {
+            return false;
+        }
+        try {
+            return Long.valueOf(submittedId.trim()).equals(currentId);
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     private static boolean same(Object a, Object b) {
         if (a instanceof Date && b instanceof Date) {
             // The date picker shows minutes only and a database value may be a

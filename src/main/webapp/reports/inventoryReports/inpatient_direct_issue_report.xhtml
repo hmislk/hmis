@@ -178,10 +178,13 @@
                             <p:autoComplete id="acItem" value="#{reportController.item}"
                                             forceSelection="true" styleClass="w-100" inputStyleClass="w-100 form-control"
                                             minQueryLength="3" queryDelay="300"
-                                            completeMethod="#{itemController.completeAmpItem}" var="vt"
+                                            completeMethod="#{itemController.completeAmpItemForReport}" var="vt"
                                             itemLabel="#{vt.name}" itemValue="#{vt}">
                                 <p:column headerText="Item"><h:outputText value="#{vt.name}"/></p:column>
                                 <p:column headerText="Code"><h:outputText value="#{vt.code}"/></p:column>
+                                <p:column headerText="Status">
+                                    <p:badge value="#{vt.inactive ? 'Inactive' : 'Active'}" severity="#{vt.inactive ? 'danger' : 'success'}" style="font-size: 0.65em;"/>
+                                </p:column>
                             </p:autoComplete>
 
                         </h:panelGrid>

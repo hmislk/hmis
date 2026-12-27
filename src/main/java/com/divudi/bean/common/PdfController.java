@@ -556,7 +556,8 @@ public class PdfController {
                     // Convert CSS top position to PDF coordinate (from bottom)
                     float yPosition = pageHeight - top;
 
-                    if (containsHtml(value)) {
+                    // The text of a result comes from outside: it is never read as HTML
+                    if (containsHtml(value) && prv.getTextWithoutNumber().isEmpty()) {
                         // Handling of HTML content at specific positions requires additional code
                         System.out.println("HTML content detected, adding to document.");
 

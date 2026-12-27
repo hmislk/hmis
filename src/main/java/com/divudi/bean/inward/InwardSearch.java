@@ -169,6 +169,8 @@ public class InwardSearch implements Serializable {
     InwardDepositController inwardDepositController;
     @Inject
     private AdmissionController admissionController;
+    @Inject
+    private InwardFinalBillPendingApprovalController inwardFinalBillPendingApprovalController;
 
     /**
      * Properties
@@ -248,6 +250,11 @@ public class InwardSearch implements Serializable {
     boolean showOrginalBill;
 
     private boolean withProfessionalFee = false;
+    /**
+     * True when the approve page was opened from the Final Bills Pending
+     * Approval list (issue #26804), so that Approve and Back return there.
+     */
+    private boolean finalBillApproveFromPendingList;
     private boolean showZeroInwardChargeCategoryTypes = false;
     private boolean changed = false;
 
@@ -1021,20 +1028,46 @@ public class InwardSearch implements Serializable {
      * here, same as every other navigation route into the reprint page.
      */
     public String navigateToApproveFinalBill(Bill b) {
+        if (!webUserController.hasPrivilege("InwardFinalBillApprove")) {
+            JsfUtil.addErrorMessage("You are not authorized to approve final bills");
+            return "";
+        }
         if (b == null) {
             JsfUtil.addErrorMessage("No bill selected");
             return "";
         }
+        finalBillApproveFromPendingList = false;
         bill = b;
         refreshFinalBillPdfSnapshot();
         return "/inward/inward_final_bill_approve?faces-redirect=true";
     }
 
     /**
+     * Approve and Back on the approve page. Goes back to the Final Bills
+     * Pending Approval list when the user came from it (issue #26804),
+     * otherwise to the Manage Final Bills version list, as before.
+     */
+    public String navigateBackFromApproveFinalBill() {
+        if (finalBillApproveFromPendingList) {
+            return inwardFinalBillPendingApprovalController.navigateBackToPendingApprovalList();
+        }
+        return "/inward/inward_final_bill_list?faces-redirect=true";
+    }
+
+    public boolean isFinalBillApproveFromPendingList() {
+        return finalBillApproveFromPendingList;
+    }
+
+    public void setFinalBillApproveFromPendingList(boolean finalBillApproveFromPendingList) {
+        this.finalBillApproveFromPendingList = finalBillApproveFromPendingList;
+    }
+
+    /**
      * User-facing action to approve a final bill version. Approval is a
      * prerequisite for confirming a version ({@link #setAsConfirmedFinalBill})
-     * and for emailing it ({@link #emailFinalBillVersionInternal}). Privilege
-     * checks are done in the XHTML via {@code rendered}, not here.
+     * and for emailing it ({@link #emailFinalBillVersionInternal}). The
+     * XHTML shows the button only with {@code InwardFinalBillApprove}; this
+     * method checks the same privilege on the server (issue #26804).
      *
      * Reuses the generic {@code Bill.approveUser}/{@code approveAt} fields
      * (same pair GRN/PO/Petty Cash/etc. approval already uses) rather than a
@@ -1043,6 +1076,10 @@ public class InwardSearch implements Serializable {
      * by {@code billType}/{@code billTypeAtomic} at each call site.
      */
     public void approveFinalBillVersion(Bill b) {
+        if (!webUserController.hasPrivilege("InwardFinalBillApprove")) {
+            JsfUtil.addErrorMessage("You are not authorized to approve final bills");
+            return;
+        }
         if (b == null) {
             JsfUtil.addErrorMessage("No bill selected");
             return;
