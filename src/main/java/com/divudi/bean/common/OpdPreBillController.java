@@ -1198,6 +1198,7 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         patient = pt;
         paymentScheme = ps;
         opdPreBillController.setPatient(getPatient());
+        opdPreBillController.setPatientDetailsEditable(pt.getId() == null);
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
 

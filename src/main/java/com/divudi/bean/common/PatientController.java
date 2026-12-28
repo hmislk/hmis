@@ -947,6 +947,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return "/inward/admission_profile?faces-redirect=true";
     }
 
+    // The billing and admission pages open the details form only for a new patient.
+    // The user opens the form of a saved patient with the edit button.
+    private static boolean isNotSaved(Patient p) {
+        return p.getId() == null;
+    }
+
     public String navigateToAdmitFromPatientProfile() {
         if (current == null) {
             JsfUtil.addErrorMessage("No patient selected");
@@ -954,6 +960,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         admissionController.prepereToAdmitNewPatient();
         admissionController.getCurrent().setPatient(current);
+        admissionController.setPatientDetailsEditable(isNotSaved(current));
         return "/inward/inward_admission?faces-redirect=true";
     }
 
@@ -964,6 +971,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         admissionController.prepereToAdmitNewPatient();
         admissionController.getCurrent().setPatient(current);
+        admissionController.setPatientDetailsEditable(isNotSaved(current));
         return "/inward/inward_admission?faces-redirect=true";
     }
 
@@ -1052,6 +1060,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         opdPreBillController.prepareNewBill();
         opdPreBillController.setPatient(getCurrent());
+        opdPreBillController.setPatientDetailsEditable(isNotSaved(current));
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
 
@@ -1078,6 +1087,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         opdPreBillController.prepareNewBill();
         opdPreBillController.setPatient(getCurrent());
+        opdPreBillController.setPatientDetailsEditable(isNotSaved(current));
         opdPreBillController.setPaymentScheme(current.getPerson().getMembershipScheme().getPaymentScheme());
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
