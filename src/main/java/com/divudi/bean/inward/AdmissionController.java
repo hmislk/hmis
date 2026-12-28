@@ -2113,23 +2113,17 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         bhtNumberCalculation();
     }
 
-    public String toAdmitAMember() {
-        patientRoom = null;
-        appointmentBill = null;
-        currentReservation = null;
-        items = null;
-        bhtText = "";
-        ageText = null;
-        patientList = null;
+    /** The Admit button of a family member: a new admission with that member as the patient. */
+    public String toAdmitAMember(Patient member) {
+        if (member == null) {
+            JsfUtil.addErrorMessage("No patient selected");
+            return "";
+        }
+        prepereToAdmitNewPatient();
         patientTabId = "tabSearchPt";
         patientSearchTab = 1;
-        selectText = "";
-        selectedItems = null;
-        patient = null;
-        yearMonthDay = null;
-        printPreview = false;
-        showActiveAdmissionWarning = false;
-        bhtNumberCalculation();
+        getCurrent();
+        setPatient(member);
         return "/inward/inward_admission";
     }
 

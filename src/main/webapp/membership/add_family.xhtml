@@ -131,11 +131,9 @@
                                                          value="Phamacy" disabled="#{!webUserController.hasPrivilege('PharmacySale')}" >
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{pharmacySaleController.searchedPatient}" ></f:setPropertyActionListener>
                                         </p:commandButton>
-                                        <p:commandButton ajax="false" action="#{admissionController.toAdmitAMember()}" 
+                                        <p:commandButton ajax="false" action="#{admissionController.toAdmitAMember(fm.patient)}" 
                                                          icon="fa-solid fa-bed" 
-                                                         value="Admit" disabled="#{!webUserController.hasPrivilege('InwardAdmissionsAdmission')}" >
-                                            <f:setPropertyActionListener value="#{fm.patient}" target="#{admissionController.current.patient}" ></f:setPropertyActionListener>
-                                        </p:commandButton>
+                                                         value="Admit" disabled="#{!webUserController.hasPrivilege('InwardAdmissionsAdmission')}" />
 
                                     </p:column>
                                     <p:column headerText="Actions" >
