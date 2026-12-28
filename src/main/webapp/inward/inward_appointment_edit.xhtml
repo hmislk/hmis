@@ -284,8 +284,10 @@
                                                                     <div class="col-md-6">
                                                                         <p:datePicker 
                                                                             value="#{appointmentController.patient.person.dob}"
+                                                                            showOnFocus="false"
+                                                                            showIcon="true"
                                                                             id="dpDob" 
-                                                                            class="w-100"
+                                                                            class="w-100 d-flex"
                                                                             inputStyleClass="form-control"
                                                                             pattern="dd/MMM/yyyy - hh:mm:ss a"
                                                                             showTime="true"
@@ -293,7 +295,7 @@
                                                                             timeInput="true"
                                                                             placeholder="Date of Birth (dd/MMM/yyyy - hh:mm:ss a)"
                                                                             >
-                                                                            <p:ajax event="dateSelect" process="@this" update="year month day" />
+                                                                            <p:ajax event="change" process="@this" update="year month day :growl" />
                                                                         </p:datePicker>
                                                                     </div>
                                                                 </div>

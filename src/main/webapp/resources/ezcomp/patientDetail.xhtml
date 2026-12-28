@@ -63,9 +63,11 @@
                 <p:outputLabel value="Date of Birth" ></p:outputLabel>
                 <p:datePicker id="calNewPtDob"
                               value="#{cc.attrs.patient.person.dob}"
+                              showOnFocus="false"
+                              showIcon="true"
                               inputStyleClass="w-100"
-                              class="w-100">
-                    <p:ajax process="@this" update="year month day txtAgeStr" ></p:ajax>
+                              class="w-100 d-flex">
+                    <p:ajax event="change" process="@this" update="year month day txtAgeStr :growl" ></p:ajax>
                 </p:datePicker>
             </div>
         </div>

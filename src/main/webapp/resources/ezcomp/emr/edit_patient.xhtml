@@ -72,10 +72,10 @@
                             </div>
                             <div class="col-md-6">
                                 <p:outputLabel value="Date of Birth:"  class="form-label" />
-                                <p:datePicker value="#{cc.attrs.patient.person.dob}" id="calNewPtDob"
+                                <p:datePicker value="#{cc.attrs.patient.person.dob}" showOnFocus="false" showIcon="true" id="calNewPtDob"
                                               pattern="#{sessionController.applicationPreference.longDateFormat}" style="border: none; padding: 0px;" yearNavigator="true"
-                                              maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control" >
-                                    <p:ajax event="dateSelect" process="calNewPtDob" update="year month day"/>
+                                              maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control d-flex" >
+                                    <p:ajax event="change" process="calNewPtDob" update="year month day :growl"/>
                                 </p:datePicker>
                             </div>
                         </div>

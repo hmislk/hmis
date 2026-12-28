@@ -331,13 +331,15 @@
                             <div style="flex:1">
                                 <p:datePicker id="newPatientDob"
                                               value="#{kioskController.patient.person.dob}"
+                                              showOnFocus="false"
+                                              showIcon="true"
                                               placeholder="DD/MM/YYYY"
                                               pattern="dd/MM/yyyy"
                                               monthNavigator="true"
                                               yearNavigator="true"
-                                              styleClass="form-control">
-                                    <p:ajax event="dateSelect" process="newPatientDob"
-                                            update="ageYears ageMonths ageDays"/>
+                                              styleClass="form-control d-flex">
+                                    <p:ajax event="change" process="newPatientDob"
+                                            update="ageYears ageMonths ageDays globalMessages"/>
                                 </p:datePicker>
                             </div>
                         </div>
