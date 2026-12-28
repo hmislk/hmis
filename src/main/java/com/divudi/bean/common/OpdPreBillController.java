@@ -45,6 +45,8 @@ import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ShownPageCheck;
+import javax.faces.event.PhaseEvent;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.facade.TokenFacade;
 import com.divudi.core.util.CommonFunctions;
@@ -1731,6 +1733,12 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
     @Override
     public void setPatient(Patient patient) {
         this.patient = patient;
+    }
+
+    /** The page OPD Billing for Cashier calls this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfBillPage(PhaseEvent event) {
+        // Read the field. getPatient() is not called here.
+        ShownPageCheck.checkBillPage(event, patient, this::getPatient, PatientController.REFUSAL_BILL);
     }
 
     public Doctor getReferredBy() {

@@ -1,7 +1,9 @@
 package com.divudi.core.util;
 
+import com.divudi.core.entity.Patient;
 import java.io.IOException;
 import java.util.Map;
+import java.util.function.Supplier;
 import javax.faces.FacesException;
 import javax.faces.context.ExternalContext;
 import javax.faces.context.FacesContext;
@@ -18,6 +20,9 @@ import javax.faces.event.PhaseId;
  * <p>
  * Rule: a page with this check has no {@code update="@all"}. A refused partial
  * request draws only the message, and {@code @all} would draw the whole page.
+ * <p>
+ * A page that edits a record uses {@link #check}. A billing page, on which the
+ * user selects the patient, uses {@link #checkBillPage}.
  */
 public final class ShownPageCheck {
 
@@ -31,6 +36,8 @@ public final class ShownPageCheck {
      */
     private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm"};
     private static final String UNSAVED = "unsaved ";
+    /** Request attribute of a click that passed the check of a billing page. */
+    private static final String ACCEPTED = ShownPageCheck.class.getName() + ".accepted";
     /** Parameter in the address of the next page after a refused click: the number of the text. */
     private static final String REFUSED = "refused";
 
@@ -44,6 +51,7 @@ public final class ShownPageCheck {
         private final String newRecord;
         private final String newRecordIsSaved;
         private final String nextPage;
+        private final String mark;
 
         /**
          * @param savedRecord text for a page of a saved record
@@ -52,6 +60,15 @@ public final class ShownPageCheck {
          * @param nextPage view id without a form of the record, for a click that loads the page
          */
         public Refusal(String savedRecord, String newRecord, String newRecordIsSaved, String nextPage) {
+            this("", savedRecord, newRecord, newRecordIsSaved, nextPage);
+        }
+
+        /**
+         * @param mark put before the number of the text in the address, so that
+         * the next page finds the text of this refusal
+         */
+        public Refusal(String mark, String savedRecord, String newRecord, String newRecordIsSaved, String nextPage) {
+            this.mark = mark;
             this.savedRecord = savedRecord;
             this.newRecord = newRecord;
             this.newRecordIsSaved = newRecordIsSaved;
@@ -70,7 +87,7 @@ public final class ShownPageCheck {
         }
 
         private String numberOf(String text) {
-            return text.equals(savedRecord) ? "1" : text.equals(newRecord) ? "2" : "3";
+            return mark + (text.equals(savedRecord) ? "1" : text.equals(newRecord) ? "2" : "3");
         }
     }
 
@@ -101,15 +118,60 @@ public final class ShownPageCheck {
         if (keyOfRecord.equals(keyOfPage)) {
             return true;
         }
-        // First, because JSF goes on with the click when this method fails later.
-        context.renderResponse();
-        context.validationFailed();
         String text = refusal.savedRecord;
         if (unsavedKey(record).equals(keyOfPage)) {
             text = refusal.newRecordIsSaved;
         } else if (String.valueOf(keyOfPage).startsWith(UNSAVED)) {
             text = refusal.newRecord;
         }
+        refuse(context, refusal, text);
+        return false;
+    }
+
+    /**
+     * For a billing page, where the user selects or enters the patient on the
+     * page. The page checks its patient before it acts on a click. A full render
+     * takes the patient of the page. So does a partial request that passed the
+     * check. A refused request never does, and neither does a partial request of
+     * the menu.
+     * <p>
+     * A new patient passes also after it is saved. Settle depends on that.
+     *
+     * @param open the patient in the bean. It is read for a click only
+     * @param shown the patient that the page draws. It is asked for only when the
+     * page takes its patient
+     * @return false when the click was refused
+     */
+    public static boolean checkBillPage(PhaseEvent event, Patient open, Supplier<Patient> shown, Refusal refusal) {
+        FacesContext context = event.getFacesContext();
+        if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
+            Map<String, Object> request = context.getExternalContext().getRequestMap();
+            if (!request.containsKey(REFUSED_PAGE_MESSAGE)
+                    && (isFullRender(context) || request.containsKey(ACCEPTED))) {
+                Patient patient = shown.get();
+                Object keyOfShown = patient.getId() == null ? unsavedKey(patient) : patient.getId();
+                context.getViewRoot().getAttributes().put(KEY_OF_PAGE, keyOfShown);
+            }
+            return true;
+        }
+        if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || isTemplateFormSubmitted(context)) {
+            return true;
+        }
+        Object keyOfPage = context.getViewRoot().getAttributes().get(KEY_OF_PAGE);
+        if (open != null && (unsavedKey(open).equals(keyOfPage)
+                || open.getId() != null && open.getId().equals(keyOfPage))) {
+            context.getExternalContext().getRequestMap().put(ACCEPTED, Boolean.TRUE);
+            return true;
+        }
+        refuse(context, refusal,
+                String.valueOf(keyOfPage).startsWith(UNSAVED) ? refusal.newRecord : refusal.savedRecord);
+        return false;
+    }
+
+    private static void refuse(FacesContext context, Refusal refusal, String text) {
+        // First, because JSF goes on with the click when this method fails later.
+        context.renderResponse();
+        context.validationFailed();
         context.getExternalContext().getRequestMap().put(REFUSED_PAGE_MESSAGE, text);
         PartialViewContext partial = context.getPartialViewContext();
         if (partial != null && partial.isPartialRequest()) {
@@ -118,7 +180,6 @@ public final class ShownPageCheck {
         } else {
             goTo(context, refusal.nextPage + "?" + REFUSED + "=" + refusal.numberOf(text));
         }
-        return false;
     }
 
     private static void goTo(FacesContext context, String page) {

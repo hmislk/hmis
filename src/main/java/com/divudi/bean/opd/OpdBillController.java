@@ -49,6 +49,8 @@ import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ShownPageCheck;
+import javax.faces.event.PhaseEvent;
 import com.divudi.bean.lab.PatientInvestigationController;
 import com.divudi.core.data.BillFeeBundleEntry;
 import com.divudi.core.data.BillTypeAtomic;
@@ -359,6 +361,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     @PostConstruct
     public void init() {
         registerPageMetadata();
+    }
+
+    /** The OPD billing pages call this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfBillPage(PhaseEvent event) {
+        // Read the field. getPatient() is not called here.
+        ShownPageCheck.checkBillPage(event, patient, this::getPatient, PatientController.REFUSAL_BILL);
     }
 
     /**

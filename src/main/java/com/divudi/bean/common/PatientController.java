@@ -3411,9 +3411,19 @@ public class PatientController implements Serializable, ControllerWithPatient {
     private static final ShownPageCheck.Refusal REFUSAL_EMR = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
             NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/emr/patient_search.xhtml");
 
+    private static final String SAVED_PATIENT_OF_BILL_PAGE = "Nothing was saved. Search for the patient and start "
+            + "the bill again.";
+    private static final String NEW_PATIENT_OF_BILL_PAGE_NOT_SAVED = "The new patient was NOT saved and no bill was "
+            + "made. Start a new bill and enter the details again.";
+    /** For the OPD billing pages. They never use the third text, for a new patient that is saved. */
+    public static final ShownPageCheck.Refusal REFUSAL_BILL = new ShownPageCheck.Refusal("bill",
+            SAVED_PATIENT_OF_BILL_PAGE, NEW_PATIENT_OF_BILL_PAGE_NOT_SAVED, SAVED_PATIENT_OF_BILL_PAGE,
+            "/opd/patient_search.xhtml");
+
     /** Text at the top of the search page after a refused click. The page template reads it. */
     public String getRefusedPageText() {
-        return REFUSAL_OPD.textOfAddress();
+        String text = REFUSAL_OPD.textOfAddress();
+        return text != null ? text : REFUSAL_BILL.textOfAddress();
     }
 
     /** Each page that changes a patient calls this before each phase. See {@link ShownPageCheck}. */

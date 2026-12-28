@@ -5,6 +5,7 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
       xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:pt="http://xmlns.jcp.org/jsf/passthrough"
       xmlns:pa="http://xmlns.jcp.org/jsf/composite/paymentMethod"
       xmlns:c="http://java.sun.com/jsp/jstl/core"
       xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
@@ -12,11 +13,13 @@
         <ui:composition template="/resources/template/template.xhtml">
 
             <ui:define name="content">
+                <!-- The page checks its patient. -->
+                <f:view beforePhase="#{opdBillController.checkPatientOfBillPage}" />
                 <h:panelGroup rendered="#{!(webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier'))}" >
                     You are NOT authorized
                 </h:panelGroup>
 
-                <h:form id="form" rendered="#{webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier')}" >
+                <h:form pt:autocomplete="off" id="form" rendered="#{webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier')}" >
 
                     <p:growl id="msg"  />
                     <p:messages id="messages" showDetail="false" closable="true" redisplay="true" >
@@ -36,7 +39,6 @@
                                         icon="fa fa-fw fa-calendar-check"
                                         styleClass="ui-button-info ui-button-outlined"
                                         process="btnNavigateToChannelBookingByDates"
-                                        update="@all"
                                         action="#{bookingControllerViewScope.navigateToChannelBookingFromMenuByDate()}"
                                         rendered="#{configOptionApplicationController.getBooleanValueByKey('Enable Navigation Button To Channel Booking By Date From OPD Billing')}"/>
                                 </div>
@@ -48,7 +50,7 @@
                                         styleClass="ui-button-primary"
                                         icon="fa fa-plus"
                                         action="#{opdBillController.navigateToNewOpdBill()}"
-                                        ajax="false">
+                                        process="btnNewOpdBill">
                                     </p:commandButton>
                                 </div>
                             </div>
