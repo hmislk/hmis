@@ -5122,8 +5122,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     /**
      * Prepares the billing page for a patient who comes from the patient
      * profile. Only an unfinished OPD bill of the same patient stays.
+     * Synchronized like settleOpdBill(), so it waits for a running Settle.
      */
-    public void prepareOpdBillForPatient(Patient pt) {
+    public synchronized void prepareOpdBillForPatient(Patient pt) {
         boolean unfinishedBillOfSamePatient = patientEncounter == null
                 && isSamePatient(patient, pt)
                 && !billEntriesAlreadySettled();
