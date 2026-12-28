@@ -122,9 +122,9 @@
                                                     id="btnAddNewPatient"
                                                     icon="fa fa-plus-circle"
                                                     title="Add New Patient"
-                                                    action="#{patientController.quickSearchNewPatient(patientDepositController)}"
+                                                    action="#{patientDepositController.addNewPatient()}"
                                                     process="btnAddNewPatient"
-                                                    update="ptImp selectPatient editPatient viewPatient"
+                                                    update="ptImp selectPatient editPatient viewPatient details :#{p:resolveFirstComponentWithId('lateTr',view).clientId} :#{p:resolveFirstComponentWithId('lateDp',view).clientId}"
                                                     styleClass="btn-sm mx-1"/>
                                             </h:panelGroup>
                                         </h:panelGroup>

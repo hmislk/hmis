@@ -189,6 +189,21 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         reportController.setToDate(null);
     }
 
+    /** Add New Patient on the deposit pages. A new patient has no deposit record yet. */
+    public void addNewPatient() {
+        patientController.quickSearchNewPatient(this);
+        current = null;
+        latestPatientDeposits = new ArrayList<>();
+        latestPatientDepositHistory = new ArrayList<>();
+        latestPatientDepositsDto = new ArrayList<>();
+        latestPatientDepositHistoryDto = new ArrayList<>();
+    }
+
+    /** True when both are saved patients with the same id. */
+    static boolean isSameSavedPatient(Patient first, Patient second) {
+        return first != null && second != null && first.getId() != null && first.getId().equals(second.getId());
+    }
+
     public void getPatientDepositOnPatientDepositAdding() throws NoSuchMethodException, IllegalAccessException, IllegalArgumentException, InvocationTargetException {
         patientController.quickSearchPatientLongPhoneNumber(this);
         current = null;
@@ -338,6 +353,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
             JsfUtil.addErrorMessage("No Patient Deposit");
             return;
         }
+        if (!isSameSavedPatient(current.getPatient(), patient)) {
+            JsfUtil.addErrorMessage("Search for the patient again.");
+            return;
+        }
         if (validatePaymentMethodDataForPatientDeposit()) {
             return;
         }
@@ -456,6 +475,10 @@ public class PatientDepositController implements Serializable, ControllerWithPat
         }
         if (current == null) {
             JsfUtil.addErrorMessage("No current. please start from beginning");
+            return;
+        }
+        if (!isSameSavedPatient(current.getPatient(), patient)) {
+            JsfUtil.addErrorMessage("Search for the patient again.");
             return;
         }
         if (current.getBalance() == null) {
