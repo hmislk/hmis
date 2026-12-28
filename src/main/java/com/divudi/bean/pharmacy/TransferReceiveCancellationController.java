@@ -145,6 +145,10 @@ public class TransferReceiveCancellationController implements Serializable {
      * @return navigation outcome - empty string on error, page path on success
      */
     public String navigateToCancellationPreviewById() {
+        // The bean is session scoped: drop what the last cancellation left behind.
+        printPreview = false;
+        cancellationReason = null;
+
         // Validation 1: Check if bill ID is provided
         if (originalReceiveBillId == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
@@ -212,11 +216,44 @@ public class TransferReceiveCancellationController implements Serializable {
             return false;
         }
 
+        // Every line must be able to give its stock back to the porter. Checked for
+        // all lines here, before anything is written.
+        for (BillItem line : originalReceiveBill.getBillItems()) {
+            PharmaceuticalBillItem phi = line.getPharmaceuticalBillItemIfPresent();
+            if (line.isRetired() || phi == null || phi.getItemBatch() == null || phi.getQty() == 0) {
+                continue;
+            }
+            if (porterStockOf(line) == null) {
+                JsfUtil.addErrorMessage("Cannot cancel. No porter stock is recorded for "
+                        + (line.getItem() != null ? line.getItem().getName() : "an item")
+                        + ". Nothing was changed.");
+                return false;
+            }
+        }
+
         // Note: Stock validation is performed during actual deduction in reverseStockMovements()
         // If stock is insufficient, the transaction will rollback with clear error message
         // This is the safest approach to prevent race conditions
 
         return true;
+    }
+
+    /**
+     * The porter stock a receive line was taken from. Some Fast Receive lines did
+     * not record it; then the issue line's is used. Never guessed from the bill's
+     * staff. Null when neither line has it.
+     */
+    private static Stock porterStockOf(BillItem receiveLine) {
+        Stock stock = staffStockOf(receiveLine);
+        return stock != null ? stock : staffStockOf(receiveLine.getReferanceBillItem());
+    }
+
+    private static Stock staffStockOf(BillItem line) {
+        if (line == null || line.getPharmaceuticalBillItemIfPresent() == null) {
+            return null;
+        }
+        Stock stock = line.getPharmaceuticalBillItemIfPresent().getStaffStock();
+        return stock == null || stock.getStaff() == null ? null : stock;
     }
 
     /**
@@ -385,7 +422,7 @@ public class TransferReceiveCancellationController implements Serializable {
         // Set stock references (for tracking which stock is affected by this cancellation)
         // These point to the same stock entities as the original receive for audit trail
         cancellationPhItem.setStock(originalPhItem.getStock());
-        cancellationPhItem.setStaffStock(originalPhItem.getStaffStock());
+        cancellationPhItem.setStaffStock(porterStockOf(originalItem));
 
         cancellationItem.setPharmaceuticalBillItem(cancellationPhItem);
     }

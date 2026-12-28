@@ -67,8 +67,8 @@
                     <p:commandButton
                         id="saveBtn"
                         icon="fa fa-save"
-                        action="#{billController.save(iss)}"
-                        process="commentContainer"
+                        action="#{bhtSummeryController.saveIssueComment(iss)}"
+                        process="commentContainer :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
                         update="pageForm:pageMessages"
                         title="Save">
                     </p:commandButton>

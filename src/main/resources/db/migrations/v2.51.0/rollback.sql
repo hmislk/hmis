@@ -1,0 +1,35 @@
+-- Rollback v2.51.0: drop ANALYZEREVENT.DEPARTMENTANALYZER_ID and its index
+-- Deploy the previous build first, because this build reads the column.
+
+SET @ae_table = (
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'ANALYZEREVENT' LIMIT 1
+);
+
+SET @idx_exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.STATISTICS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @ae_table
+      AND INDEX_NAME = 'IDX_ANALYZEREVENT_DEPTANALYZER_EVENTAT'
+);
+SET @sql = IF(@idx_exists > 0,
+    CONCAT('DROP INDEX IDX_ANALYZEREVENT_DEPTANALYZER_EVENTAT ON ', @ae_table),
+    'SELECT "SKIPPED: index not found" AS status'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @col_exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = @ae_table
+      AND UPPER(COLUMN_NAME) = 'DEPARTMENTANALYZER_ID'
+);
+SET @sql = IF(@col_exists > 0,
+    CONCAT('ALTER TABLE ', @ae_table, ' DROP COLUMN DEPARTMENTANALYZER_ID'),
+    'SELECT "SKIPPED: DEPARTMENTANALYZER_ID not found" AS status'
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SELECT 'Rollback v2.51.0 complete' AS status;

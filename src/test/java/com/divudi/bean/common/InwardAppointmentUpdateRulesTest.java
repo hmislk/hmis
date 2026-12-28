@@ -75,4 +75,19 @@ class InwardAppointmentUpdateRulesTest {
         assertTrue(InwardAppointmentUpdateRules.reservationChanged("r", "r", past, future, null, null));
         assertTrue(InwardAppointmentUpdateRules.reservationChanged("r", "r", past, past, null, future));
     }
+
+    @Test
+    void samePageAppointmentAcceptsOnlyTheOpenAppointment() {
+        assertTrue(InwardAppointmentUpdateRules.samePageAppointment("12", 12L));
+        assertTrue(InwardAppointmentUpdateRules.samePageAppointment(" 12 ", 12L));
+        assertFalse(InwardAppointmentUpdateRules.samePageAppointment("11", 12L));
+    }
+
+    @Test
+    void samePageAppointmentRefusesMissingOrBadIds() {
+        assertFalse(InwardAppointmentUpdateRules.samePageAppointment(null, 12L));
+        assertFalse(InwardAppointmentUpdateRules.samePageAppointment("", 12L));
+        assertFalse(InwardAppointmentUpdateRules.samePageAppointment("abc", 12L));
+        assertFalse(InwardAppointmentUpdateRules.samePageAppointment("12", null));
+    }
 }

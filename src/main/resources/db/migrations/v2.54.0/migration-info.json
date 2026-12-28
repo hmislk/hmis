@@ -1,0 +1,19 @@
+{
+  "version": "v2.54.0",
+  "description": "Create the ANALYZERTESTCONSUMPTION table for LIMS reagent rules by analyzer and test code",
+  "githubIssue": "27241",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2026-12-24",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["analyzertestconsumption"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps AnalyzerTestConsumption."
+  ],
+  "migrationSteps": [
+    {"description": "Create ANALYZERTESTCONSUMPTION with an index on the analyzer"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the table and deletes every analyzer reagent rule."]
+}

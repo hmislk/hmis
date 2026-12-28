@@ -1,0 +1,193 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <h:body>
+        <ui:composition template="/opd/analytics/index.xhtml">
+            <ui:define name="subcontent">
+                <h:form id="form">
+                    <p:growl id="growl" />
+                    <p:panel header="OPD Technician Charge Report">
+
+                        <style>
+                            .otc-report-table {
+                                width: 100%;
+                                border-collapse: collapse;
+                                font-size: 0.85rem;
+                            }
+                            .otc-report-table th,
+                            .otc-report-table td {
+                                border: 1px solid #dee2e6;
+                                padding: 2px 6px;
+                            }
+                            .otc-report-table th {
+                                background-color: #f1f3f5;
+                            }
+                            .otc-report-table .otc-subtotal td,
+                            .otc-report-table .otc-grand td {
+                                font-weight: bold;
+                                background-color: #f8f9fa;
+                            }
+                        </style>
+
+                        <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf073;" styleClass="fa ml-5" />
+                                <h:outputLabel value="From" for="fromDate" class="mx-3" />
+                            </h:panelGroup>
+                            <p:calendar id="fromDate" value="#{opdTechnicianChargeReportController.fromDate}"
+                                        styleClass="w-100" inputStyleClass="w-100 form-control"
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+
+                            <p:spacer width="30" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf073;" styleClass="fa mr-2" />
+                                <h:outputLabel value="To" for="toDate" class="mx-3" />
+                            </h:panelGroup>
+                            <p:calendar id="toDate" value="#{opdTechnicianChargeReportController.toDate}"
+                                        navigator="false" styleClass="w-100" inputStyleClass="w-100 form-control"
+                                        pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+
+                            <p:spacer width="30" />
+                            <p:spacer width="30" />
+                            <p:spacer width="30" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf19c;" styleClass="fa ml-5" />
+                                <h:outputLabel value="Institution" for="cmbIns" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectOneMenu id="cmbIns" styleClass="w-100 form-control" filter="true"
+                                             value="#{opdTechnicianChargeReportController.institution}">
+                                <f:selectItem itemLabel="All Institutions" itemValue="#{null}" />
+                                <f:selectItems value="#{institutionController.companies}" var="ins" itemLabel="#{ins.name}" itemValue="#{ins}" />
+                                <p:ajax process="@this" update="cmbDept" listener="#{opdTechnicianChargeReportController.clearDepartment()}" />
+                            </p:selectOneMenu>
+
+                            <p:spacer width="30" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf3c5;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Site" for="cmbSite" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectOneMenu id="cmbSite" styleClass="w-100 form-control" filter="true"
+                                             value="#{opdTechnicianChargeReportController.site}">
+                                <f:selectItem itemLabel="All Sites" itemValue="#{null}" />
+                                <f:selectItems value="#{institutionController.sites}" var="site" itemLabel="#{site.name}" itemValue="#{site}" />
+                                <p:ajax process="@this" update="cmbDept" listener="#{opdTechnicianChargeReportController.clearDepartment()}" />
+                            </p:selectOneMenu>
+
+                            <p:spacer width="30" />
+                            <p:spacer width="30" />
+                            <p:spacer width="30" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf0e8;" styleClass="fa ml-5" />
+                                <h:outputLabel value="Department" for="cmbDept" class="mx-3" />
+                            </h:panelGroup>
+                            <p:selectOneMenu id="cmbDept" styleClass="w-100 form-control" filter="true"
+                                             value="#{opdTechnicianChargeReportController.department}">
+                                <f:selectItem itemLabel="All Departments" itemValue="#{null}" />
+                                <f:selectItems value="#{departmentController.getDepartmentsOfInstitutionAndSite(opdTechnicianChargeReportController.institution, opdTechnicianChargeReportController.site)}"
+                                               var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                            </p:selectOneMenu>
+
+                            <p:spacer width="30" />
+
+                            <h:panelGroup layout="block" styleClass="form-group">
+                                <h:outputText value="&#xf007;" styleClass="fa mr-2" />
+                                <h:outputLabel value="Technician" for="technician" class="mx-3" />
+                            </h:panelGroup>
+                            <p:autoComplete id="technician" value="#{opdTechnicianChargeReportController.technician}"
+                                            completeMethod="#{staffController.completeStaff}" var="t"
+                                            itemLabel="#{t.person.name}" itemValue="#{t}"
+                                            forceSelection="true" maxResults="15"
+                                            placeholder="All Technicians"
+                                            styleClass="w-100" inputStyleClass="w-100 form-control">
+                                <p:ajax event="clear" process="@this"
+                                        listener="#{opdTechnicianChargeReportController.clearTechnician()}" />
+                            </p:autoComplete>
+                        </h:panelGrid>
+
+                        <p:defaultCommand target="btnProcess" />
+                        <div class="d-flex gap-2 mt-2 mb-2">
+                            <p:commandButton id="btnProcess" value="Process" icon="fas fa-search" ajax="false"
+                                             title="Process the report for the selected filters"
+                                             styleClass="ui-button-warning" style="min-width:120px"
+                                             action="#{opdTechnicianChargeReportController.processReport()}" />
+                            <p:commandButton id="btnExcel" value="Excel" icon="fas fa-file-excel" ajax="false"
+                                             title="Download the report as Excel"
+                                             styleClass="ui-button-success"
+                                             action="#{opdTechnicianChargeReportController.downloadExcel()}" />
+                        </div>
+
+                        <h:panelGroup id="resultArea" layout="block" rendered="#{opdTechnicianChargeReportController.processed}">
+                            <div class="mb-2">
+                                <h:outputText value="#{opdTechnicianChargeReportController.filterSummary}" style="font-size:0.8rem;" />
+                            </div>
+                            <h:outputText value="No technician fees found for the selected filters."
+                                          rendered="#{empty opdTechnicianChargeReportController.groups}" />
+                            <table id="technicianChargeTable" class="otc-report-table"
+                                   style="#{empty opdTechnicianChargeReportController.groups ? 'display:none' : ''}">
+                                <thead>
+                                    <tr>
+                                        <th>Bill No</th>
+                                        <th>Type</th>
+                                        <th>Bill Date</th>
+                                        <th>Department</th>
+                                        <th>Service</th>
+                                        <th>Technician</th>
+                                        <th style="text-align:right">Fee Value</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <ui:repeat value="#{opdTechnicianChargeReportController.groups}" var="g">
+                                        <ui:repeat value="#{g.rows}" var="row">
+                                            <tr>
+                                                <td><h:outputText value="#{row.billNo}" /></td>
+                                                <td><h:outputText value="#{row.type}" /></td>
+                                                <td>
+                                                    <h:outputText value="#{row.billDate}">
+                                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                    </h:outputText>
+                                                </td>
+                                                <td><h:outputText value="#{row.departmentName}" /></td>
+                                                <td><h:outputText value="#{row.serviceName}" /></td>
+                                                <td><h:outputText value="#{row.technicianName}" /></td>
+                                                <td style="text-align:right">
+                                                    <h:outputText value="#{row.feeValue}">
+                                                        <f:convertNumber pattern="#,##0.00" />
+                                                    </h:outputText>
+                                                </td>
+                                            </tr>
+                                        </ui:repeat>
+                                        <tr class="otc-subtotal">
+                                            <td colspan="6"><h:outputText value="Subtotal - #{g.technicianName}" /></td>
+                                            <td style="text-align:right">
+                                                <h:outputText value="#{g.feeTotal}">
+                                                    <f:convertNumber pattern="#,##0.00" />
+                                                </h:outputText>
+                                            </td>
+                                        </tr>
+                                    </ui:repeat>
+                                    <tr class="otc-grand">
+                                        <td colspan="6"><h:outputText value="Grand Total" /></td>
+                                        <td style="text-align:right">
+                                            <h:outputText value="#{opdTechnicianChargeReportController.grandTotal}">
+                                                <f:convertNumber pattern="#,##0.00" />
+                                            </h:outputText>
+                                        </td>
+                                    </tr>
+                                </tbody>
+                            </table>
+                        </h:panelGroup>
+                    </p:panel>
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

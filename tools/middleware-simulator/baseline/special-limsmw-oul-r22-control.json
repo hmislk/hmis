@@ -1,0 +1,41 @@
+{
+ "case": "special-limsmw-oul-r22-control",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "special-limsmw-oul-r22-control",
+   "address": "POST /api/limsmw/limsProcessAnalyzerMessage",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"result\":\"base64 of [MSH|^~\\&|Host|Host provider|BA400|Biosystems|{{time yyyyMMddHHmmss[.SSS]Z, server zone}}||ACK^R22^ACK|{{serverControlId}}|P|2.5.1\rMSA|AA|{{messageControlId}}\r]\"}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM ba400", "component": "MWSIM ba400 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM ba400",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

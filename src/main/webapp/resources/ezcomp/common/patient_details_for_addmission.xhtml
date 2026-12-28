@@ -491,14 +491,16 @@
                                     forceSelection="true"
                                     value="#{cc.attrs.controller.currentPatientAllergy.itemValue}"
                                     inputStyleClass="form-control w-100"
-                                    class="w-100"/>
+                                    class="w-100"
+                                    scrollHeight="300"
+                                    panelStyleClass="hmis-ac-fit"/>
                                 <p:inputText
                                     id="txtAllergyText"
                                     rendered="#{not cc.attrs.controller.currentPatientAllergy.medicineAllergy}"
                                     placeholder="#{cc.attrs.controller.currentPatientAllergy.allergyTypeLabel} allergy (required)"
                                     class="w-100"
                                     value="#{cc.attrs.controller.currentPatientAllergy.allergyTextInput}"/>
-                                <p:inputText placeholder="Remark" class="mx-4 w-100" id="txtAllergy" value="#{cc.attrs.controller.currentPatientAllergy.allergyRemarkInput}"/>
+                                <p:inputText placeholder="Remark" class="ms-2 w-50" id="txtAllergy" value="#{cc.attrs.controller.currentPatientAllergy.allergyRemarkInput}"/>
                             </h:panelGroup>
 
                         </div>

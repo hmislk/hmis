@@ -158,11 +158,6 @@
         justify-content: flex-start !important;
     }
 
-    .lab-patient-report .lab-pr-header h4 {
-        font-size: 1.1rem;
-        margin: 0 !important;
-    }
-
     .lab-patient-report table.lab-pr-format {
         width: 100%;
     }

@@ -51,4 +51,56 @@ public class ClientAddressTest {
     public void missingRemoteGivesUnknown() {
         Assertions.assertEquals("unknown", ClientAddress.resolve(request(null, null), TRUSTED));
     }
+
+    @Test
+    public void expandedIpv6LoopbackIsTrusted() {
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("0:0:0:0:0:0:0:1", "10.0.0.5"), TRUSTED));
+    }
+
+    @Test
+    public void mappedIpv4LoopbackIsTrusted() {
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("::ffff:127.0.0.1", "10.0.0.5"), TRUSTED));
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("127.0.0.2", "10.0.0.5"), TRUSTED));
+    }
+
+    @Test
+    public void hostNameInListIsIgnored() {
+        List<String> withName = Arrays.asList("localhost", "proxy.example.org");
+        Assertions.assertEquals("127.0.0.1", ClientAddress.resolve(request("127.0.0.1", "10.0.0.5"), withName));
+    }
+
+    @Test
+    public void untrustedIpv6RemoteWithForgedHeaderGivesRemote() {
+        Assertions.assertEquals("2001:db8::7", ClientAddress.resolve(request("2001:db8::7", "10.0.0.5"), TRUSTED));
+    }
+
+    @Test
+    public void nonLoopbackEntryMatchesNormalisedForm() {
+        List<String> list = Arrays.asList("2001:db8::1");
+        Assertions.assertEquals("10.0.0.5", ClientAddress.resolve(request("2001:0db8:0:0:0:0:0:1", "10.0.0.5"), list));
+    }
+
+    @Test
+    public void malformedEntriesAreNotLiteralsAndNeverTrusted() {
+        for (String bad : new String[]{"10.0.0.256", "1.2.3.4.5", "999.1.1.1", "1..2", "1.2.3.4.", ".1",
+            "1.2.3", "fe80::1%eth0", "1:2:3:4:5:6:7:8:9", ":::", "::1::", "localhost", "g::1", "1.2.3.4:5"}) {
+            Assertions.assertNull(ClientAddress.literal(bad), bad);
+            Assertions.assertEquals("127.0.0.1",
+                    ClientAddress.resolve(request("127.0.0.1", "10.0.0.5"), Arrays.asList(bad)), bad);
+        }
+    }
+
+    @Test
+    public void wellFormedLiteralsParse() {
+        Assertions.assertNotNull(ClientAddress.literal("10.0.0.255"));
+        Assertions.assertNotNull(ClientAddress.literal("::1"));
+        Assertions.assertNotNull(ClientAddress.literal("0:0:0:0:0:0:0:1"));
+        Assertions.assertNotNull(ClientAddress.literal("::ffff:127.0.0.1"));
+        Assertions.assertTrue(ClientAddress.literal("::ffff:127.0.0.1").isLoopbackAddress());
+    }
+
+    @Test
+    public void emptyListDoesNotTrustLoopback() {
+        Assertions.assertEquals("::1", ClientAddress.resolve(request("::1", "10.0.0.5"), Collections.<String>emptyList()));
+    }
 }

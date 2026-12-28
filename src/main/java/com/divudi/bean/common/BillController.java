@@ -171,7 +171,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     @Inject
     CollectingCentreBillController collectingCentreBillController;
     @Inject
-    private WebUserController webUserController;
+    WebUserController webUserController;
     @Inject
     private OpdBillController opdBillController;
     @Inject
@@ -524,6 +524,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
             try {
                 getFacade().create(savingBill);
             } catch (Exception e) {
+                java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Bill create failed. Trying edit instead.", e);
                 getFacade().edit(savingBill);
             }
             JsfUtil.addSuccessMessage("Saved");
@@ -1641,6 +1642,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 try {
                     getPatientFacade().create(getNewPatient());
                 } catch (Exception e) {
+                    java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Patient create failed. Trying edit instead.", e);
                     getPatientFacade().edit(getNewPatient());
                 }
                 tmpPatient = getNewPatient();
@@ -2997,7 +2999,7 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
         try {
             individualCancelltionBill.setBillItems(list);
         } catch (Exception e) {
-
+            java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Could not set the bill items on the cancellation bill.", e);
         }
         billService.saveBill(individualCancelltionBill);
 
@@ -3136,12 +3138,13 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
                 }
             }
         } catch (Exception e) {
+            java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Could not add the lab test cancel history.", e);
         }
 
         try {
             individualCancelltionBill.setBillItems(list);
         } catch (Exception e) {
-
+            java.util.logging.Logger.getLogger(BillController.class.getName()).log(java.util.logging.Level.SEVERE, "Could not set the bill items on the cancellation bill.", e);
         }
         billService.saveBill(individualCancelltionBill);
 
@@ -3310,30 +3313,11 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
      * p.setPaidValue(p.getBill().getNetTotal()); paymentFacade.create(p);
      * ps.add(p); } return ps;
      */
-    private List<BillItem> createBillItemsForOpdBatchBillCancellation(Bill originalBill, Bill cancellationBill) {
+    List<BillItem> createBillItemsForOpdBatchBillCancellation(Bill originalBill, Bill cancellationBill) {
         List<BillItem> list = new ArrayList<>();
         for (BillItem originalBillItem : originalBill.getBillItems()) {
-            BillItem newBillItem = new BillItem();
-            newBillItem.setBill(cancellationBill);
-            newBillItem.setItem(originalBillItem.getItem());
-            newBillItem.setNetValue(0 - originalBillItem.getNetValue());
-            newBillItem.setGrossValue(0 - originalBillItem.getGrossValue());
-            newBillItem.setHospitalFee(0 - originalBillItem.getHospitalFee());
-            newBillItem.setCollectingCentreFee(0 - originalBillItem.getCollectingCentreFee());
-            newBillItem.setStaffFee(0 - originalBillItem.getStaffFee());
-            newBillItem.setRate(0 - originalBillItem.getRate());
-            newBillItem.setVat(0 - originalBillItem.getVat());
-            newBillItem.setVatPlusNetValue(0 - originalBillItem.getVatPlusNetValue());
-            newBillItem.setCatId(originalBillItem.getCatId());
-            newBillItem.setDeptId(originalBillItem.getDeptId());
-            newBillItem.setInsId(originalBillItem.getInsId());
-            newBillItem.setDiscount(0 - originalBillItem.getDiscount());
-            newBillItem.setQty(0 - originalBillItem.getQty());
-            newBillItem.setRate(originalBillItem.getRate());
-            newBillItem.setCreatedAt(new Date());
-            newBillItem.setCreater(getSessionController().getLoggedUser());
-            newBillItem.setPaidForBillFee(originalBillItem.getPaidForBillFee());
-            newBillItem.setReferanceBillItem(originalBillItem);
+            BillItem newBillItem = OpdBatchBillCancellationController.buildNegatedBatchCancellationItem(
+                    originalBillItem, cancellationBill, getSessionController().getLoggedUser());
             billItemFacade.create(newBillItem);
 
             cancelBillComponents(originalBill, cancellationBill, originalBillItem, newBillItem);
@@ -4593,7 +4577,26 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     @Inject
     MembershipSchemeController membershipSchemeController;
 
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege. Data-fix actions call it first.
+     */
+    boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController != null && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
     public void addMissingRefundStatusForCcRefunds() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select bi "
                 + " from BillItem bi "
                 + " where bi.retired=false "
@@ -4617,6 +4620,9 @@ public class BillController implements Serializable, ControllerWithMultiplePayme
     }
 
     public void addMissingValuesForCcCancellationBillItems() {
+        if (!requireAdmin()) {
+            return;
+        }
         String jpql = "select bi "
                 + " from BillItem bi "
                 + " where bi.retired=false "

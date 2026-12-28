@@ -141,7 +141,8 @@
                         <h:outputLabel value=":" style="width: 5mm; text-align: centerl"></h:outputLabel>
                     </td>
                     <td>
-                        <h:outputLabel value="#{cc.attrs.bill.patient.person.nameWithTitle}" style="text-transform: capitalize!important;" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.patient ne null or cc.attrs.bill.onlineBookingForPrint eq null}" value="#{cc.attrs.bill.patient.person.nameWithTitle}" style="text-transform: capitalize!important;" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.title}. #{cc.attrs.bill.onlineBookingForPrint.patientName}" style="text-transform: capitalize!important;" ></h:outputLabel>
                     </td>
 
                 </tr>
@@ -173,7 +174,8 @@
                         <h:outputLabel value=":" ></h:outputLabel>
                     </td>
                     <td>
-                        <h:outputLabel value="#{cc.attrs.bill.patient.person.phone}" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.patient ne null or cc.attrs.bill.onlineBookingForPrint eq null}" value="#{cc.attrs.bill.patient.person.phone}" ></h:outputLabel>
+                        <h:outputLabel rendered="#{cc.attrs.bill.patient eq null and cc.attrs.bill.onlineBookingForPrint ne null}" value="#{cc.attrs.bill.onlineBookingForPrint.phoneNo}" ></h:outputLabel>
                     </td>
                 </tr>
 

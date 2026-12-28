@@ -1,0 +1,1 @@
+{"middlewareSettings":{"analyzerDetails":{"analyzerName":"MindrayCL1000i","analyzerPort":7118,"hostPort":0},"limsSettings":{"limsServerBaseUrl":"{{baseUrl}}/api/middleware","username":"{{username}}","password":"{{password}}"}},"resultsRecords":[],"orderRecords":[],"queryRecords":[{"frameNumber":0,"sampleId":"{{sampleId}}","universalTestId":"","queryType":""}]}

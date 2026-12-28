@@ -29,7 +29,7 @@ The CI check **`bean-scope-guard`** blocks any PR that changes a bean's scope. O
 ### Prerequisites
 - Git installed on your system
 - GitHub account
-- Java 8+ and Maven for building (see INSTALL_GUIDE.md)
+- Java 11 and Maven for building (see developer_docs/INSTALL_GUIDE.md)
 
 ### Step 1: Fork the Repository
 1. Navigate to https://github.com/hmislk/hmis
@@ -114,6 +114,8 @@ Signed-off-by: Your Name <your.email@example.com>"
 ```
 
 ### Submitting Pull Requests
+By sending a pull request, you agree to license your contribution under GPL-3.0-or-later.
+
 ```bash
 # Push your feature branch to your fork
 git push origin feature/your-improvement-name

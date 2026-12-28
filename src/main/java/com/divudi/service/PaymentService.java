@@ -23,6 +23,7 @@ import com.divudi.core.facade.InstitutionFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.StaffFacade;
+import com.divudi.core.util.CashTenderCheck;
 import com.divudi.core.util.JsfUtil;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -1191,7 +1192,7 @@ public class PaymentService {
                     JsfUtil.addErrorMessage("Please enter the paid amount");
                     return true;
                 }
-                if (cashPaid < netTotal) {
+                if (!CashTenderCheck.isTenderEnough(cashPaid, netTotal)) {
                     JsfUtil.addErrorMessage("Please select tendered amount correctly");
                     return true;
                 }

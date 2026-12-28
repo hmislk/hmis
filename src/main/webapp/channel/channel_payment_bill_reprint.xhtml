@@ -12,14 +12,15 @@
                 <h:form>
                     <p:panel header="Reprint" >
                         <f:facet name="header" >
-                            <div class="d-flex align-items-center justify-content-between">
-                                <div>
-                                    <h:outputLabel value="Reprint" ></h:outputLabel>
+                            <div class="d-flex align-items-center justify-content-between w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fas fa-file-invoice-dollar"/>
+                                    <h:outputText value="Reprint"/>
                                 </div>
-                                <div>
+                                <div class="d-flex align-items-center gap-2">
                                     <p:commandButton
-                                        ajax="false" 
-                                        class="ui-button-danger" 
+                                        ajax="false"
+                                        styleClass="ui-button-secondary"
                                         icon="fas fa-ban" 
                                         value="To Cancel" 
                                         action="#{channelSearchController.navigateTocancelPaymentBill()}"
@@ -93,7 +94,7 @@
 
 
                         <p:panel header="Bill Fee Details" class="my-2">
-                            <p:dataTable value="#{channelSearchController.billItems}" var="bip21" emptyMessage="No Items" >
+                            <p:dataTable value="#{channelSearchController.billItems}" var="bip21" emptyMessage="No Items" styleClass="p-datatable-sm" >
                                 <p:column headerText="Bill No">
                                     <h:outputLabel value="#{bip21.referenceBill.deptId}" />
                                 </p:column>
@@ -118,14 +119,38 @@
                     </p:panel>
                 </h:form>
                 <h:form >
-                    <p:commandButton icon="fas fa-print"
-                                     class="ui-badge-info"
-                                     value="Print">
-                        <p:printer target="paybill" />
-                    </p:commandButton>
-                    <h:panelGroup id="paybill">
-                        <bi:A4PaperPamentChannelDoctor controller="#{channelSearchController}" bill="#{channelSearchController.bill}" dup="true"/>
+                    <div class="d-flex justify-content-end gap-2 my-2">
+                        <p:commandButton id="btnPrintOriginal"
+                                         icon="fas fa-print"
+                                         styleClass="ui-button-info"
+                                         value="Print Original"
+                                         title="Print the voucher without the Duplicate mark"
+                                         type="button"
+                                         rendered="#{channelDoctorVoucherController.enabled}">
+                            <p:printer target="paybillOriginal" />
+                        </p:commandButton>
+                        <p:commandButton icon="fas fa-print"
+                                         styleClass="ui-button-success"
+                                         style="min-width:120px"
+                                         value="Print">
+                            <p:printer target="paybill" />
+                        </p:commandButton>
+                    </div>
+                    <!-- Original (not duplicate) summary voucher: hidden on screen, printed by Print Original. -->
+                    <h:panelGroup layout="block" style="display: none" rendered="#{channelDoctorVoucherController.enabled}">
+                        <h:panelGroup id="paybillOriginal" layout="block" class="d-flex justify-content-center">
+                            <bi:channel_doctor_payment_summary_voucher bill="#{channelSearchController.bill}" dup="false"/>
+                        </h:panelGroup>
                     </h:panelGroup>
+                    <h:panelGroup id="paybill">
+                        <bi:A4PaperPamentChannelDoctor controller="#{channelSearchController}" bill="#{channelSearchController.bill}" dup="true"
+                                                       rendered="#{!channelDoctorVoucherController.enabled}"/>
+                        <h:panelGroup layout="block" class="d-flex justify-content-center" rendered="#{channelDoctorVoucherController.enabled}">
+                            <bi:channel_doctor_payment_summary_voucher bill="#{channelSearchController.bill}" dup="true"/>
+                        </h:panelGroup>
+                    </h:panelGroup>
+                    <bi:channel_doctor_payment_detailed_section bill="#{channelSearchController.bill}" dup="true"
+                                                                rendered="#{channelDoctorVoucherController.enabled}"/>
                 </h:form>
             </ui:define>
         </ui:composition>

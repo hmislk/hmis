@@ -472,7 +472,16 @@ public class RoomChangeController implements Serializable {
         bhtSummeryController.invalidateUnifiedGanttBarsCache();
     }
 
+    /** Full guard of the room actions: a refused request, or a page of another admission, stops them. */
+    private boolean refuseStaleRoomRequest() {
+        return BhtSummeryController.stalePostWasRefused()
+                || (bhtSummeryController != null && bhtSummeryController.refuseStaleRequest());
+    }
+
     public void dischargeWithCurrentTime(PatientRoom pR) {
+        if (refuseStaleRoomRequest()) {
+            return;
+        }
         if (refuseRoomStepAfterFinalBill(pR, "discharge the room")) {
             return;
         }
@@ -545,6 +554,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public void dischargeCancel(PatientRoom pR) {
+        if (refuseStaleRoomRequest()) {
+            return;
+        }
         if (pR == null) {
             return;
         }
@@ -597,6 +609,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public String navigateToRoomDischargeReceipt(PatientRoom pr) {
+        if (refuseStaleRoomRequest()) {
+            return "";
+        }
         if (pr == null) {
             JsfUtil.addErrorMessage("No room selected");
             return "";
@@ -614,6 +629,9 @@ public class RoomChangeController implements Serializable {
     }
 
     public void removeRoom(PatientRoom pR) {
+        if (refuseStaleRoomRequest()) {
+            return;
+        }
         if (!webUserController.hasPrivilege("InwardRoomRoomChange")) {
             JsfUtil.addErrorMessage("You are not authorized to remove a patient room.");
             return;

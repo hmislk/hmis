@@ -1,0 +1,61 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:cc="http://xmlns.jcp.org/jsf/composite"
+      xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:bi="http://xmlns.jcp.org/jsf/composite/bill">
+
+    <!-- "Detailed Voucher" panel: shows the detailed channel doctor voucher with Print Detailed and Download PDF. Must be placed inside an h:form. Issue #26793. -->
+    <cc:interface>
+        <cc:attribute name="bill" type="com.divudi.core.entity.Bill" required="true"/>
+        <cc:attribute name="dup" default="false"/>
+    </cc:interface>
+
+    <cc:implementation>
+        <p:panel id="pnlDetailedVoucher" styleClass="mt-3">
+            <f:facet name="header">
+                <div class="d-flex justify-content-between align-items-center">
+                    <h:outputText value="Detailed Voucher"/>
+                    <div class="d-flex gap-2">
+                        <p:commandButton
+                            id="btnPrintOriginalDetailed"
+                            value="Print Original Detailed"
+                            title="Print the detailed voucher without the Duplicate mark"
+                            styleClass="ui-button-secondary"
+                            icon="fas fa-print"
+                            type="button"
+                            rendered="#{cc.attrs.dup eq true or cc.attrs.dup eq 'true'}">
+                            <p:printer target="gpDetailedVoucherOriginal"/>
+                        </p:commandButton>
+                        <p:commandButton
+                            id="btnPrintDetailed"
+                            value="Print Detailed"
+                            styleClass="ui-button-info"
+                            icon="fas fa-print"
+                            type="button">
+                            <p:printer target="gpDetailedVoucher"/>
+                        </p:commandButton>
+                        <p:commandButton
+                            id="btnDownloadDetailedPdf"
+                            value="Download PDF"
+                            styleClass="ui-button-secondary"
+                            icon="fas fa-file-pdf"
+                            ajax="false"
+                            action="#{channelDoctorVoucherController.downloadDetailedPdf(cc.attrs.bill, cc.attrs.dup eq true or cc.attrs.dup eq 'true')}"/>
+                    </div>
+                </div>
+            </f:facet>
+            <h:panelGroup id="gpDetailedVoucher" layout="block" class="d-flex justify-content-center">
+                <bi:channel_doctor_payment_detailed_voucher bill="#{cc.attrs.bill}" dup="#{cc.attrs.dup}"/>
+            </h:panelGroup>
+            <!-- Original (not duplicate) detailed voucher: hidden on screen, printed by Print Original Detailed. -->
+            <h:panelGroup layout="block" style="display: none" rendered="#{cc.attrs.dup eq true or cc.attrs.dup eq 'true'}">
+                <h:panelGroup id="gpDetailedVoucherOriginal" layout="block" class="d-flex justify-content-center">
+                    <bi:channel_doctor_payment_detailed_voucher bill="#{cc.attrs.bill}" dup="false"/>
+                </h:panelGroup>
+            </h:panelGroup>
+        </p:panel>
+    </cc:implementation>
+</html>

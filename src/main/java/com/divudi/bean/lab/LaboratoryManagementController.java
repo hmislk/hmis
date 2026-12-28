@@ -17,6 +17,7 @@ import com.divudi.core.data.lab.PatientInvestigationWrapper;
 import com.divudi.core.data.lab.PatientSampleWrapper;
 import com.divudi.core.data.lab.Priority;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Route;
@@ -263,8 +264,42 @@ public class LaboratoryManagementController implements Serializable {
         }
     }
 
+    private boolean canOpenAnyReportForEditing() {
+        return webUserController.hasPrivilege("LabDataentry")
+                || webUserController.hasPrivilege("LabAutherizing");
+    }
+
+    private boolean canOpenReportForEditing(PatientReport report) {
+        if (canOpenAnyReportForEditing()) {
+            return true;
+        }
+        if (!webUserController.hasPrivilege("LabApproveBypassSampleTests")) {
+            return false;
+        }
+        return report != null
+                && report.getPatientInvestigation() != null
+                && report.getPatientInvestigation().getInvestigation() != null
+                && report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow();
+    }
+
     public String navigateToEditReport(Long patientReportID) {
+        if (!canOpenAnyReportForEditing() && !webUserController.hasPrivilege("LabApproveBypassSampleTests")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to open this report");
+            return null;
+        }
+        if (patientReportID == null) {
+            JsfUtil.addErrorMessage("No Select Patient Report");
+            return null;
+        }
         PatientReport currentPatientReport = patientReportFacade.find(patientReportID);
+        if (currentPatientReport == null) {
+            JsfUtil.addErrorMessage("Report not found");
+            return null;
+        }
+        if (!canOpenReportForEditing(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to open this report");
+            return null;
+        }
         reportHandoverStaff = null;
         if (null == currentPatientReport.getReportType()) {
             patientReportController.setCurrentPatientReport(currentPatientReport);
@@ -2710,9 +2745,12 @@ public class LaboratoryManagementController implements Serializable {
         }
 
         PatientReport currenrReport = patientReportFacade.findWithoutCache(reportID);
-        Bill reportBill = currenrReport.getPatientInvestigation().getBillItem().getBill();
+        // A test that is added in an EMR visit has no bill item.
+        BillItem reportBillItem = currenrReport.getPatientInvestigation().getBillItem();
+        Bill reportBill = reportBillItem == null ? null : reportBillItem.getBill();
+        boolean inward = reportBill != null && reportBill.getPatientEncounter() != null;
 
-        if (reportBill.getPatientEncounter() != null) {
+        if (inward) {
             if (issueToStaff == null) {
                 JsfUtil.addErrorMessage("Staff is Missing.");
                 return;
@@ -2722,7 +2760,7 @@ public class LaboratoryManagementController implements Serializable {
         if (currenrReport.getApproved()) {
             if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
                 if (configOptionApplicationController.getBooleanValueByKey("Need to record the history of issuing lab reports.", false)) {
-                    if (reportBill.getPatientEncounter() != null) {
+                    if (inward) {
                         labTestHistoryController.addReportIssuetoStaffHistory(currenrReport.getPatientInvestigation(), currenrReport, issueToStaff);
                     } else {
                         labTestHistoryController.addReportIssueToPatientHistory(currenrReport.getPatientInvestigation(), currenrReport);
