@@ -403,7 +403,7 @@
                                     <h:panelGroup id="viewPatient" >
 
                                         <h:panelGroup  rendered="#{not opdBillController.patientDetailsEditable}"  >
-                                            <h:panelGroup  rendered="#{patientController.quickSearchPatientList eq null}" >
+                                            <h:panelGroup  rendered="#{empty patientController.quickSearchPatientList}" >
                                                 <h:panelGrid columns="3" class="my-1" id="panelPatientDisplay" rendered="#{opdBillController.patient ne null}" >
 
                                                     <p:outputLabel value="Name" class="mx-3" rendered="#{not empty opdBillController.patient.person.nameWithTitle}" />
