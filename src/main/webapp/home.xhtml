@@ -109,7 +109,7 @@
                         <p:tooltip for="Patient_Add_New" value="Add New Patient"  showDelay="0" hideDelay="0"></p:tooltip>
                         <p:commandLink 
                             id="Patient_Add_New"
-                            action="opd/patient_edit.xhtml" 
+                            action="#{patientController.navigateToAddNewPatientForOpd()}" 
                             ajax="false" 
                             styleClass="svg-link">
                             <p:graphicImage class="img-thumbnail" cache="true" library="images" name="home/add-patient.svg" style="cursor: pointer;" width="80" height="80"/>
