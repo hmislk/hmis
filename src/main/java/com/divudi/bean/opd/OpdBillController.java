@@ -5124,8 +5124,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
 
     // Preparing a bill without a patient opens the details form for a new patient (see getPatient()).
     // A saved patient starts with a closed form; the user opens it with the edit button.
+    // An old quick search result would hide the patient on the page.
     private void closeDetailsOfSavedPatient() {
         patientDetailsEditable = patient == null || patient.getId() == null;
+        patientController.setQuickSearchPatientList(null);
     }
 
     /**
@@ -5139,6 +5141,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 && !billEntriesAlreadySettled();
         if (unfinishedBillOfSamePatient) {
             setPatient(pt);
+            patientController.setQuickSearchPatientList(null);
             return;
         }
         boolean unsavedItems = !getLstBillEntries().isEmpty() && !billEntriesAlreadySettled();

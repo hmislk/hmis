@@ -6,10 +6,12 @@ import com.divudi.core.entity.PaymentScheme;
 import com.divudi.core.entity.inward.Admission;
 import com.divudi.core.entity.membership.MembershipScheme;
 import java.lang.reflect.Field;
+import java.util.Arrays;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -57,7 +59,14 @@ class PatientControllerDetailsFormTest {
         current.set(controller, p);
         admission.setPatientDetailsEditable(formWasOpen);
         cashier.setPatientDetailsEditable(formWasOpen);
+        controller.setQuickSearchPatientList(Arrays.asList(new Patient(), new Patient()));
         return p;
+    }
+
+    private void setInCashier(String name, Object value) throws Exception {
+        Field f = OpdPreBillController.class.getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(cashier, value);
     }
 
     @Test
@@ -66,10 +75,12 @@ class PatientControllerDetailsFormTest {
         controller.navigateToAdmitFromPatientProfile();
         assertSame(p, admission.getCurrent().getPatient());
         assertFalse(admission.isPatientDetailsEditable());
+        assertNull(controller.getQuickSearchPatientList());
 
         open(7L, true);
         controller.navigateToAddToQueueFromPatientProfile();
         assertFalse(admission.isPatientDetailsEditable());
+        assertNull(controller.getQuickSearchPatientList());
     }
 
     @Test
@@ -85,6 +96,7 @@ class PatientControllerDetailsFormTest {
         controller.navigateToBillingForCashierFromPatientProfile();
         assertSame(p, cashier.getPatient());
         assertFalse(cashier.isPatientDetailsEditable());
+        assertNull(controller.getQuickSearchPatientList());
     }
 
     @Test
@@ -96,6 +108,7 @@ class PatientControllerDetailsFormTest {
         controller.navigateToBillingForCashierFromFamilyMembership();
         assertSame(p, cashier.getPatient());
         assertFalse(cashier.isPatientDetailsEditable());
+        assertNull(controller.getQuickSearchPatientList());
     }
 
     @Test
@@ -109,11 +122,11 @@ class PatientControllerDetailsFormTest {
     void billingForCashierFromMembership_closesTheFormOfASavedPatient() throws Exception {
         Patient p = open(6L, true);
         cashier.setPatient(new Patient());
-        Field self = OpdPreBillController.class.getDeclaredField("opdPreBillController");
-        self.setAccessible(true);
-        self.set(cashier, cashier);
+        setInCashier("opdPreBillController", cashier);
+        setInCashier("patientController", controller);
         cashier.navigateToBillingForCashierFromMembership(p, new PaymentScheme());
         assertSame(p, cashier.getPatient());
         assertFalse(cashier.isPatientDetailsEditable());
+        assertNull(controller.getQuickSearchPatientList());
     }
 }

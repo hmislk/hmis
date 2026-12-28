@@ -205,6 +205,7 @@ class OpdBillControllerTest {
     private static class ProfileController extends OpdBillController {
         final List<String> warnings = new ArrayList<>();
         final CollectingCentreBillController centre = new CollectingCentreBillController();
+        final PatientController patients = new PatientController();
 
         @Override
         public PaymentMethod getPaymentMethod() {
@@ -228,6 +229,7 @@ class OpdBillControllerTest {
         set(c, "flatRateDiscountService", new FlatRateDiscountService());
         c.centre.setCollectingCentre(new Institution());
         set(c, "collectingCentreBillController", c.centre);
+        set(c, "patientController", c.patients);
         set(c, "configOptionApplicationController", new ConfigOptionApplicationController() {
             @Override
             public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
@@ -304,9 +306,29 @@ class OpdBillControllerTest {
         session.setOpdBillingAfterShiftStart(false);
         session.setOpdBillItemSearchByAutocomplete(false);
         set(c, "sessionController", session);
-        set(c, "patientController", new PatientController());
         set(c, "patientDetailsEditable", true);
         return c;
+    }
+
+    // An old search result, empty or with patients, hides the patient on the bill page.
+    @Test
+    void aSavedPatientIsShownAfterAnOldQuickSearch() throws Exception {
+        for (List<Patient> oldResult : Arrays.<List<Patient>>asList(new ArrayList<Patient>(), Arrays.asList(patient(7L), patient(8L)))) {
+            ProfileController c = openedForAnotherPatient();
+            c.patients.setQuickSearchPatientList(oldResult);
+            c.navigateToNewOpdBill(patient(6L));
+            assertNull(c.patients.getQuickSearchPatientList());
+
+            c.patients.setQuickSearchPatientList(oldResult);
+            c.prepareOpdBillForPatient(patient(9L));
+            assertNull(c.patients.getQuickSearchPatientList());
+
+            c.setLstBillEntries(entries(newEntry()));
+            c.patients.setQuickSearchPatientList(oldResult);
+            c.prepareOpdBillForPatient(patient(9L));
+            assertEquals(1, c.getLstBillEntries().size());
+            assertNull(c.patients.getQuickSearchPatientList());
+        }
     }
 
     @Test
