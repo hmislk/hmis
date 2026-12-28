@@ -256,98 +256,115 @@ public class QuickBookReportController implements Serializable {
 
     }
 
+    private void handleDailyReturnQueryFailure(RuntimeException e) {
+        java.util.logging.Logger.getLogger(QuickBookReportController.class.getName())
+                .log(java.util.logging.Level.SEVERE, "QuickBooks Daily Return query failed", e);
+        grantTot = 0.0;
+        quickBookFormats = new ArrayList<>();
+        if (javax.faces.context.FacesContext.getCurrentInstance() != null) {
+            JsfUtil.addErrorMessage("Could not load QuickBooks Daily Return. Please try again.");
+        }
+    }
+
     //-------Main Functions
     public void createQBFormatOpdDayIncome() {
 
         grantTot = 0.0;
         quickBookFormats = new ArrayList<>();
-        List<QuickBookFormat> qbfs = new ArrayList<>();
+        try {
+            List<QuickBookFormat> qbfs = new ArrayList<>();
 
-        List<PaymentMethod> paymentMethods = PaymentMethod.getNonCreditPaymentMethods();
+            List<PaymentMethod> paymentMethods = PaymentMethod.getNonCreditPaymentMethods();
 
-        if (withProfessionalFee) {
-            qbfs.addAll(fetchOPdListDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate), null));
-            qbfs.addAll(fetchOPdListProfessionalFeeDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate), null));
-        } else {
-            qbfs.addAll(fetchOPdListDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate), null));
+            if (withProfessionalFee) {
+                qbfs.addAll(fetchOPdListDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate), null));
+                qbfs.addAll(fetchOPdListProfessionalFeeDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate), null));
+            } else {
+                qbfs.addAll(fetchOPdListDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate), null));
+            }
+
+            qbfs.addAll(createPharmacySale(BillType.PharmacySale, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
+            qbfs.addAll(createInwardCollection(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
+            qbfs.addAll(createAgencyAndCollectionCenterTotal(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
+            qbfs.addAll(createPatientDepositSection(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
+            qbfs.addAll(createCreditCompanyCollectionSection(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
+
+            QuickBookFormat qbf = new QuickBookFormat();
+            SimpleDateFormat sdf = new SimpleDateFormat("MM/dd/yy");
+
+            qbf.setRowType("TRNS");
+            qbf.setTrnsType("Cash Sale");
+            qbf.setDate(sdf.format(fromDate));
+            qbf.setAccnt("Cash AR");
+            qbf.setName("Cash AR");
+            qbf.setAmount(grantTot);
+            qbf.setMemo("Sales");
+            sdf = new SimpleDateFormat("yyyyMMdd");
+            qbf.setDocNum(sdf.format(fromDate));
+            qbf.setEditQbClass(false);
+            qbf.setEditAccnt(true);
+
+            quickBookFormats.add(qbf);
+            quickBookFormats.addAll(qbfs);
+            qbf = new QuickBookFormat();
+            qbf.setRowType("ENDTRNS");
+            qbf.setEditQbClass(false);
+            qbf.setEditAccnt(false);
+            quickBookFormats.add(qbf);
+        } catch (RuntimeException e) {
+            handleDailyReturnQueryFailure(e);
         }
-
-        qbfs.addAll(createPharmacySale(BillType.PharmacySale, CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
-        qbfs.addAll(createInwardCollection(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
-        qbfs.addAll(createAgencyAndCollectionCenterTotal(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
-        qbfs.addAll(createPatientDepositSection(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
-        qbfs.addAll(createCreditCompanyCollectionSection(CommonFunctions.getStartOfDay(fromDate), CommonFunctions.getEndOfDay(toDate)));
-
-        QuickBookFormat qbf = new QuickBookFormat();
-        SimpleDateFormat sdf = new SimpleDateFormat("MM/dd/yy");
-
-        qbf.setRowType("TRNS");
-        qbf.setTrnsType("Cash Sale");
-        qbf.setDate(sdf.format(fromDate));
-        qbf.setAccnt("Cash AR");
-        qbf.setName("Cash AR");
-        qbf.setAmount(grantTot);
-        qbf.setMemo("Sales");
-        sdf = new SimpleDateFormat("yyyyMMdd");
-        qbf.setDocNum(sdf.format(fromDate));
-        qbf.setEditQbClass(false);
-        qbf.setEditAccnt(true);
-
-        quickBookFormats.add(qbf);
-        quickBookFormats.addAll(qbfs);
-        qbf = new QuickBookFormat();
-        qbf.setRowType("ENDTRNS");
-        qbf.setEditQbClass(false);
-        qbf.setEditAccnt(false);
-        quickBookFormats.add(qbf);
     }
 
     public void createQBFormatOpdDayIncomeByDate() {
 
         grantTot = 0.0;
         quickBookFormats = new ArrayList<>();
+        try {
+            SimpleDateFormat sdf = new SimpleDateFormat("MM/dd/yy");
 
-        SimpleDateFormat sdf = new SimpleDateFormat("MM/dd/yy");
+            List<Date> allDays = CommonFunctions.getDateList(fromDate, toDate);
+            QuickBookFormat qbf;
 
-        List<Date> allDays = CommonFunctions.getDateList(fromDate, toDate);
-        QuickBookFormat qbf;
+            for (Date reportDate : allDays) {
+                grantTot = 0.0;
+                List<QuickBookFormat> qbfs = new ArrayList<>();
+                List<PaymentMethod> paymentMethods = PaymentMethod.getNonCreditPaymentMethods();
+                qbfs.addAll(fetchOPdListDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate), null));
+                if (withProfessionalFee) {
+                    qbfs.addAll(fetchOPdListProfessionalFeeDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate), null));
+                }
+                qbfs.addAll(createPharmacySale(BillType.PharmacySale, CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
+                qbfs.addAll(createInwardCollection(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
+                qbfs.addAll(createAgencyAndCollectionCenterTotal(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
+                qbfs.addAll(createPatientDepositSection(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
+                qbfs.addAll(createCreditCompanyCollectionSection(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
 
-        for (Date reportDate : allDays) {
-            grantTot = 0.0;
-            List<QuickBookFormat> qbfs = new ArrayList<>();
-            List<PaymentMethod> paymentMethods = PaymentMethod.getNonCreditPaymentMethods();
-            qbfs.addAll(fetchOPdListDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate), null));
-            if (withProfessionalFee) {
-                qbfs.addAll(fetchOPdListProfessionalFeeDayEndTable(paymentMethods, CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate), null));
+                qbf = new QuickBookFormat();
+                qbf.setRowType("TRNS");
+                qbf.setTrnsType("Cash Sale");
+                qbf.setDate(sdf.format(reportDate));
+                qbf.setAccnt("Cash AR");
+                qbf.setName("Cash AR");
+                qbf.setAmount(grantTot);
+                qbf.setMemo("Sales");
+                sdf = new SimpleDateFormat("MM/dd/yy");
+                qbf.setDocNum(sdf.format(reportDate));
+                qbf.setEditQbClass(false);
+                qbf.setEditAccnt(true);
+
+                quickBookFormats.add(qbf);
+
+                quickBookFormats.addAll(qbfs);
+
+                qbf = new QuickBookFormat();
+                qbf.setRowType("ENDTRNS");
+                qbf.setEditQbClass(false);
+                qbf.setEditAccnt(false);
+                quickBookFormats.add(qbf);
             }
-            qbfs.addAll(createPharmacySale(BillType.PharmacySale, CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
-            qbfs.addAll(createInwardCollection(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
-            qbfs.addAll(createAgencyAndCollectionCenterTotal(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
-            qbfs.addAll(createPatientDepositSection(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
-            qbfs.addAll(createCreditCompanyCollectionSection(CommonFunctions.getStartOfDay(reportDate), CommonFunctions.getEndOfDay(reportDate)));
-
-            qbf = new QuickBookFormat();
-            qbf.setRowType("TRNS");
-            qbf.setTrnsType("Cash Sale");
-            qbf.setDate(sdf.format(reportDate));
-            qbf.setAccnt("Cash AR");
-            qbf.setName("Cash AR");
-            qbf.setAmount(grantTot);
-            qbf.setMemo("Sales");
-            sdf = new SimpleDateFormat("MM/dd/yy");
-            qbf.setDocNum(sdf.format(reportDate));
-            qbf.setEditQbClass(false);
-            qbf.setEditAccnt(true);
-
-            quickBookFormats.add(qbf);
-
-            quickBookFormats.addAll(qbfs);
-
-            qbf = new QuickBookFormat();
-            qbf.setRowType("ENDTRNS");
-            qbf.setEditQbClass(false);
-            qbf.setEditAccnt(false);
-            quickBookFormats.add(qbf);
+        } catch (RuntimeException e) {
+            handleDailyReturnQueryFailure(e);
         }
 
     }
@@ -432,7 +449,7 @@ public class QuickBookReportController implements Serializable {
                 }
             }
 
-            // TRNS row — one per bill
+            // TRNS row â€” one per bill
             QuickBookFormat trns = new QuickBookFormat();
             trns.setRowType("TRNS");
             trns.setTrnsType("INVOICE");
@@ -446,7 +463,7 @@ public class QuickBookReportController implements Serializable {
             trns.setEditAccnt(true);
             quickBookFormats.add(trns);
 
-            // SPL rows — one per non-Staff BillFee
+            // SPL rows â€” one per non-Staff BillFee
             for (com.divudi.core.entity.BillFee bf : nonStaffFees) {
                 Item item = (bf.getBillItem() != null) ? bf.getBillItem().getItem() : null;
                 Department dept = null;
@@ -485,7 +502,7 @@ public class QuickBookReportController implements Serializable {
                 quickBookFormats.add(spl);
             }
 
-            // SPL row for Staff fees — one per bill, only if there are any
+            // SPL row for Staff fees â€” one per bill, only if there are any
             if (staffFeeTotal != 0.0) {
                 QuickBookFormat staffSpl = new QuickBookFormat();
                 staffSpl.setRowType("SPL");
@@ -1937,7 +1954,7 @@ public class QuickBookReportController implements Serializable {
         System.out.println("jpql = " + jpql);
         System.out.println("params = " + params);
 
-        List<Object[]> lobjs = getBillFacade().findAggregates(jpql, params, TemporalType.TIMESTAMP);
+        List<Object[]> lobjs = getBillFacade().findAggregatesStrict(jpql, params, TemporalType.TIMESTAMP);
         if (lobjs == null) {
             return qbfs;
         }
@@ -2169,7 +2186,7 @@ public class QuickBookReportController implements Serializable {
         collectionBtas.add(BillTypeAtomic.PACKAGE_OPD_BATCH_BILL_CANCELLATION);
         temMap.put("btas", collectionBtas);
 
-        double collectedFeeValue = getBillFeeFacade().findDoubleByJpql(jpql, temMap, TemporalType.TIMESTAMP);
+        double collectedFeeValue = getBillFeeFacade().findDoubleByJpqlStrict(jpql, temMap, TemporalType.TIMESTAMP);
 
         if (collectedFeeValue != 0.0) {
             // Collected fees create a liability (negative); cancellations/refunds reduce it (positive)
@@ -2219,7 +2236,7 @@ public class QuickBookReportController implements Serializable {
         payoutBtas.add(BillTypeAtomic.OPD_PROFESSIONAL_PAYMENT_BILL_RETURN);
         payoutMap.put("btas", payoutBtas);
 
-        double payoutValue = getBillFacade().findDoubleByJpql(payoutJpql, payoutMap, TemporalType.TIMESTAMP);
+        double payoutValue = getBillFacade().findDoubleByJpqlStrict(payoutJpql, payoutMap, TemporalType.TIMESTAMP);
 
         if (payoutValue != 0.0) {
             // netTotal on payout bills is stored as negative; negate it so it displays as positive
@@ -2268,9 +2285,9 @@ public class QuickBookReportController implements Serializable {
         temMap.put("bTp", BillType.OpdBill);
         temMap.put("pms", paymentMethods);
 
-        double d = getBillFeeFacade().findDoubleByJpql(jpql, temMap, TemporalType.TIMESTAMP);
+        double d = getBillFeeFacade().findDoubleByJpqlStrict(jpql, temMap, TemporalType.TIMESTAMP);
 //        System.out.println("d = " + d);
-//        List<Object[]> lobjs = getBillFacade().findAggregates(jpql, temMap, TemporalType.TIMESTAMP);
+//        List<Object[]> lobjs = getBillFacade().findAggregatesStrict(jpql, temMap, TemporalType.TIMESTAMP);
 //        System.out.println("lobjs.size = " + lobjs.size());
 
 //        SimpleDateFormat sdf = new SimpleDateFormat("MM/dd/yy");
@@ -2450,7 +2467,7 @@ public class QuickBookReportController implements Serializable {
         inwardDepositCollectionMap.put("fd", fd);
         inwardDepositCollectionMap.put("td", td);
 
-        double inwardDepositCollection = getBillFacade().findDoubleByJpql(inwardDepositCollectionJpql, inwardDepositCollectionMap, TemporalType.TIMESTAMP);
+        double inwardDepositCollection = getBillFacade().findDoubleByJpqlStrict(inwardDepositCollectionJpql, inwardDepositCollectionMap, TemporalType.TIMESTAMP);
 
         if (inwardDepositCollection != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2486,7 +2503,7 @@ public class QuickBookReportController implements Serializable {
         collectionMap.put("fd", fd);
         collectionMap.put("td", td);
 
-        double collection = getBillFacade().findDoubleByJpql(collectionJpql, collectionMap, TemporalType.TIMESTAMP);
+        double collection = getBillFacade().findDoubleByJpqlStrict(collectionJpql, collectionMap, TemporalType.TIMESTAMP);
 
         if (collection != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2525,7 +2542,7 @@ public class QuickBookReportController implements Serializable {
         opdMap.put("fd", fd);
         opdMap.put("td", td);
 
-        double opdUtilization = getPaymentFacade().findDoubleByJpql(opdJpql, opdMap, TemporalType.TIMESTAMP);
+        double opdUtilization = getPaymentFacade().findDoubleByJpqlStrict(opdJpql, opdMap, TemporalType.TIMESTAMP);
 
         if (opdUtilization != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2555,7 +2572,7 @@ public class QuickBookReportController implements Serializable {
         pharmacyMap.put("fd", fd);
         pharmacyMap.put("td", td);
 
-        double pharmacyUtilization = getPaymentFacade().findDoubleByJpql(pharmacyJpql, pharmacyMap, TemporalType.TIMESTAMP);
+        double pharmacyUtilization = getPaymentFacade().findDoubleByJpqlStrict(pharmacyJpql, pharmacyMap, TemporalType.TIMESTAMP);
 
         if (pharmacyUtilization != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2589,7 +2606,7 @@ public class QuickBookReportController implements Serializable {
         inwardMap.put("fd", fd);
         inwardMap.put("td", td);
 
-        double inwardUtilization = getPaymentFacade().findDoubleByJpql(inwardJpql, inwardMap, TemporalType.TIMESTAMP);
+        double inwardUtilization = getPaymentFacade().findDoubleByJpqlStrict(inwardJpql, inwardMap, TemporalType.TIMESTAMP);
 
         if (inwardUtilization != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2621,7 +2638,7 @@ public class QuickBookReportController implements Serializable {
         opdCcBtas.add(BillTypeAtomic.OPD_CREDIT_COMPANY_CREDIT_NOTE);
         opdCcBtas.add(BillTypeAtomic.OPD_CREDIT_COMPANY_DEBIT_NOTE);
         opdCcBtas.add(BillTypeAtomic.CREDIT_COMPANY_OPD_PATIENT_PAYMENT);
-        // Historical pharmacy settlements (deprecated bill types — included for historical data)
+        // Historical pharmacy settlements (deprecated bill types â€” included for historical data)
         opdCcBtas.add(BillTypeAtomic.PHARMACY_CREDIT_COMPANY_PAYMENT_RECEIVED);
         opdCcBtas.add(BillTypeAtomic.PHARMACY_CREDIT_COMPANY_PAYMENT_CANCELLATION);
         opdCcBtas.add(BillTypeAtomic.PHARMACY_CREDIT_COMPANY_CREDIT_NOTE);
@@ -2639,7 +2656,7 @@ public class QuickBookReportController implements Serializable {
         opdCcMap.put("fd", fd);
         opdCcMap.put("td", td);
 
-        double opdCcTotal = getBillFacade().findDoubleByJpql(opdCcJpql, opdCcMap, TemporalType.TIMESTAMP);
+        double opdCcTotal = getBillFacade().findDoubleByJpqlStrict(opdCcJpql, opdCcMap, TemporalType.TIMESTAMP);
 
         if (opdCcTotal != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2677,7 +2694,7 @@ public class QuickBookReportController implements Serializable {
         inwardCcMap.put("fd", fd);
         inwardCcMap.put("td", td);
 
-        double inwardCcTotal = getBillFacade().findDoubleByJpql(inwardCcJpql, inwardCcMap, TemporalType.TIMESTAMP);
+        double inwardCcTotal = getBillFacade().findDoubleByJpqlStrict(inwardCcJpql, inwardCcMap, TemporalType.TIMESTAMP);
 
         if (inwardCcTotal != 0.0) {
             QuickBookFormat qbf = new QuickBookFormat();
@@ -2755,7 +2772,7 @@ public class QuickBookReportController implements Serializable {
         temMap.put("billType", BillType.InwardBill);
         temMap.put("fd", CommonFunctions.getStartOfDay(fd));
         temMap.put("td", CommonFunctions.getEndOfDay(td));
-        List<Object[]> results = getBillFacade().findAggregates(jpql, temMap, TemporalType.TIMESTAMP);
+        List<Object[]> results = getBillFacade().findAggregatesStrict(jpql, temMap, TemporalType.TIMESTAMP);
 
         System.out.println("results.size() = " + results.size());
         grantTot = 0.0;
@@ -3090,7 +3107,7 @@ public class QuickBookReportController implements Serializable {
         m.put("fd", CommonFunctions.getStartOfDay(fd));
         m.put("td", CommonFunctions.getEndOfDay(td));
 
-        List<Object[]> objects = billFeeFacade.findAggregates(sql, m, TemporalType.TIMESTAMP);
+        List<Object[]> objects = billFeeFacade.findAggregatesStrict(sql, m, TemporalType.TIMESTAMP);
 
         List<QuickBookFormat> qbfs = new ArrayList<>();
         SimpleDateFormat sdf = new SimpleDateFormat("MMM yyyy");
@@ -3180,7 +3197,7 @@ public class QuickBookReportController implements Serializable {
         m.put("fd", CommonFunctions.getStartOfDay(fd));
         m.put("td", CommonFunctions.getEndOfDay(td));
 
-        List<Object[]> results = getBillFeeFacade().findAggregates(sql, m, TemporalType.TIMESTAMP);
+        List<Object[]> results = getBillFeeFacade().findAggregatesStrict(sql, m, TemporalType.TIMESTAMP);
 
         List<QuickBookFormat> qbfs = new ArrayList<>();
         SimpleDateFormat sdf = new SimpleDateFormat("MMM yyyy");
@@ -3439,7 +3456,7 @@ public class QuickBookReportController implements Serializable {
         m.put("td", CommonFunctions.getEndOfDay(td));
         m.put("btp", BillType.InwardOutSideBill);
 
-        return billFeeFacade.findDoubleByJpql(sql, m, TemporalType.TIMESTAMP);
+        return billFeeFacade.findDoubleByJpqlStrict(sql, m, TemporalType.TIMESTAMP);
 
     }
 
@@ -3478,7 +3495,7 @@ public class QuickBookReportController implements Serializable {
         m.put("td", CommonFunctions.getEndOfDay(td));
         m.put("btp", billType);
 
-        return billFeeFacade.findDoubleByJpql(sql, m, TemporalType.TIMESTAMP);
+        return billFeeFacade.findDoubleByJpqlStrict(sql, m, TemporalType.TIMESTAMP);
 
     }
 
@@ -3519,7 +3536,7 @@ public class QuickBookReportController implements Serializable {
         m.put("inwTp", InwardChargeType.AdmissionFee);
         m.put("btp", BillType.InwardFinalBill);
 
-        return billFeeFacade.findDoubleByJpql(sql, m, TemporalType.TIMESTAMP);
+        return billFeeFacade.findDoubleByJpqlStrict(sql, m, TemporalType.TIMESTAMP);
 
     }
 
@@ -3558,7 +3575,7 @@ public class QuickBookReportController implements Serializable {
         m.put("inwTp", InwardChargeType.AdmissionFee);
         m.put("btp", BillType.InwardOutSideBill);
 
-        return billFeeFacade.findDoubleByJpql(sql, m, TemporalType.TIMESTAMP);
+        return billFeeFacade.findDoubleByJpqlStrict(sql, m, TemporalType.TIMESTAMP);
 
     }
 

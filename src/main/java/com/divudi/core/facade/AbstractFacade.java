@@ -1534,6 +1534,25 @@ public abstract class AbstractFacade<T> {
         }
     }
 
+    /** Single double result; any query failure propagates (findDoubleByJpql returns 0.0 instead). */
+    public double findDoubleByJpqlStrict(String jpql, Map<String, Object> parameters) {
+        return findDoubleByJpqlStrict(jpql, parameters, TemporalType.DATE);
+    }
+
+    /** Single double result; any query failure propagates (findDoubleByJpql returns 0.0 instead). */
+    public double findDoubleByJpqlStrict(String jpql, Map<String, Object> parameters, TemporalType tt) {
+        TypedQuery<Double> qry = getEntityManager().createQuery(jpql, Double.class);
+        for (Map.Entry<String, Object> e : parameters.entrySet()) {
+            if (e.getValue() instanceof Date) {
+                qry.setParameter(e.getKey(), (Date) e.getValue(), tt);
+            } else {
+                qry.setParameter(e.getKey(), e.getValue());
+            }
+        }
+        Double result = qry.getSingleResult();
+        return result == null ? 0.0 : result;
+    }
+
     public double findDoubleByJpql(String jpql, Map<String, Object> parameters) {
         return findDoubleByJpql(jpql, parameters, TemporalType.DATE, false);
     }
@@ -1985,6 +2004,25 @@ public abstract class AbstractFacade<T> {
             logSwallowedQueryFailure("findStringListByJpql", jpql, e);
             return new ArrayList<>();
         }
+    }
+
+    /** Aggregate rows; any query failure propagates (findAggregates returns null instead). */
+    public List<Object[]> findAggregatesStrict(String jpql, Map<String, Object> parameters) {
+        return findAggregatesStrict(jpql, parameters, TemporalType.DATE);
+    }
+
+    /** Aggregate rows; any query failure propagates (findAggregates returns null instead). */
+    public List<Object[]> findAggregatesStrict(String jpql, Map<String, Object> parameters, TemporalType tt) {
+        TypedQuery<Object[]> qry = getEntityManager().createQuery(jpql, Object[].class);
+        for (Map.Entry<String, Object> entry : parameters.entrySet()) {
+            Object pVal = entry.getValue();
+            if (pVal instanceof Date) {
+                qry.setParameter(entry.getKey(), (Date) pVal, tt);
+            } else {
+                qry.setParameter(entry.getKey(), pVal);
+            }
+        }
+        return qry.getResultList();
     }
 
     public List<Object[]> findAggregates(String jpql, Map<String, Object> parameters) {

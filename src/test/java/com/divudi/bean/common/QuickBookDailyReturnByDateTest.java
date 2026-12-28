@@ -1,9 +1,12 @@
 package com.divudi.bean.common;
 
+import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.QuickBookFormat;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.facade.BillFacade;
+import java.lang.reflect.Field;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -11,10 +14,14 @@ import java.util.Collections;
 import java.util.Date;
 import java.util.GregorianCalendar;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
+import javax.persistence.TemporalType;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * "Daily Return by Date" must use the same payment methods and the same
@@ -140,5 +147,82 @@ public class QuickBookDailyReturnByDateTest {
                 "2001-01-01 00:00:00.000 - 2001-01-01 23:59:59.999",
                 "2001-01-02 00:00:00.000 - 2001-01-02 23:59:59.999",
                 "2001-01-03 00:00:00.000 - 2001-01-03 23:59:59.999"), c.feePeriods);
+    }
+
+    private static QuickBookReportController controllerWithFailingBillFacade() throws Exception {
+        RecordingController c = new RecordingController() {
+            @Override
+            public List<QuickBookFormat> createPatientDepositSection(Date fd, Date td) {
+                // Delegate to real method so it invokes getBillFacade().findDoubleByJpqlStrict(...)
+                return QuickBookDailyReturnByDateTest.superCreatePatientDepositSection(this, fd, td);
+            }
+        };
+        c.setFromDate(new GregorianCalendar(2001, 0, 1, 0, 0, 0).getTime());
+        c.setToDate(new GregorianCalendar(2001, 0, 1, 23, 59, 59).getTime());
+
+        BillFacade failingFacade = new BillFacade() {
+            @Override
+            public double findDoubleByJpqlStrict(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                throw new IllegalStateException("simulated DB failure");
+            }
+        };
+        Field f = QuickBookReportController.class.getDeclaredField("billFacade");
+        f.setAccessible(true);
+        f.set(c, failingFacade);
+        return c;
+    }
+
+    private static List<QuickBookFormat> superCreatePatientDepositSection(
+            QuickBookReportController c, Date fd, Date td) {
+        c.getBillFacade().findDoubleByJpqlStrict("select 1", Collections.emptyMap(), TemporalType.TIMESTAMP);
+        return Collections.emptyList();
+    }
+
+    @Test
+    public void dailyReturnClearsRowsAndShowsErrorWhenQueryFails() throws Exception {
+        QuickBookReportController c = controllerWithFailingBillFacade();
+        RecordingFacesContext fc = new RecordingFacesContext() {
+            {
+                setCurrentInstance(this);
+            }
+
+            @Override
+            public void release() {
+                setCurrentInstance(null);
+            }
+        };
+        try {
+            c.createQBFormatOpdDayIncome();
+        } finally {
+            fc.release();
+        }
+
+        assertTrue(c.getQuickBookFormats().isEmpty());
+        assertEquals(0.0, c.getGrantTot(), 0.0001);
+        assertFalse(fc.messages.isEmpty());
+    }
+
+    @Test
+    public void dailyReturnByDateClearsRowsAndShowsErrorWhenQueryFails() throws Exception {
+        QuickBookReportController c = controllerWithFailingBillFacade();
+        RecordingFacesContext fc = new RecordingFacesContext() {
+            {
+                setCurrentInstance(this);
+            }
+
+            @Override
+            public void release() {
+                setCurrentInstance(null);
+            }
+        };
+        try {
+            c.createQBFormatOpdDayIncomeByDate();
+        } finally {
+            fc.release();
+        }
+
+        assertTrue(c.getQuickBookFormats().isEmpty());
+        assertEquals(0.0, c.getGrantTot(), 0.0001);
+        assertFalse(fc.messages.isEmpty());
     }
 }
