@@ -122,15 +122,39 @@ public class InwardIncomeLedger implements Serializable {
      */
     public void moveStaffFees(InwardChargeType type, double amount, double[] all, double[] technician,
             double finalBillDiscount) {
+        double[] taken = takeStaffFees(type, amount, all, technician, finalBillDiscount);
+        addCharge(type, -taken[0], -taken[1], -taken[2]);
+    }
+
+    /**
+     * As moveStaffFees, for a caller that lowers the charge itself: medicine is
+     * not one charge line but a set of departments and services.
+     *
+     * @return {amount, service charge, discount} to take off the charge
+     */
+    public double[] takeStaffFees(InwardChargeType type, double amount, double[] all, double[] technician,
+            double finalBillDiscount) {
         double moved = isFeeType(type)
                 ? Math.min(finalBillDiscount, Math.max(0, all[0]))
                 : finalBillDiscount - Math.min(finalBillDiscount, Math.max(0, amount - all[0]));
         double technicianShare = all[0] > TOLERANCE ? Math.min(1, Math.max(0, technician[0] / all[0])) : 0;
-        double technicianDiscount = technician[2] + Math.round(moved * technicianShare * 100) / 100.0;
+        double technicianDiscount = technician[2] + Math.min(moved, Math.round(moved * technicianShare * 100) / 100.0);
         double allDiscount = all[2] + moved;
-        addCharge(type, -all[0], -all[1], -allDiscount);
         add(professionalFees, all[0] - technician[0], all[1] - technician[1], allDiscount - technicianDiscount);
         add(technicianFees, technician[0], technician[1], technicianDiscount);
+        return new double[]{all[0], all[1], allDiscount};
+    }
+
+    /** The services less the staff fees billed with them, both as {amount, service charge, discount} by name. */
+    public static Map<String, double[]> withoutStaffFees(Map<String, double[]> services, Map<String, double[]> staffFees) {
+        Map<String, double[]> result = new TreeMap<>();
+        for (Map.Entry<String, double[]> e : services.entrySet()) {
+            double[] rest = e.getValue().clone();
+            double[] fees = staffFees.getOrDefault(e.getKey(), new double[3]);
+            add(rest, -fees[0], -fees[1], -fees[2]);
+            result.put(e.getKey(), rest);
+        }
+        return result;
     }
 
     public static boolean isFeeType(InwardChargeType type) {
@@ -200,8 +224,10 @@ public class InwardIncomeLedger implements Serializable {
 
     /**
      * Shares a value in proportion to the weights, in whole cents, so the
-     * printed parts add up to it. What rounding leaves goes to the largest part.
-     * With no weight at all nothing is shared.
+     * printed parts add up to it. Each share is rounded down, then the cents
+     * left over go one by one to the shares that lost most, so no share gets
+     * the opposite sign. A fraction of a cent stays with the largest part. With
+     * no weight at all nothing is shared.
      */
     static double[] shareInCents(double value, double[] weights) {
         double[] shares = new double[weights.length];
@@ -214,12 +240,30 @@ public class InwardIncomeLedger implements Serializable {
         if (sum <= TOLERANCE) {
             return shares;
         }
-        double rest = value;
+        double noise = 0.000001;
+        double sign = Math.signum(value);
+        long total = (long) Math.floor(Math.abs(value) * 100 + noise);
+        long left = total;
+        long[] cents = new long[weights.length];
+        double[] lost = new double[weights.length];
+        List<Integer> order = new ArrayList<>();
         for (int i = 0; i < weights.length; i++) {
-            shares[i] = Math.round(value * weights[i] / sum * 100) / 100.0;
-            rest -= shares[i];
+            double exact = total * weights[i] / sum;
+            cents[i] = (long) Math.floor(exact + noise);
+            lost[i] = exact - cents[i];
+            left -= cents[i];
+            if (weights[i] > 0) {
+                order.add(i);
+            }
         }
-        shares[largest] += rest;
+        order.sort((x, y) -> Double.compare(lost[y], lost[x]));
+        for (int i = 0; i < left; i++) {
+            cents[order.get(i % order.size())]++;
+        }
+        for (int i = 0; i < weights.length; i++) {
+            shares[i] = sign * cents[i] / 100.0;
+        }
+        shares[largest] += value - sign * total / 100.0;
         return shares;
     }
 

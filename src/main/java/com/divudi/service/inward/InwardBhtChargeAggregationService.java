@@ -1255,9 +1255,8 @@ public class InwardBhtChargeAggregationService implements Serializable {
      * and fetchOutsideBillItemCharges count as Medicine.
      */
     public Map<Long, Map<String, double[]>> fetchMedicineServicesByName(List<PatientEncounter> encounters) {
-        Map<Long, Map<String, double[]>> result = new HashMap<>();
         if (encounters == null || encounters.isEmpty()) {
-            return result;
+            return new HashMap<>();
         }
         Family family = family(encounters);
         Map<String, Object> params = new HashMap<>();
@@ -1289,6 +1288,41 @@ public class InwardBhtChargeAggregationService implements Serializable {
         if (outside != null) {
             rows.addAll(outside);
         }
+        return sumMedicineRowsByName(family, rows);
+    }
+
+    /**
+     * The staff fees inside the services of fetchMedicineServicesByName, by the
+     * same names and in the same form. The Medicine part of fetchStaffFees.
+     */
+    public Map<Long, Map<String, double[]>> fetchMedicineServiceStaffFeesByName(List<PatientEncounter> encounters) {
+        if (encounters == null || encounters.isEmpty()) {
+            return new HashMap<>();
+        }
+        Family family = family(encounters);
+        Map<String, Object> params = new HashMap<>();
+        params.put("btp", BillType.InwardBill);
+        params.put("encs", family.all);
+        params.put("med", InwardChargeType.Medicine);
+        return sumMedicineRowsByName(family, resolveItemChargeTypes(patientEncounterFacade.findObjectArrayByJpql(
+                "select enc.id, i.inwardChargeType, bi.inwardChargeType, i.name,"
+                + " sum(coalesce(bf.feeGrossValue, bf.feeValue)), sum(bf.feeMargin), sum(bf.feeDiscount)"
+                + " from BillFee bf join bf.bill b join b.patientEncounter enc join bf.staff st"
+                + " join bf.billItem bi join bi.item i"
+                + " where bf.retired = false"
+                + " and bi.retired = false"
+                + " and b.retired = false"
+                + " and b.billType = :btp"
+                + " and enc in :encs"
+                + " and (i.inwardChargeType = :med or i.inwardChargeType is null)"
+                + professionalFeeClassificationService.excludeCollectedByDoctor("bf")
+                + " group by enc.id, i.inwardChargeType, bi.inwardChargeType, i.name",
+                params, TemporalType.TIMESTAMP)));
+    }
+
+    /** Rows of {encounter id, charge type, service name, gross, margin, discount}, the Medicine ones only. */
+    private Map<Long, Map<String, double[]>> sumMedicineRowsByName(Family family, List<Object[]> rows) {
+        Map<Long, Map<String, double[]>> result = new HashMap<>();
         for (Object[] r : rows) {
             if (r[1] != InwardChargeType.Medicine) {
                 continue;

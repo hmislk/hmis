@@ -148,6 +148,8 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
                 otherDepartments(ledgerAggregationService.fetchMedicineIssueTotals(encounters), issued.values()));
         Map<Long, Map<String, double[]>> medicineServices
                 = ledgerAggregationService.fetchMedicineServicesByName(encounters);
+        Map<Long, Map<String, double[]>> medicineStaffFees
+                = ledgerAggregationService.fetchMedicineServiceStaffFeesByName(encounters);
         Map<Long, Map<InwardChargeType, double[]>> staffFees
                 = ledgerAggregationService.fetchStaffFees(encounters, false);
         Map<Long, Map<InwardChargeType, double[]>> technicianFees
@@ -160,12 +162,24 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
             Map<InwardChargeType, Double> discounts
                     = finalBillDiscounts.getOrDefault(id, new EnumMap<>(InwardChargeType.class));
             Map<MedicineSource, Double> departmentDiscounts = InwardIncomeLedger.takeDepartmentDiscounts(discounts);
+            Map<InwardChargeType, double[]> rowStaffFees = staffFees.getOrDefault(id, new HashMap<>());
+            Map<InwardChargeType, double[]> rowTechnicianFees = technicianFees.getOrDefault(id, new HashMap<>());
+            Map<String, double[]> services = medicineServices.getOrDefault(id, new HashMap<>());
+            boolean medicineInPackage = packageTypes.contains(InwardChargeType.Medicine);
+            // {amount, service charge, discount} of the doctors' and technicians' part of the medicine services
+            double[] medicineFees = new double[3];
+            if (!medicineInPackage && rowStaffFees.containsKey(InwardChargeType.Medicine)) {
+                medicineFees = ledger.takeStaffFees(InwardChargeType.Medicine,
+                        row.getChargeForType(InwardChargeType.Medicine), rowStaffFees.get(InwardChargeType.Medicine),
+                        rowTechnicianFees.getOrDefault(InwardChargeType.Medicine, new double[3]),
+                        discounts.getOrDefault(InwardChargeType.Medicine, 0.0));
+                services = InwardIncomeLedger.withoutStaffFees(services,
+                        medicineStaffFees.getOrDefault(id, new HashMap<>()));
+            }
             addAdmission(ledger, row,
-                    marginAndDiscount.getOrDefault(id, new EnumMap<>(InwardChargeType.class)), discounts, departmentDiscounts,
-                    issuedTo(id, issued), medicineServices.getOrDefault(id, new HashMap<>()),
-                    packageTypes.contains(InwardChargeType.Medicine));
-            moveStaffFees(ledger, row, packageTypes, discounts,
-                    staffFees.getOrDefault(id, new HashMap<>()), technicianFees.getOrDefault(id, new HashMap<>()));
+                    marginAndDiscount.getOrDefault(id, new EnumMap<>(InwardChargeType.class)), discounts,
+                    departmentDiscounts, issuedTo(id, issued), services, medicineFees, medicineInPackage);
+            moveStaffFees(ledger, row, packageTypes, discounts, rowStaffFees, rowTechnicianFees);
         }
 
         InwardIncomeLedger.JournalTotals journal = new InwardIncomeLedger.JournalTotals();
@@ -182,7 +196,7 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
     private void addAdmission(InwardIncomeLedger ledger, InwardInvoiceJournalRowDto row,
             Map<InwardChargeType, double[]> marginAndDiscount, Map<InwardChargeType, Double> finalBillDiscounts,
             Map<MedicineSource, Double> departmentDiscounts, Map<MedicineSource, double[]> issued,
-            Map<String, double[]> medicineServices, boolean packagePriced) {
+            Map<String, double[]> medicineServices, double[] medicineFees, boolean packagePriced) {
         Set<InwardChargeType> types = EnumSet.noneOf(InwardChargeType.class);
         types.addAll(row.getChargesByType().keySet());
         types.addAll(marginAndDiscount.keySet());
@@ -194,7 +208,8 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
             double amount = row.getChargeForType(type);
             double discount = md[1] + finalBillDiscounts.getOrDefault(type, 0.0);
             if (type == InwardChargeType.Medicine) {
-                ledger.addMedicine(amount, md[0], discount, departmentDiscounts, issued, medicineServices, packagePriced);
+                ledger.addMedicine(amount - medicineFees[0], md[0] - medicineFees[1], discount - medicineFees[2],
+                        departmentDiscounts, issued, medicineServices, packagePriced);
             } else {
                 ledger.addCharge(type, amount, md[0], discount);
             }
@@ -207,7 +222,7 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
             Map<InwardChargeType, double[]> technicianFees) {
         for (Map.Entry<InwardChargeType, double[]> e : staffFees.entrySet()) {
             InwardChargeType type = e.getKey();
-            // A medicine service keeps its own name; a package type shows the package's price, not the fees.
+            // Medicine is done with its services; a package type shows the package's price, not the fees.
             if (type != InwardChargeType.Medicine && !packageTypes.contains(type)) {
                 ledger.moveStaffFees(type, row.getChargeForType(type), e.getValue(),
                         technicianFees.getOrDefault(type, new double[3]), finalBillDiscounts.getOrDefault(type, 0.0));

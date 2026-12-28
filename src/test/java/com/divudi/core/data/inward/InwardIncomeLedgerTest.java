@@ -13,6 +13,7 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Inpatient Income Ledger lines (issue #27477). */
 class InwardIncomeLedgerTest {
@@ -266,6 +267,37 @@ class InwardIncomeLedgerTest {
         assertNull(find(lines, "Medicine Not Issued"));
 
         assertEquals(10, Arrays.stream(InwardIncomeLedger.shareInCents(10, new double[]{1, 1, 1})).sum(), 0.000001);
+    }
+
+    @Test
+    void aDoctorsFeeInAMedicineServiceIsAProfessionalFee() {
+        InwardIncomeLedger ledger = new InwardIncomeLedger();
+        double[] taken = ledger.takeStaffFees(InwardChargeType.Medicine, 200, new double[]{40, 0, 0}, new double[3], 0);
+        Map<String, double[]> services = InwardIncomeLedger.withoutStaffFees(
+                Collections.singletonMap("Medicine Charges", new double[]{100, 0, 0}),
+                Collections.singletonMap("Medicine Charges", new double[]{40, 0, 0}));
+        ledger.addMedicine(200 - taken[0], 0, 0, NO_DISCOUNTS, issued(100, 0, 0), services, false);
+        List<Line> lines = build(ledger, journal(200, 0, 0, 0, 0));
+        assertEquals(40, find(lines, "Professional Fees").getNet(), 0.001);
+        assertEquals(60, find(lines, "Medicine Charges").getNet(), 0.001);
+        assertEquals(100, find(lines, "Total Medicine").getNet(), 0.001);
+        assertNull(find(lines, "Medicine Not Issued"));
+        assertNull(find(lines, "Charges With No Category"));
+    }
+
+    @Test
+    void sharingNeverTurnsTheSign() {
+        double[][] weightSets = {{1, 1, 1, 1, 1, 1}, {100, 1, 1}, {0, 5, 0}, {3, 3, 1, 0.01}};
+        for (double value : new double[]{0.03, 0.01, 0.006, 10, 99.99, -0.03, -7.77}) {
+            for (double[] weights : weightSets) {
+                double[] shares = InwardIncomeLedger.shareInCents(value, weights);
+                for (int i = 0; i < shares.length; i++) {
+                    assertTrue(shares[i] * value >= 0, value + " gave " + Arrays.toString(shares));
+                    assertTrue(weights[i] > 0 || shares[i] == 0);
+                }
+                assertEquals(value, Arrays.stream(shares).sum(), 0.0000001);
+            }
+        }
     }
 
     @Test
