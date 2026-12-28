@@ -41,6 +41,7 @@ import com.divudi.core.facade.PatientReportItemValueFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.TestFlagFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.OrganismNameFormatter;
 import com.divudi.core.data.ReportType;
 import com.divudi.core.data.UploadType;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
@@ -171,6 +172,8 @@ public class PatientReportController implements Serializable {
     //Class Variables
     String selectText = "";
     private String groupName;
+    // Length of the PatientReportGroup.groupName column
+    private static final int ORGANISM_NAME_MAX_LENGTH = 255;
     private PatientReportGroup organismToRename;
     private String organismNewName;
     /**
@@ -2152,7 +2155,10 @@ public class PatientReportController implements Serializable {
         }
         // Results are matched to organisms by name, so two organisms in one
         // report must not share a name.
-        String newName = groupName.trim();
+        String newName = OrganismNameFormatter.toHtml(groupName);
+        if (refuseInvalidOrganismName(newName)) {
+            return;
+        }
         if (refuseDuplicateOrganismName(newName, null)) {
             return;
         }
@@ -2204,7 +2210,8 @@ public class PatientReportController implements Serializable {
 
         // Save the report so its cached lists no longer hold the deleted rows.
         savePatientReport();
-        JsfUtil.addSuccessMessage("Organism removed" + (removedName == null ? "" : ": " + removedName));
+        JsfUtil.addSuccessMessage("Organism removed"
+                + (removedName == null ? "" : ": " + OrganismNameFormatter.toPlainText(removedName)));
     }
 
     /**
@@ -2212,7 +2219,7 @@ public class PatientReportController implements Serializable {
      */
     public void prepareRenamePatientReportGroupForMicrobiology(PatientReportGroup group) {
         organismToRename = group;
-        organismNewName = group == null ? null : group.getGroupName();
+        organismNewName = group == null ? null : OrganismNameFormatter.toHtml(group.getGroupName());
     }
 
     /**
@@ -2233,9 +2240,8 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("Cannot rename an organism in an approved report");
             return;
         }
-        String newName = organismNewName == null ? "" : organismNewName.trim();
-        if (newName.isEmpty()) {
-            JsfUtil.addErrorMessage("Enter an Organism Name");
+        String newName = OrganismNameFormatter.toHtml(organismNewName);
+        if (refuseInvalidOrganismName(newName)) {
             return;
         }
         String oldName = organismToRename.getGroupName();
@@ -2258,16 +2264,51 @@ public class PatientReportController implements Serializable {
         organismToRename = null;
         organismNewName = null;
         org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
-        JsfUtil.addSuccessMessage("Organism renamed to " + newName);
+        JsfUtil.addSuccessMessage("Organism renamed to " + OrganismNameFormatter.toPlainText(newName));
+    }
+
+    /**
+     * Refuses an empty organism name, and one that is too long for its column
+     * (the format tags count too).
+     *
+     * @param newName the cleaned name to check
+     * @return true when the name cannot be used
+     */
+    private boolean refuseInvalidOrganismName(String newName) {
+        if (OrganismNameFormatter.toPlainText(newName).isEmpty()) {
+            JsfUtil.addErrorMessage("Enter an Organism Name");
+            return true;
+        }
+        if (newName.length() > ORGANISM_NAME_MAX_LENGTH) {
+            JsfUtil.addErrorMessage("The Organism Name is too long. Enter a shorter name.");
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * The organism name for display with escape="false": text, bold, italic and
+     * underline only.
+     */
+    public String organismNameHtml(String name) {
+        return OrganismNameFormatter.toHtml(name);
+    }
+
+    /**
+     * A name without any formatting is bold as a whole, as it always was. When
+     * staff formatted the name, only the words they made bold are bold.
+     */
+    public String organismNameFontWeight(String name) {
+        return OrganismNameFormatter.isFormatted(name) ? "normal" : "bold";
     }
 
     /**
      * Refuses an organism name that another organism of the current report
-     * already has (spaces around the name and letter case are ignored). On a
+     * already has (spaces around the name, letter case and format are ignored). On a
      * refusal it sets the dialog message and the "organismDuplicate" callback
      * parameter, so the page shows the error in the middle of the screen.
      *
-     * @param newName the trimmed name to check
+     * @param newName the cleaned name to check
      * @param exclude the organism being renamed, or null when adding
      * @return true when the name is already used
      */
@@ -2276,6 +2317,7 @@ public class PatientReportController implements Serializable {
         if (currentPatientReport == null || currentPatientReport.getPatientReportGroups() == null) {
             return false;
         }
+        String newPlainName = OrganismNameFormatter.toPlainText(newName);
         Long excludeId = exclude == null ? null : exclude.getId();
         for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
             if (g == null) {
@@ -2283,8 +2325,8 @@ public class PatientReportController implements Serializable {
             }
             boolean sameGroup = exclude != null
                     && (g == exclude || (excludeId != null && excludeId.equals(g.getId())));
-            if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
-                organismDuplicateMessage = "An organism named '" + g.getGroupName().trim()
+            if (!sameGroup && g.getGroupName() != null && OrganismNameFormatter.toPlainText(g.getGroupName()).equalsIgnoreCase(newPlainName)) {
+                organismDuplicateMessage = "An organism named '" + OrganismNameFormatter.toPlainText(g.getGroupName())
                         + "' is already added to this report. Enter a different Organism Name.";
                 org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismDuplicate", true);
                 return true;
