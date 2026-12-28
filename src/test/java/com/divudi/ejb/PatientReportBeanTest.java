@@ -33,10 +33,20 @@ public class PatientReportBeanTest {
         InvestigationItem sharedItem;
         InvestigationItem createdItem;
         int createCount = 0;
+        String sharedJpql;
+        Map<String, Object> sharedParameters;
 
         @Override
         public InvestigationItem findFirstByJpql(String jpql, Map<String, Object> parameters) {
-            return jpql.contains("ii.item is null") ? sharedItem : existingItem;
+            if (!jpql.contains("ii.item is null")) {
+                return existingItem;
+            }
+            sharedJpql = jpql;
+            sharedParameters = parameters;
+            // Like the database: the name filters only when the query uses it
+            boolean otherName = sharedItem != null && jpql.contains("ii.name=:n")
+                    && !parameters.get("n").equals(sharedItem.getName());
+            return otherName ? null : sharedItem;
         }
 
         @Override
@@ -115,10 +125,29 @@ public class PatientReportBeanTest {
         Antibiotic a = new Antibiotic();
         a.setName("Amikacin");
         stubIiFacade.sharedItem = new InvestigationItem();
+        stubIiFacade.sharedItem.setName("Amikacin");
 
         assertSame(stubIiFacade.sharedItem,
                 patientReportBean.investigationItemForAntibiotic(a, new Investigation()));
         assertEquals(0, stubIiFacade.createCount);
+        assertTrue(stubIiFacade.sharedJpql.contains("ii.name=:n"));
+        assertTrue(stubIiFacade.sharedJpql.contains("ii.ixItemType=:iit"));
+        assertTrue(stubIiFacade.sharedJpql.contains("ii.retired=false"));
+        assertEquals("Amikacin", stubIiFacade.sharedParameters.get("n"));
+        assertEquals(InvestigationItemType.Antibiotic, stubIiFacade.sharedParameters.get("iit"));
+    }
+
+    @Test
+    void investigationItemForAntibiotic_doesNotUseSharedItemOfAnotherAntibiotic() {
+        Antibiotic a = new Antibiotic();
+        a.setName("Amikacin");
+        stubIiFacade.sharedItem = new InvestigationItem();
+        stubIiFacade.sharedItem.setName("Vancomycin");
+
+        InvestigationItem result = patientReportBean.investigationItemForAntibiotic(a, new Investigation());
+
+        assertEquals("Amikacin", result.getName());
+        assertEquals(1, stubIiFacade.createCount);
     }
 
     @Test

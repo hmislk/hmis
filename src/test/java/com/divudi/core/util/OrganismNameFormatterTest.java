@@ -24,7 +24,7 @@ class OrganismNameFormatterTest {
         assertEquals("<strong><em><u>E. coli</u></em></strong> x",
                 OrganismNameFormatter.toHtml("<p><b><i><u>E. coli</u></i></b> <span style=\"color:red\">x</span></p>"));
         assertEquals("E. coli x",
-                OrganismNameFormatter.toPlainText("<strong><em><u>E. coli</u></em></strong> x"));
+                OrganismNameFormatter.toPlainText("<p><strong><em><u>E. coli</u></em></strong> x</p>"));
     }
 
     @Test
@@ -42,10 +42,30 @@ class OrganismNameFormatterTest {
     }
 
     @Test
-    void cleaningTwiceGivesTheSameName() {
-        String once = OrganismNameFormatter.toHtml("<p>A &amp; <em>B</em> &lt; 5</p>");
-        assertEquals(once, OrganismNameFormatter.toHtml(once));
-        assertEquals("A & B < 5", OrganismNameFormatter.toPlainText(once));
+    void oldNamesWithTagLikeOrEncodedTextAreShownAsTyped() {
+        assertEquals("E. coli &lt;ESBL&gt;", OrganismNameFormatter.toHtml("E. coli <ESBL>"));
+        assertEquals("E. coli <ESBL>", OrganismNameFormatter.toPlainText("E. coli <ESBL>"));
+        assertEquals("E. coli &lt;ESBL&gt;", OrganismNameFormatter.toPlainText("E. coli &lt;ESBL&gt;"));
+        assertFalse(OrganismNameFormatter.isFormatted("E. coli <em>x</em>"));
+    }
+
+    @Test
+    void editingAndSavingAgainKeepsTheName() {
+        for (String name : new String[]{"Escherichia coli", "E. coli <ESBL>", "A &amp; B",
+            "<p>A &amp; <em>B</em> &lt; 5</p>", "<p>E. coli &lt;ESBL&gt;</p>"}) {
+            String stored = OrganismNameFormatter.toStored(name);
+            assertEquals(stored, OrganismNameFormatter.toStored(stored));
+            assertEquals(stored, OrganismNameFormatter.toStored(OrganismNameFormatter.toEditor(name)));
+            assertEquals(OrganismNameFormatter.toHtml(name), OrganismNameFormatter.toHtml(stored));
+        }
+    }
+
+    @Test
+    void namesWithoutFormatAreSavedAsPlainText() {
+        assertEquals("Escherichia coli", OrganismNameFormatter.toStored("<p>Escherichia coli</p>"));
+        assertEquals("<p><em>E. coli</em> x</p>", OrganismNameFormatter.toStored("<p><i>E. coli</i> x</p>"));
+        assertEquals("", OrganismNameFormatter.toStored("<p><br></p>"));
+        assertEquals("", OrganismNameFormatter.toEditor(null));
     }
 
     @Test
@@ -64,6 +84,6 @@ class OrganismNameFormatterTest {
     @Test
     void dropsScriptsAndAttributes() {
         assertEquals("<em>E. coli</em>",
-                OrganismNameFormatter.toHtml("<em onclick=\"x()\">E. coli</em><script>x()</script><img src=x onerror=x()>"));
+                OrganismNameFormatter.toHtml("<p><em onclick=\"x()\">E. coli</em><script>x()</script><img src=x onerror=x()></p>"));
     }
 }
