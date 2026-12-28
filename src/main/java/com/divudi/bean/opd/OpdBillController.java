@@ -2705,7 +2705,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     // Retired items are left over from a failed partial settlement (retirePartialBillOnSettlementFailure),
     // where the user is asked to retry - those must not be treated as "already settled".
     private boolean billEntriesAlreadySettled() {
-        for (BillEntry be : getLstBillEntries()) {
+        return hasSettledEntry(getLstBillEntries());
+    }
+
+    static boolean hasSettledEntry(List<BillEntry> entries) {
+        if (entries == null) {
+            return false;
+        }
+        for (BillEntry be : entries) {
             if (be != null && be.getBillItem() != null && be.getBillItem().getId() != null
                     && !be.getBillItem().isRetired()) {
                 return true;
@@ -2717,13 +2724,22 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     // batchBill may still hold an older bill, so only treat it as "the bill just settled" when the
     // persisted entries actually belong to it.
     private boolean billEntriesSettledIntoCurrentBatchBill() {
-        Bill bb = getBatchBill();
-        if (bb == null || bb.getId() == null) {
+        return isRepeatedSettle(getBatchBill(), patient, getLstBillEntries());
+    }
+
+    // True only for a second Settle of the same bill: same patient, no new item, all saved items on that batch bill.
+    static boolean isRepeatedSettle(Bill bb, Patient billPatient, List<BillEntry> entries) {
+        if (bb == null || bb.getId() == null || !Objects.equals(idOf(bb.getPatient()), idOf(billPatient))) {
             return false;
         }
-        for (BillEntry be : getLstBillEntries()) {
-            if (be == null || be.getBillItem() == null || be.getBillItem().getId() == null
-                    || be.getBillItem().isRetired()) {
+        for (BillEntry be : entries) {
+            if (be == null || be.getBillItem() == null) {
+                continue;
+            }
+            if (be.getBillItem().getId() == null) {
+                return false;
+            }
+            if (be.getBillItem().isRetired()) {
                 continue;
             }
             Bill itemBill = be.getBillItem().getBill();
@@ -2733,6 +2749,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
         }
         return true;
+    }
+
+    static boolean isSamePatient(Patient first, Patient second) {
+        return idOf(first) != null && idOf(first).equals(idOf(second));
+    }
+
+    private static Long idOf(Patient p) {
+        return p == null ? null : p.getId();
     }
 
     private boolean executeSettleBillActions() {
@@ -5093,6 +5117,39 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         String navigateLink = navigateToNewOpdBill();
         patient = pt;
         return navigateLink;
+    }
+
+    /**
+     * Prepares the billing page for a patient who comes from the patient
+     * profile. Only an unfinished OPD bill of the same patient stays.
+     */
+    public void prepareOpdBillForPatient(Patient pt) {
+        boolean unfinishedBillOfSamePatient = patientEncounter == null
+                && isSamePatient(patient, pt)
+                && !billEntriesAlreadySettled();
+        if (!unfinishedBillOfSamePatient) {
+            clearForNewOpdBill();
+        }
+        setPatient(pt);
+    }
+
+    // Package-private for the unit test.
+    void clearForNewOpdBill() {
+        clearBillItemValues();
+        clearBillValues();
+        previousCreditCompany = new ArrayList<>();
+        needSpecialAttentionInOpdBilling = false;
+        patientEncounter = null;
+        currentPatientMembershipScheme = null;
+        chiefHouseHolder = null;
+        currentPatientFamily = null;
+        if (configOptionApplicationController.getBooleanValueByKey("OPD Billing - Clear Referring Doctor on New Bill", true)) {
+            referredBy = null;
+        }
+        if (configOptionApplicationController.getBooleanValueByKey("OPD Billing - Clear Referring Institution on New Bill", false)) {
+            referredByInstitution = null;
+        }
+        collectingCentreBillController.setCollectingCentre(null);
     }
 
     public String navigateToNewOpdBillFromChannelling() {
