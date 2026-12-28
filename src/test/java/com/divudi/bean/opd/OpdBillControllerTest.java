@@ -1,17 +1,26 @@
 package com.divudi.bean.opd;
 
 import com.divudi.core.entity.BillEntry;
+import com.divudi.bean.collectingCentre.CollectingCentreBillController;
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
+import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.facade.PatientFacade;
+import com.divudi.service.FlatRateDiscountService;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class OpdBillControllerTest {
@@ -185,50 +194,98 @@ class OpdBillControllerTest {
         assertTrue(OpdBillController.hasSettledEntry(entries(newEntry(), savedEntry(2L, batch))));
     }
 
-    private static class ClearCounter extends OpdBillController {
-        int clears;
+    private static class ProfileController extends OpdBillController {
+        final List<String> warnings = new ArrayList<>();
+        final CollectingCentreBillController centre = new CollectingCentreBillController();
 
         @Override
-        void clearForNewOpdBill() {
-            clears++;
-            setLstBillEntries(new ArrayList<>());
+        public PaymentMethod getPaymentMethod() {
+            return PaymentMethod.Cash;
+        }
+
+        @Override
+        void showWarningAfterRedirect(String message) {
+            warnings.add(message);
         }
     }
 
-    private static ClearCounter openBill(Patient p, BillEntry... e) {
-        ClearCounter c = new ClearCounter();
+    private static void set(Object target, String name, Object value) throws Exception {
+        Field f = OpdBillController.class.getDeclaredField(name);
+        f.setAccessible(true);
+        f.set(target, value);
+    }
+
+    private static ProfileController openBill(Patient p, BillEntry... e) throws Exception {
+        ProfileController c = new ProfileController();
+        set(c, "flatRateDiscountService", new FlatRateDiscountService());
+        c.centre.setCollectingCentre(new Institution());
+        set(c, "collectingCentreBillController", c.centre);
+        set(c, "configOptionApplicationController", new ConfigOptionApplicationController() {
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return defaultValue;
+            }
+        });
         c.setPatient(p);
         c.setLstBillEntries(entries(e));
+        c.setComment("old comment");
         return c;
     }
 
-    @Test
-    void prepareOpdBillForPatient_keepsAnUnfinishedBillOfTheSamePatient() {
-        ClearCounter c = openBill(patient(5L), newEntry());
-        c.prepareOpdBillForPatient(patient(5L));
-        org.junit.jupiter.api.Assertions.assertEquals(0, c.clears);
-        org.junit.jupiter.api.Assertions.assertEquals(1, c.getLstBillEntries().size());
+    private static void assertCleared(ProfileController c, Long patientId) {
+        assertTrue(c.getLstBillEntries().isEmpty());
+        assertNull(c.getComment());
+        assertNull(c.getPatientEncounter());
+        assertNull(c.centre.getCollectingCentre());
+        assertEquals(patientId, c.getPatient().getId());
+        assertFalse(c.isPatientDetailsEditable());
     }
 
     @Test
-    void prepareOpdBillForPatient_clearsInAllOtherCases() {
-        Bill batch = batchBill(10L, patient(5L));
-        ClearCounter settled = openBill(patient(5L), savedEntry(1L, batch));
-        ClearCounter otherPatient = openBill(patient(5L), newEntry());
-        ClearCounter unsavedPatient = openBill(new Patient(), newEntry());
-        ClearCounter inward = openBill(patient(5L), newEntry());
-        inward.setPatientEncounter(new com.divudi.core.entity.PatientEncounter());
+    void prepareOpdBillForPatient_keepsAnUnfinishedBillOfTheSamePatient() throws Exception {
+        ProfileController c = openBill(patient(5L), newEntry());
+        set(c, "patientDetailsEditable", true);
+        c.prepareOpdBillForPatient(patient(5L));
+        assertEquals(1, c.getLstBillEntries().size());
+        assertEquals("old comment", c.getComment());
+        assertTrue(c.isPatientDetailsEditable());
+        assertTrue(c.warnings.isEmpty());
+    }
 
-        settled.prepareOpdBillForPatient(patient(5L));
-        for (ClearCounter c : Arrays.asList(otherPatient, unsavedPatient)) {
+    @Test
+    void prepareOpdBillForPatient_clearsASettledBillWithoutAMessage() throws Exception {
+        for (Long next : Arrays.asList(5L, 6L)) {
+            ProfileController c = openBill(patient(5L), savedEntry(1L, batchBill(10L, patient(5L))));
+            c.prepareOpdBillForPatient(patient(next));
+            assertCleared(c, next);
+            assertTrue(c.warnings.isEmpty());
+        }
+    }
+
+    @Test
+    void prepareOpdBillForPatient_tellsThatAnUnfinishedBillOfAnotherPatientWasCleared() throws Exception {
+        for (Patient previous : Arrays.asList(patient(5L), new Patient())) {
+            ProfileController c = openBill(previous, newEntry());
             c.prepareOpdBillForPatient(patient(6L));
+            assertCleared(c, 6L);
+            assertEquals(Arrays.asList("The unfinished OPD bill was cleared."), c.warnings);
         }
-        inward.prepareOpdBillForPatient(patient(5L));
+    }
 
-        for (ClearCounter c : Arrays.asList(settled, otherPatient, unsavedPatient, inward)) {
-            org.junit.jupiter.api.Assertions.assertEquals(1, c.clears);
-            assertTrue(c.getLstBillEntries().isEmpty());
-        }
-        org.junit.jupiter.api.Assertions.assertEquals(Long.valueOf(6L), otherPatient.getPatient().getId());
+    @Test
+    void prepareOpdBillForPatient_clearsAnInwardServiceBillOfTheSamePatient() throws Exception {
+        ProfileController c = openBill(patient(5L), newEntry());
+        c.setPatientEncounter(new PatientEncounter());
+        c.prepareOpdBillForPatient(patient(5L));
+        assertCleared(c, 5L);
+        assertEquals(Arrays.asList("The unfinished inward service bill was cleared."), c.warnings);
+    }
+
+    @Test
+    void prepareOpdBillForPatient_givesNoMessage_whenThereWasNoItem() throws Exception {
+        ProfileController c = openBill(patient(5L));
+        c.prepareOpdBillForPatient(patient(6L));
+        assertCleared(c, 6L);
+        assertTrue(c.warnings.isEmpty());
     }
 }

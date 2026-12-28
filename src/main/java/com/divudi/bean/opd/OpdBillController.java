@@ -5128,14 +5128,27 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         boolean unfinishedBillOfSamePatient = patientEncounter == null
                 && isSamePatient(patient, pt)
                 && !billEntriesAlreadySettled();
-        if (!unfinishedBillOfSamePatient) {
-            clearForNewOpdBill();
+        if (unfinishedBillOfSamePatient) {
+            setPatient(pt);
+            return;
         }
+        boolean unsavedItems = !getLstBillEntries().isEmpty() && !billEntriesAlreadySettled();
+        String billKind = patientEncounter == null ? "OPD" : "inward service";
+        clearForNewOpdBill();
         setPatient(pt);
+        // The clear works without a patient, and getPatient() then opens the edit form for a new patient.
+        patientDetailsEditable = pt == null || pt.getId() == null;
+        if (unsavedItems) {
+            showWarningAfterRedirect("The unfinished " + billKind + " bill was cleared.");
+        }
     }
 
     // Package-private for the unit test.
-    void clearForNewOpdBill() {
+    void showWarningAfterRedirect(String message) {
+        JsfUtil.addWarningMessageForRedirect(message);
+    }
+
+    private void clearForNewOpdBill() {
         clearBillItemValues();
         clearBillValues();
         previousCreditCompany = new ArrayList<>();
