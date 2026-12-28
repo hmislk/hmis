@@ -1157,6 +1157,10 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         bhtText = "";
         String outcome = navigateToAddBabyAdmission();
         if (outcome == null || outcome.isEmpty()) {
+            Admission refreshedParent = getEjbFacade().findWithoutCache(parentAdmission.getId());
+            if (refreshedParent != null) {
+                parentAdmission = refreshedParent;
+            }
             FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
             return navigateCancelBabyAdmission();
         }
