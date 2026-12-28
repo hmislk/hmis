@@ -32,9 +32,12 @@ public final class ShownPageCheck {
     /**
      * The forms of the page template. The menu must work on an old page too.
      * The menu is a composite component, so the client id of a form has a
-     * prefix, for example {@code j_idt146:menuForm}.
+     * prefix, for example {@code j_idt146:menuForm}. depositMenuForm and
+     * paymentMenuForm are the side menus of the deposit pages and the payment
+     * pages. They hold menu buttons only.
      */
-    private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm"};
+    private static final String[] TEMPLATE_FORMS = {"menuForm", "notificationPushForm",
+        "depositMenuForm", "paymentMenuForm"};
     private static final String UNSAVED = "unsaved ";
     /** Request attribute of a click that passed the check of a billing page. */
     private static final String ACCEPTED = ShownPageCheck.class.getName() + ".accepted";

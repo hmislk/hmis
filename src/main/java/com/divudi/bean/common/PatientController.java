@@ -3420,10 +3420,42 @@ public class PatientController implements Serializable, ControllerWithPatient {
             SAVED_PATIENT_OF_BILL_PAGE, NEW_PATIENT_OF_BILL_PAGE_NOT_SAVED, SAVED_PATIENT_OF_BILL_PAGE,
             "/opd/patient_search.xhtml");
 
-    /** Text at the top of the search page after a refused click. The page template reads it. */
+    private static final String SAVED_PATIENT_OF_DEPOSIT_PAGE = "Nothing was saved. Search for the patient and "
+            + "start the deposit again.";
+    private static final String NEW_PATIENT_OF_DEPOSIT_PAGE_NOT_SAVED = "The new patient was NOT saved and no "
+            + "deposit was made. Start again and enter the details.";
+    private static final String DEPOSIT_NOT_CANCELLED = "Nothing was cancelled. Search for the deposit bill and "
+            + "open it again.";
+    /** For the pages that receive or return a deposit. They never use the third text. */
+    public static final ShownPageCheck.Refusal REFUSAL_DEPOSIT = new ShownPageCheck.Refusal("deposit",
+            SAVED_PATIENT_OF_DEPOSIT_PAGE, NEW_PATIENT_OF_DEPOSIT_PAGE_NOT_SAVED, SAVED_PATIENT_OF_DEPOSIT_PAGE,
+            "/opd/patient_search.xhtml");
+    /** For the page that cancels a deposit. Its record is a bill, so it has one text. */
+    private static final ShownPageCheck.Refusal REFUSAL_DEPOSIT_CANCEL = new ShownPageCheck.Refusal("cancel",
+            DEPOSIT_NOT_CANCELLED, DEPOSIT_NOT_CANCELLED, DEPOSIT_NOT_CANCELLED,
+            "/patient_deposit/patient_deposit_search.xhtml");
+
+    /** Text at the top of the next page after a refused click. The page template reads it. */
     public String getRefusedPageText() {
-        String text = REFUSAL_OPD.textOfAddress();
-        return text != null ? text : REFUSAL_BILL.textOfAddress();
+        for (ShownPageCheck.Refusal refusal : new ShownPageCheck.Refusal[]{REFUSAL_OPD, REFUSAL_BILL,
+            REFUSAL_DEPOSIT, REFUSAL_DEPOSIT_CANCEL}) {
+            String text = refusal.textOfAddress();
+            if (text != null) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    /** The deposit pages of this controller call this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfDepositPage(PhaseEvent event) {
+        // Read the field. getPatient() is not called here.
+        ShownPageCheck.checkBillPage(event, current, this::getPatient, REFUSAL_DEPOSIT);
+    }
+
+    /** The page that cancels a deposit calls this before each phase. It checks its bill. */
+    public void checkBillOfDepositCancelPage(PhaseEvent event) {
+        ShownPageCheck.check(event, bill, bill == null ? null : bill.getId(), REFUSAL_DEPOSIT_CANCEL);
     }
 
     /** Each page that changes a patient calls this before each phase. See {@link ShownPageCheck}. */

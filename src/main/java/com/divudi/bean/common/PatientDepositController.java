@@ -11,6 +11,8 @@ package com.divudi.bean.common;
 import com.divudi.bean.cashTransaction.DrawerController;
 import com.divudi.bean.cashTransaction.FinancialTransactionController;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ShownPageCheck;
+import javax.faces.event.PhaseEvent;
 import com.divudi.bean.opd.OpdBillController;
 import com.divudi.bean.report.ReportController;
 import com.divudi.core.data.BillClassType;
@@ -909,6 +911,12 @@ public class PatientDepositController implements Serializable, ControllerWithPat
     @Override
     public void setPatient(Patient patient) {
         this.patient = patient;
+    }
+
+    /** The deposit pages of this controller call this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfDepositPage(PhaseEvent event) {
+        // Read the field. getPatient() is not called here.
+        ShownPageCheck.checkBillPage(event, patient, this::getPatient, PatientController.REFUSAL_DEPOSIT);
     }
 
     @Override
