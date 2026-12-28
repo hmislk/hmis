@@ -488,7 +488,7 @@
                                                                             inputStyleClass="form-control"
                                                                             pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                                             placeholder="Date of Birth">
-                                                                            <p:ajax event="change" process="@this" update="year month day" />
+                                                                            <p:ajax event="change" process="@this" update="year month day :#{p:resolveFirstComponentWithId('panelError', view).clientId}" />
                                                                         </p:datePicker>
                                                                     </div>
                                                                 </div>
