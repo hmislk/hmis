@@ -1,0 +1,69 @@
+{
+ "case": "results-bio-rad-d10",
+ "origin": "derived",
+ "steps": [
+  {
+   "send": "results-bio-rad-d10",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"HbA1c\",\"resultValue\":0.0,\"resultValueString\":\"5.6\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"%\",\"resultDateTime\":\"{{resultDateTime}}\",\"instrumentName\":\"BioRadD10\",\"sampleId\":\"{{sampleId}}\",\"status\":\"Success\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM d10", "component": "MWSIM d10 main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "17 REPORT_CREATED"},
+     "investigations": [
+      {
+       "name": "MWSIM d10",
+       "status": "17 REPORT_CREATED",
+       "performed": true,
+       "performedAt": "set",
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 1,
+       "reports": [
+        {
+         "format": "MWSIM d10",
+         "reportType": "INTERFACE",
+         "reportFormat": "MWSIM Report Format",
+         "patient": {"name": "Mr. MWSIM Patient", "age": "46 Years.", "gender": "Male"},
+         "createdAt": "set",
+         "creater": null,
+         "dataEntry": {"entered": true, "at": "set", "user": null, "department": null, "institution": null, "comments": "Initial Results were taken from Analyzer through Middleware"},
+         "automated": {"automated": false, "at": null, "user": null, "analyzer": null, "departmentAnalyzer": null, "department": null, "institution": null},
+         "approved": false,
+         "approval": {"at": null, "user": null, "department": null, "institution": null},
+         "retired": false,
+         "cancelled": false,
+         "status": "0 ORDERED",
+         "sampleIds": null,
+         "values": [
+          {"item": "HbA1c", "strValue": "5.6", "doubleValue": 5.6, "retired": false},
+          {"item": "A1c^TIME", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "A1c^HEIGHT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "A1c^AREA", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "A1c^AREAPCT", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "TOTAL^AREA", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "INJECTION_NUMBER", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "SERIAL_NUMBER", "strValue": "", "doubleValue": null, "retired": false},
+          {"item": "D10-CHROMATOGRAM", "strValue": null, "doubleValue": null, "retired": false}
+         ]
+        }
+       ]
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

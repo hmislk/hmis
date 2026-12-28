@@ -138,18 +138,22 @@ public class ChannelReportTemplateController implements Serializable {
         this.selectedOnlineBookingAgents = selectedOnlineBookingAgents;
     }
 
+    private static final String ALL_ONLINE_BOOKING_AGENTS_LABEL = "All agents";
+
     private String selectedOnlineBookingAgentNames() {
         if (selectedOnlineBookingAgents == null || selectedOnlineBookingAgents.isEmpty()) {
-            return "All";
+            return ALL_ONLINE_BOOKING_AGENTS_LABEL;
         }
         List<String> names = new ArrayList<>();
         for (Institution a : selectedOnlineBookingAgents) {
-            names.add(a.getName());
+            if (a != null && a.getName() != null && !a.getName().isBlank()) {
+                names.add(a.getName().trim());
+            }
         }
-        return String.join(", ", names);
+        return names.isEmpty() ? ALL_ONLINE_BOOKING_AGENTS_LABEL : String.join(", ", names);
     }
 
-    private String processedOnlineBookingAgentNames = "All";
+    private String processedOnlineBookingAgentNames = ALL_ONLINE_BOOKING_AGENTS_LABEL;
 
     public String getSelectedOnlineBookingAgentNamesText() {
         return processedOnlineBookingAgentNames;
@@ -783,11 +787,7 @@ public class ChannelReportTemplateController implements Serializable {
                 completedPatientCount++;
             }
 
-            // An API booking is counted by its completed bill, which has no paidBillSession of its own (#24927)
-            boolean apiCompleted = bs.getBill() != null
-                    && bs.getBill().getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT;
-
-            if (bs.getPaidBillSession() != null || apiCompleted) {
+            if (ChannelBookingCountRules.isPaid(bs)) {
                 paidPatientCount++;
             }
 
@@ -800,7 +800,7 @@ public class ChannelReportTemplateController implements Serializable {
                     refundedPatientCount++;
                 }
 
-                if (bs.getPaidBillSession() == null && !Boolean.TRUE.equals(bs.getBill().isCancelled()) && !apiCompleted) {
+                if (ChannelBookingCountRules.isOnCall(bs)) {
                     onCallPatientCount++;
                 }
             }
@@ -1230,6 +1230,7 @@ public class ChannelReportTemplateController implements Serializable {
         m.put("bta", BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT);
 
         onlineBookingDetialRows = (List<OnlineBookingDetialRow>) billFacade.findLightsByJpql(j, m, TemporalType.TIMESTAMP);
+        onlineBookingSessionsSC = getFiltersForOnlineBookingCountReports();
 
         if (onlineBookingDetialRows == null || onlineBookingDetialRows.isEmpty()) {
             return;
@@ -1241,8 +1242,6 @@ public class ChannelReportTemplateController implements Serializable {
             }
             totalNetTotalInOBReport += row.getPaidAmount();
         }
-        
-        onlineBookingSessionsSC = getFiltersForOnlineBookingCountReports();
     }
 
     public void fillDailyDoctorCounts() {
@@ -3540,6 +3539,8 @@ public class ChannelReportTemplateController implements Serializable {
                 + " WHERE bf.retired = false "
                 + " and bf.bill.cancelled=false "
                 + " and bf.bill.refunded=false "
+                // Booking bills only: the original of a cancel or refund bill is not in the list, so its negative fee is left out too (#27158)
+                + " and type(bf.bill)=:class "
                 + " and bf.staff=:st "
                 + " and bf.bill.billType in :bts "
                 + " and bf.paidValue=0 "
@@ -3548,6 +3549,7 @@ public class ChannelReportTemplateController implements Serializable {
         hm.put("fd", fd);
         hm.put("td", td);
         hm.put("bts", bts);
+        hm.put("class", BilledBill.class);
         hm.put("st", stf);
 
         return billFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
@@ -3825,6 +3827,8 @@ public class ChannelReportTemplateController implements Serializable {
                 + " WHERE bf.retired = false "
                 + " and bf.bill.cancelled=false "
                 + " and bf.bill.refunded=false "
+                // Booking bills only: the original of a cancel or refund bill is not in the list, so its negative fee is left out too (#27158)
+                + " and type(bf.bill)=:class "
                 + " and bf.staff is not null "
                 //+ " and type(bi.bill)=:class "
                 + " and bf.bill.billType in :bts "
@@ -3835,6 +3839,7 @@ public class ChannelReportTemplateController implements Serializable {
         hm.put("fromDate", fd);
         hm.put("toDate", td);
         hm.put("bts", bts);
+        hm.put("class", BilledBill.class);
 
         return staffFacade.findByJpql(sql, hm, TemporalType.TIMESTAMP);
     }
@@ -4210,7 +4215,7 @@ public class ChannelReportTemplateController implements Serializable {
         }
 
         if (s != null) {
-            sql += " and b.toStaff-:s ";
+            sql += " and b.toStaff=:s ";
             hm.put("s", s);
         }
 
@@ -5158,6 +5163,8 @@ public class ChannelReportTemplateController implements Serializable {
         serviceSession = null;
         billSessions = null;
         valueList = null;
+        channelBills = null;
+        staffBookingWithCounts = null;
     }
 
     List<BillSession> nurseViewSessions;

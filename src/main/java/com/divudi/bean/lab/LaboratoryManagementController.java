@@ -17,6 +17,7 @@ import com.divudi.core.data.lab.PatientInvestigationWrapper;
 import com.divudi.core.data.lab.PatientSampleWrapper;
 import com.divudi.core.data.lab.Priority;
 import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Route;
@@ -2744,9 +2745,12 @@ public class LaboratoryManagementController implements Serializable {
         }
 
         PatientReport currenrReport = patientReportFacade.findWithoutCache(reportID);
-        Bill reportBill = currenrReport.getPatientInvestigation().getBillItem().getBill();
+        // A test that is added in an EMR visit has no bill item.
+        BillItem reportBillItem = currenrReport.getPatientInvestigation().getBillItem();
+        Bill reportBill = reportBillItem == null ? null : reportBillItem.getBill();
+        boolean inward = reportBill != null && reportBill.getPatientEncounter() != null;
 
-        if (reportBill.getPatientEncounter() != null) {
+        if (inward) {
             if (issueToStaff == null) {
                 JsfUtil.addErrorMessage("Staff is Missing.");
                 return;
@@ -2756,7 +2760,7 @@ public class LaboratoryManagementController implements Serializable {
         if (currenrReport.getApproved()) {
             if (configOptionApplicationController.getBooleanValueByKey("Lab Test History Enabled", false)) {
                 if (configOptionApplicationController.getBooleanValueByKey("Need to record the history of issuing lab reports.", false)) {
-                    if (reportBill.getPatientEncounter() != null) {
+                    if (inward) {
                         labTestHistoryController.addReportIssuetoStaffHistory(currenrReport.getPatientInvestigation(), currenrReport, issueToStaff);
                     } else {
                         labTestHistoryController.addReportIssueToPatientHistory(currenrReport.getPatientInvestigation(), currenrReport);

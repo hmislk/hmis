@@ -8,31 +8,35 @@
     <h:body>
         <ui:composition template="/pharmacy/admin/index.xhtml">
             <ui:define name="subcontent">
-                <f:metadata>
-                    <f:viewAction action="#{storeAmppController.fillAmppAuditEvents}" onPostback="false" />
-                </f:metadata>
                 <h:form id="form">
                     <p:growl id="msg"/>
                     <p:panel header="Store AMPP Information" styleClass="mb-3">
-                        <f:facet name="header" >
-                            <h:outputText value="Store AMPP Audit Events" />
-                            <p:commandButton
-                                value="Back to Store AMPP List"
-                                icon="fas fa-arrow-left"
-                                action="/pharmacy/admin/store_ampp?faces-redirect=true"
-                                styleClass="ui-button-info ui-button-outlined mx-1"
-                                ajax="false"
-                                immediate="true"
-                                title="Return to Store AMPP management"/>
-
-                            <p:commandButton
-                                value="Refresh Events"
-                                icon="fas fa-sync"
-                                action="#{storeAmppController.fillAmppAuditEvents}"
-                                update=":form:auditTable :form:msg"
-                                styleClass="ui-button-info mx-1"
-                                title="Reload audit events for this Store AMPP"/>
-
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fas fa-history"/>
+                                    <h:outputText value="Store AMPP Audit Events"/>
+                                </div>
+                                <div class="d-flex gap-2">
+                                    <p:commandButton
+                                        value="Back to Store AMPP List"
+                                        icon="fas fa-arrow-left"
+                                        action="/pharmacy/admin/store_ampp?faces-redirect=true"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        ajax="false"
+                                        immediate="true"
+                                        title="Return to Store AMPP management"/>
+                                </div>
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton
+                                        value="Refresh Events"
+                                        icon="fas fa-sync"
+                                        action="#{storeAmppController.fillAmppAuditEvents}"
+                                        update=":form:auditTable :form:msg"
+                                        styleClass="ui-button-secondary"
+                                        title="Reload audit events for this Store AMPP"/>
+                                </div>
+                            </div>
                         </f:facet>
 
                         <p:panelGrid columns="2" layout="tabular" >
@@ -66,7 +70,8 @@
                             currentPageReportTemplate="{startRecord}-{endRecord} of {totalRecords} events"
                             rowsPerPageTemplate="10,20,50,100"
                             emptyMessage="No audit events found for this Store AMPP."
-                            styleClass="table table-striped">
+                            styleClass="p-datatable-sm table table-striped"
+                            stickyHeader="true">
 
                             <p:column headerText="ID" style="width: 4em;" styleClass="text-end">
                                 <h:outputText value="#{audit.id}" />

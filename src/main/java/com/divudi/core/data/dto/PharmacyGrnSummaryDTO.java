@@ -20,6 +20,8 @@ public class PharmacyGrnSummaryDTO implements Serializable {
     private String billTypeAtomic;
     private Boolean cancelled;
     private Boolean refunded;
+    /** Who rejected the GRN and why; null if it was not rejected (#23810). */
+    private String rejectionNote;
 
     public PharmacyGrnSummaryDTO(
             Long billId,
@@ -92,5 +94,13 @@ public class PharmacyGrnSummaryDTO implements Serializable {
 
     public void setRefunded(Boolean refunded) {
         this.refunded = refunded;
+    }
+
+    public String getRejectionNote() {
+        return rejectionNote;
+    }
+
+    public void setRejectionNote(String rejectionNote) {
+        this.rejectionNote = rejectionNote;
     }
 }

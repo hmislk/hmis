@@ -62,6 +62,13 @@ class ChannelRescheduleRulesTest {
     }
 
     @Test
+    void blankPatientNumberIsNull() {
+        assertNull(ChannelRescheduleRules.smsNumber(patientBill("")));
+        assertNull(ChannelRescheduleRules.smsNumber(patientBill("   ")));
+        assertNull(ChannelRescheduleRules.smsNumber(patientBill(null)));
+    }
+
+    @Test
     void patientNameIsNullSafe() {
         assertEquals("Test Patient", ChannelRescheduleRules.patientName(eChannellingPaidBill("0700000000", "Test Patient", false)));
         assertEquals("", ChannelRescheduleRules.patientName(new Bill()));

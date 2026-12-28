@@ -15,47 +15,100 @@
                 <h:form>
                     <p:panel header="Reprint" rendered="#{webUserController.hasPrivilege('PharmacySaleReprint')}">
                         <f:facet name="header" >
-                            <div class="d-flex justify-content-between align-items-center">
-                                <h:outputLabel value="Reprint Sale Bill For Cashier" />
+                            <div class="d-flex justify-content-between align-items-center w-100">
+
+                                <!-- LEFT: title + settings -->
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-print" />
+                                    <h:outputLabel value="Reprint Sale Bill For Cashier" />
+                                    <p:commandButton
+                                        rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
+                                        value="Settings"
+                                        icon="fas fa-cog"
+                                        class="ui-button-secondary ui-button-outlined"
+                                        type="button"
+                                        onclick="PF('settleReprintConfigDialog').show();" >
+                                    </p:commandButton>
+                                </div>
+
+                                <!-- CENTER: navigation -->
                                 <div class="d-flex gap-2">
                                     <p:commandButton 
                                         ajax="false"
                                         value="Back" 
-                                        class="ui-button-secondary m-1"
+                                        class="ui-button-info ui-button-outlined"
                                         icon="fa fa-arrow-left"
                                         action="pharmacy_search_pre_bill?faces-redirect=true" />
                                     <p:commandButton 
                                         ajax="false"
                                         value="Search Bills" 
                                         title="Search Sale Pre Bills"
-                                        class="ui-button-secondary m-1"
+                                        class="ui-button-info ui-button-outlined"
                                         icon="fa fa-search"
                                         action="#{pharmacyBillSearch.navigateToSearchSalePreBill()}" />
                                     <p:commandButton 
                                         accesskey="n" 
                                         value="New Bill"  
                                         ajax="false" 
-                                        class="ui-button-success m-1"
+                                        class="ui-button-info ui-button-outlined"
                                         action="#{pharmacySaleForCashierController.navigateToPharmacyBillForCashier()}"
                                         actionListener="#{pharmacySaleController.resetAll()}"
                                         icon="fa fa-plus"
                                         >
                                     </p:commandButton>
+                                </div>
 
-                                    <p:commandButton
-                                        rendered="#{webUserController.hasPrivilege('ChangeReceiptPrintingPaperTypes')}"
-                                        value="Settings"
-                                        icon="fas fa-cog"
-                                        class="ui-button-secondary mx-1"
-                                        type="button"
-                                        onclick="PF('settleReprintConfigDialog').show();" >
+                                <!-- RIGHT: actions, least important left, Reprint rightmost -->
+                                <div class="d-flex gap-2 align-items-center">
+                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Accept Sale for Cashier Bill can be Cancelled', true)}">
+                                        <p:commandButton 
+                                            ajax="false" 
+                                            value="To Cancel"
+                                            icon="fa fa-cancel"
+                                            class="ui-button-danger"
+                                            action="#{pharmacyBillSearch.navigateToCancelPharmacyRetailSale()}"
+                                            disabled="#{pharmacyBillSearch.bill.cancelled or pharmacyBillSearch.bill.refunded or pharmacyBillSearch.hasActiveSaleReturn()}"
+                                            rendered="#{webUserController.hasPrivilege('PharmacySaleCancel')}">                           
+                                        </p:commandButton>
+                                    </h:panelGroup>
+
+                                    <p:commandButton 
+                                        ajax="false" 
+                                        value="Return Goods and Payment"
+                                        title="Will take goods and return payments"
+                                        icon="fa fa-exchange"
+                                        class="ui-button-warning"
+                                        action="#{pharmacyBillSearch.navigateToReturnGoodsAndPayment()}"
+                                        disabled="#{pharmacyBillSearch.bill.cancelled}"
+                                        rendered="#{webUserController.hasPrivilege('PharmacySaleCancel')}">                           
+                                    </p:commandButton>
+
+                                    <p:commandButton 
+                                        ajax="false" 
+                                        value="Return Items Only"
+                                        title="Payment will be released at the cashier"
+                                        icon="fa fa-undo"
+                                        class="ui-button-warning"
+                                        action="#{pharmacyBillSearch.navigateToReturnItemsOnly()}"
+                                        disabled="#{pharmacyBillSearch.bill.cancelled}"
+                                        rendered="#{webUserController.hasPrivilege('PharmacySaleCancel')}">                           
+                                    </p:commandButton>
+
+                                    <p:commandButton 
+                                        rendered="#{webUserController.hasPrivilege('PrintOriginalPharmacyBillFromReprint')}"
+                                        value="Print Original" 
+                                        styleClass="ui-button-secondary"
+                                        icon="fa fa-print"
+                                        ajax="false" >
+                                        <p:printer target="gpBillPreviewOriginal" />
                                     </p:commandButton>
 
                                     <p:commandButton 
                                         value="Reprint" 
                                         icon="fa fa-print"
                                         rendered="#{!configOptionApplicationController.getBooleanValueByKey('Pharmacy Bill Support for Native Printers')}"
-                                        class="ui-button-info m-1"
+                                        class="ui-button-success"
+                                        style="min-width:120px"
                                         ajax="false" >
                                         <p:printer target="gpBillPreview" ></p:printer>
                                     </p:commandButton>
@@ -63,69 +116,15 @@
                                     <p:commandButton 
                                         value="Reprint" 
                                         rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Bill Support for Native Printers')}"
-                                        class="ui-button-info m-1"
+                                        class="ui-button-success"
+                                        style="min-width:120px"
                                         icon="fa fa-print"
                                         ajax="false" >
                                         <p:printer target="gpBillPreview" />
                                     </p:commandButton>
-
-                                    <p:commandButton 
-                                        rendered="#{webUserController.hasPrivilege('PrintOriginalPharmacyBillFromReprint')}"
-                                        value="Print Original" 
-                                        styleClass="ui-button-warning m-1"
-                                        icon="fa fa-print"
-                                        ajax="false" >
-                                        <p:printer target="gpBillPreviewOriginal" />
-                                    </p:commandButton>
-
-
-                                    <p:commandButton 
-                                        ajax="false" 
-                                        value="Return Items Only"
-                                        title="Payment will be released at the cashier"
-                                        icon="fa fa-undo"
-                                        class="ui-button-warning m-1"
-                                        action="#{pharmacyBillSearch.navigateToReturnItemsOnly()}"
-                                        disabled="#{pharmacyBillSearch.bill.cancelled}"
-                                        rendered="#{webUserController.hasPrivilege('PharmacySaleCancel')}">                           
-                                    </p:commandButton>
-
-                                    <p:commandButton 
-                                        ajax="false" 
-                                        value="Return Goods and Payment"
-                                        title="Will take goods and return payments"
-                                        icon="fa fa-exchange"
-                                        class="ui-button-info m-1"
-                                        action="#{pharmacyBillSearch.navigateToReturnGoodsAndPayment()}"
-                                        disabled="#{pharmacyBillSearch.bill.cancelled}"
-                                        rendered="#{webUserController.hasPrivilege('PharmacySaleCancel')}">                           
-                                    </p:commandButton>
-
-                                    <h:panelGroup rendered="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Accept Sale for Cashier Bill can be Cancelled', true)}">
-                                        <p:commandButton 
-                                            ajax="false" 
-                                            value="To Cancel"
-                                            icon="fa fa-cancel"
-                                            class="ui-button-danger m-1"
-                                            action="pharmacy_cancel_bill_retail?faces-redirect=true"
-                                            disabled="#{pharmacyBillSearch.bill.cancelled or pharmacyBillSearch.bill.refunded or pharmacyBillSearch.hasActiveSaleReturn()}"
-                                            rendered="#{webUserController.hasPrivilege('PharmacySaleCancel')}">                           
-                                        </p:commandButton>
-                                    </h:panelGroup>
                                 </div>
                             </div>
                         </f:facet>
-
-                        <div class="mb-3">
-                            <!-- Standard Print Group (Primary actions) -->
-                            <div class="d-inline-block mx-2">
-
-                            </div>
-
-                            <br/>
-
-
-                        </div>
 
                         <!-- Original Print Section (No Duplicate Text) -->
                         <h:panelGroup id="gpBillPreviewOriginal" rendered="#{webUserController.hasPrivilege('PrintOriginalPharmacyBillFromReprint')}" >

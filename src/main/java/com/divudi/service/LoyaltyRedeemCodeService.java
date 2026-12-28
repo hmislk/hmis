@@ -9,6 +9,7 @@ import com.divudi.core.facade.OtpCodeFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.service.otp.OtpCodeUtil;
 import com.divudi.service.otp.OtpIssueResult;
+import com.divudi.service.otp.OtpSendDecision;
 import com.divudi.service.otp.OtpPatientSettings;
 import com.divudi.service.otp.OtpService;
 import com.divudi.service.otp.OtpVerifyResult;
@@ -138,6 +139,9 @@ public class LoyaltyRedeemCodeService {
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.SENT,
                         "Code sent to " + OtpCodeUtil.maskMobile(mobile) + ". It works for "
                         + (VALIDITY_SECONDS / 60) + " minutes.");
+            case SENT_NOT_CONFIRMED:
+                return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.SENT_NOT_CONFIRMED,
+                        OtpSendDecision.notConfirmedMessage(r.getExpiresAt()));
             case RATE_LIMITED:
                 return new LoyaltyRedeemCodeResult(LoyaltyRedeemCodeResult.Status.WAIT,
                         "Wait " + r.getRetryAfterSeconds() + " seconds before sending another code.");

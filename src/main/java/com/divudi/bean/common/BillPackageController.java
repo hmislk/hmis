@@ -1639,6 +1639,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             newBillItem.setDeptId(originalBillItem.getDeptId());
             newBillItem.setInsId(originalBillItem.getInsId());
             newBillItem.setDiscount(0 - originalBillItem.getDiscount());
+            newBillItem.setMarginValue(0 - originalBillItem.getMarginValue());
             newBillItem.setQty(0 - originalBillItem.getQty());
             newBillItem.setRate(originalBillItem.getRate());
             newBillItem.setCreatedAt(new Date());
@@ -1672,7 +1673,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             newBillFee.setStaff(originalBillFee.getStaff());
             newBillFee.setReferenceBillFee(originalBillFee);
             newBillFee.setBill(cancellationBill);
-            newBillFee.setBillItem(originalBillItem);
+            newBillFee.setBillItem(cancellationBillItem);
             newBillFee.setFeeValue(0 - originalBillFee.getFeeValue());
             newBillFee.setFeeGrossValue(0 - originalBillFee.getFeeGrossValue());
             newBillFee.setFeeDiscount(0 - originalBillFee.getFeeDiscount());
@@ -1778,6 +1779,18 @@ public class BillPackageController implements Serializable, ControllerWithPatien
     private boolean performErrorChecks() {
         if (checkPatientDetails()) {
             return true;
+        }
+        for (BillFee bf : getLstBillFees()) {
+            if (bf == null || bf.getFee() == null) {
+                continue;
+            }
+            if (bf.getFee().getFeeType() == FeeType.Staff && bf.getStaff() == null) {
+                String itemName = (bf.getBillItem() != null && bf.getBillItem().getItem() != null)
+                        ? bf.getBillItem().getItem().getName()
+                        : "";
+                JsfUtil.addErrorMessage("Select a doctor for " + itemName);
+                return true;
+            }
         }
         String loyaltyRefusal = loyaltyPointService.patientPointsNotSupportedRefusal(getPaymentMethod(), getPaymentMethodData());
         if (loyaltyRefusal != null) {
@@ -2463,7 +2476,8 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         bi.setNetValue(bi.getRate() * bi.getQty()); // Price == Rate as Qty is 1 here
 
         calTotals();
-        if (bi.getNetValue() == 0.0) {
+        if (addingEntry.getLstBillFees() == null || addingEntry.getLstBillFees().isEmpty()) {
+            // A free item with fee rows (total 0) is valid; warn only when the item has no fees at all.
             JsfUtil.addErrorMessage("Please enter the rate");
             return;
         }

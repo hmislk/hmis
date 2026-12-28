@@ -11,6 +11,7 @@
 - **🚨 No worktrees.** Never use `isolation: "worktree"`; edit in the main checkout; if under `.claude/worktrees/*`, stop and move out. [+](developer_docs/rules/working.md)
 - **🚨 No Artifact tool for deliverables.** Write `.md` in `tmp/`, `developer_docs/` or `../hmis.wiki/`. [+](developer_docs/rules/working.md)
 - **🚨 Discuss with the user only** decisions about PRODUCTION (merges, live data), MONEY, CLINICAL meaning, and FLOW, DESIGN or BUSINESS-PROCESS changes. Decide every other (non-production, implementation-level) choice yourself, say so, and keep working. [+](developer_docs/rules/working.md)
+- **🚨 A user answer is the order:** do it at once, no second ask; safe workaround for the person who waits first; trusted channels and limits [+](developer_docs/process/autonomy-tiers.md).
 - **🚨 Finish everything the request covers before stopping.** Never end a turn asking whether to do the next in-scope item. [+](developer_docs/rules/working.md)
 - **🚨 Removing or hiding a feature? Query production usage on every production DB first,** before coding. [+](developer_docs/rules/working.md)
 - **🚨 Before calling a long task done,** re-read the request, recount every number you report, and check no stale entity copy is saved after a recount or lock. [+](developer_docs/rules/working.md)
@@ -51,7 +52,7 @@
 ### Testing
 - XHTML-only changes need no compile or test.
 - **🚨 Never navigate to an inner page by URL;** open the app root and click through the menus. [+](developer_docs/testing/playwright-e2e-workflow.md)
-- **🚨 No ask for a SELECT-only production read, or for any QA or local database read, or write and delete through `db-guard` (test-data cleanup included).** Never write test data to production; prove the target is not production before a write; staging counts as production; a production write needs the user; after a block, stop and tell the user. [+](developer_docs/rules/database-access.md)
+- **🚨 No ask for any read** (DB SELECT with a SELECT-only login, one exact server setting, logs, pages, API GETs that change nothing), **or for any QA or local database read, or write and delete through `db-guard` (test-data cleanup included).** Never write test data to production; prove the target is not production before a write; staging counts as production; a production write needs the user; after a block, stop and tell the user. [+](developer_docs/process/autonomy-tiers.md) [+](developer_docs/rules/database-access.md)
 - **🚨 Local test DBs: never change the developer's own login; agents use the shared local QA user and post account changes on the hub.** [+](developer_docs/testing/local-test-logins.md)
 
 ### Git and deployment
@@ -72,8 +73,7 @@
 - **🚨 Never merge into `master` or any `*-production` / `*-staging` branch;** merging deploys, the user decides. Opening hotfix PRs is fine.
 - **🚨 A hotfix PR to a branch without the single Update Database button carries the button in the same PR; mirror every merged hotfix into `development`** unless cherry-picked from it. [+](.claude/skills/hotfix-deploy/SKILL.md#step-3b--update-database-button)
 - **🚨 Dependabot PRs: green CI isn't enough;** triage with the dependabot-triage skill. [+](.claude/skills/dependabot-triage/SKILL.md)
-- **🚨 After applying a CodeRabbit/Codex fix,** verify the getter names exist on the entity. [+](developer_docs/git/pr-review-workflow.md)
-- **🚨 Decline bot suggestions that change design or flow, or use an off-pattern;** reply and resolve. [+](developer_docs/git/pr-review-workflow.md)
+- **🚨 After applying a CodeRabbit/Codex fix,** verify the getter names exist on the entity. **Decline bot suggestions that change design or flow, or use an off-pattern;** reply and resolve. [+](developer_docs/git/pr-review-workflow.md)
 
 ## Reference (read when relevant)
 - Index of deploy, database, inward and wiki docs: [developer_docs/rules/reference-index.md](developer_docs/rules/reference-index.md). Migrations must detect table-name case: [guide](developer_docs/database/migration-development-guide.md)

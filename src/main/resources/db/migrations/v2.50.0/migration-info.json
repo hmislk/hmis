@@ -1,0 +1,18 @@
+{
+  "version": "v2.50.0",
+  "description": "Create the ANALYZEREVENT table for the LIMS analyzer event log (startup, maintenance, blank, wash, shutdown)",
+  "author": "H.K. Damith Deshan",
+  "date": "2026-12-22",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": ["analyzerevent"],
+  "affectedModules": ["LIMS"],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps AnalyzerEvent."
+  ],
+  "migrationSteps": [
+    {"description": "Create ANALYZEREVENT with indexes on (analyzer, event time) and (department, event time)"}
+  ],
+  "rollbackNotes": ["rollback.sql drops the table and deletes every analyzer event record."]
+}

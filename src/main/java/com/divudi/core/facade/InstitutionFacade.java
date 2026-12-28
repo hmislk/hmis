@@ -249,8 +249,7 @@ public class InstitutionFacade extends AbstractFacade<Institution> {
         Object request = context.getExternalContext().getRequest();
         if (request instanceof HttpServletRequest) {
             HttpServletRequest httpRequest = (HttpServletRequest) request;
-            String ip = httpRequest.getHeader("X-Forwarded-For");
-            audit.setIpAddress(ip == null ? httpRequest.getRemoteAddr() : ip);
+            audit.setIpAddress(com.divudi.service.ApiUserAuthenticationService.clientIpOf(httpRequest));
         }
     }
 

@@ -7,9 +7,9 @@ package com.divudi.core.data.lab;
  */
 public enum InvestigationConsumptionUsageType {
     PATIENT_TEST("Patient Test"),
+    QC("QC"),
     REPEAT("Repeat"),
     DILUTION("Dilution"),
-    QC("QC"),
     CALIBRATION("Calibration"),
     BLANK("Blank");
 

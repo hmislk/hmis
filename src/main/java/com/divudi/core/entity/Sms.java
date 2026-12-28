@@ -6,6 +6,7 @@
 package com.divudi.core.entity;
 
 import com.divudi.core.data.MessageType;
+import com.divudi.core.entity.channel.SessionInstance;
 import com.divudi.core.entity.lab.PatientInvestigation;
 import com.divudi.core.entity.lab.PatientReport;
 import java.io.Serializable;
@@ -19,6 +20,7 @@ import javax.persistence.Id;
 import javax.persistence.Lob;
 import javax.persistence.ManyToOne;
 import javax.persistence.Temporal;
+import javax.persistence.Transient;
 
 /**
  *
@@ -52,6 +54,9 @@ public class Sms implements Serializable {
     private MessageType smsType;
     //Sending Properties
     private Boolean sentSuccessfully;
+    /** Not saved. Set by the gateway call: no answer came, so delivery is not known (#27097). */
+    @Transient
+    private boolean deliveryNotKnown;
     private boolean pending;
     @Temporal(javax.persistence.TemporalType.DATE)
     private Date sentAt;
@@ -74,6 +79,14 @@ public class Sms implements Serializable {
     private Department department;
     
     private Boolean sendingFailed;
+
+    /** When a sender claimed this row to send it (#27066); null if never claimed in a batch run. */
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    private Date sendingStartedAt;
+
+    /** Session of a doctor reminder SMS; null for every other SMS. */
+    @ManyToOne
+    private SessionInstance sessionInstance;
 
 
 
@@ -233,6 +246,14 @@ public class Sms implements Serializable {
         this.smsType = smsType;
     }
 
+    public boolean isDeliveryNotKnown() {
+        return deliveryNotKnown;
+    }
+
+    public void setDeliveryNotKnown(boolean deliveryNotKnown) {
+        this.deliveryNotKnown = deliveryNotKnown;
+    }
+
     public Boolean getSentSuccessfully() {
         return sentSuccessfully;
     }
@@ -289,6 +310,14 @@ public class Sms implements Serializable {
         this.otp = otp;
     }
 
+    public SessionInstance getSessionInstance() {
+        return sessionInstance;
+    }
+
+    public void setSessionInstance(SessionInstance sessionInstance) {
+        this.sessionInstance = sessionInstance;
+    }
+
     public Boolean getSendingFailed() {
         return sendingFailed;
     }
@@ -299,4 +328,12 @@ public class Sms implements Serializable {
 
 
 
+
+    public Date getSendingStartedAt() {
+        return sendingStartedAt;
+    }
+
+    public void setSendingStartedAt(Date sendingStartedAt) {
+        this.sendingStartedAt = sendingStartedAt;
+    }
 }

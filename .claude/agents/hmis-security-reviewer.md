@@ -3,8 +3,8 @@ name: hmis-security-reviewer
 description: Read-only threat-model review of a PR diff touching auth, tokens, signed links, REST, privileges or no-login pages. Returns findings to the caller; never posts. Not for style or general bugs.
 tools: Read, Grep, Glob, Bash
 disallowedTools: Edit, Write, NotebookEdit, Agent
-model: sonnet
-effort: high
+model: opus
+effort: medium
 color: red
 skills: security-privileges
 maxTurns: 40

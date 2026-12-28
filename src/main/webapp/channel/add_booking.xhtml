@@ -226,7 +226,7 @@
                                     </div>
 
                                     <div class="row mt-2" style="display: none;">
-                                        <p:dataTable 
+                                        <p:dataTable styleClass="p-datatable-sm" 
                                             class="w-100" 
                                             id="tblAgentBooks"
                                             emptyMessage="No Referance Books"
@@ -410,7 +410,7 @@
                                 <div class="d-flex mt-3 ">
                                     <p:outputLabel value="Time" style="width: 150px;"/>
                                     <p:outputLabel style="width: 50px;"/>
-                                    <p:outputLabel value="#{bookingController.selectedSessionInstance.originatingSession.startingTime}">
+                                    <p:outputLabel value="#{bookingController.selectedSessionInstance.startingTime ne null ? bookingController.selectedSessionInstance.startingTime : bookingController.selectedSessionInstance.originatingSession.startingTime}">
                                         <f:convertDateTime pattern="#{sessionController.applicationPreference.longTimeFormat}" />
                                     </p:outputLabel>
                                 </div>
@@ -435,7 +435,7 @@
 
                                 <p:row class="mt-3">
                                     <p:column colspan="2">
-                                        <p:dataTable value="#{bookingController.filteredSelectedItemFees}" var="i" >
+                                        <p:dataTable styleClass="p-datatable-sm" value="#{bookingController.filteredSelectedItemFees}" var="i" >
                                             <p:column headerText="Name">
                                                 <h:outputLabel value="#{i.name}"/> 
                                             </p:column>

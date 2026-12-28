@@ -92,6 +92,8 @@ import javax.persistence.TemporalType;
 import com.divudi.core.util.CommonFunctions;
 import org.primefaces.model.DefaultStreamedContent;
 import javax.faces.context.FacesContext;
+import javax.faces.context.PartialViewContext;
+import javax.faces.event.PhaseEvent;
 import javax.faces.event.PhaseId;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -274,6 +276,8 @@ public class PatientEncounterController implements Serializable {
     private ClinicalFindingValue encounterMedicalFitnessCertificate;
     private ClinicalFindingValue encounterMedicalCertificate;
     private ClinicalFindingValue encounterReferral;
+    /** The visit that the entries, the document and the selected rows belong to. */
+    private PatientEncounter visitOfEntries;
     private ClinicalFindingValue encounterPrescreption;
     private ClinicalFindingValue encounterPlanOfAction;
     private ClinicalFindingValue encounterInvestigationResult;
@@ -723,6 +727,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a procedure");
             return;
         }
+        takeOpenVisit(encounterProcedure);
         if (encounterProcedure.getId() == null) {
             clinicalFindingValueFacade.create(encounterProcedure);
         } else {
@@ -754,6 +759,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a plan of action");
             return;
         }
+        takeOpenVisit(encounterPlanOfAction);
         if (encounterPlanOfAction.getId() == null) {
             clinicalFindingValueFacade.create(encounterPlanOfAction);
         } else {
@@ -777,6 +783,9 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
+        if (!isDocumentOfOpenVisit()) {
+            return;
+        }
         // Shown unescaped on the visit and card pages: keep formatting only
         encounterReferral.setLobValue(com.divudi.core.util.CardHtmlSanitizer.sanitizeExistingForStorage(encounterReferral.getLobValue()));
         if (encounterReferral.getId() == null) {
@@ -791,6 +800,9 @@ public class PatientEncounterController implements Serializable {
     public void removeEncounterReferral() {
         if (encounterReferral == null) {
             JsfUtil.addErrorMessage("Nothing to save");
+            return;
+        }
+        if (!isDocumentOfOpenVisit()) {
             return;
         }
         encounterReferral.setLobValue(com.divudi.core.util.CardHtmlSanitizer.sanitizeExistingForStorage(encounterReferral.getLobValue()));
@@ -856,17 +868,19 @@ public class PatientEncounterController implements Serializable {
             }
             fileName += "_" + new java.text.SimpleDateFormat("yyyy-MM-dd_HH-mm").format(new Date()) + ".docx";
 
-            // Create StreamedContent
-            ByteArrayInputStream inputStream = new ByteArrayInputStream(outputStream.toByteArray());
+            // Create StreamedContent. Make a new stream for each read,
+            // so that a second read does not get a used stream.
+            byte[] documentBytes = outputStream.toByteArray();
             return DefaultStreamedContent.builder()
                     .name(fileName)
                     .contentType("application/vnd.openxmlformats-officedocument.wordprocessingml.document")
-                    .stream(() -> inputStream)
+                    .stream(() -> new ByteArrayInputStream(documentBytes))
                     .build();
 
         } catch (IOException e) {
+            Logger.getLogger(PatientEncounterController.class.getName())
+                    .log(Level.SEVERE, "Error generating Word document", e);
             JsfUtil.addErrorMessage("Error generating Word document: " + e.getMessage());
-            e.printStackTrace();
             return null;
         }
     }
@@ -884,6 +898,7 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
+        takeOpenVisit(encounterInvestigation);
         if (encounterInvestigation.getId() == null) {
             clinicalFindingValueFacade.create(encounterInvestigation);
         } else {
@@ -906,7 +921,12 @@ public class PatientEncounterController implements Serializable {
 
         patientReportController.setCurrentPtIx(currentPtIx);
         patientReportController.createNewReport(currentPtIx);
-        pf.setPatientReport(patientReportController.getCurrentPatientReport());
+        PatientReport report = patientReportController.getCurrentPatientReport();
+        if (report == null || report.getPatientInvestigation() != currentPtIx) {
+            // No report was made. Do not link the report that was open before.
+            throw new IllegalStateException("No report was made for the test");
+        }
+        pf.setPatientReport(report);
     }
 
     public void addEncounterInvestigationResults() {
@@ -914,29 +934,241 @@ public class PatientEncounterController implements Serializable {
             JsfUtil.addErrorMessage("Please select a visit");
             return;
         }
+        if (isPageOfAnotherVisit()) {
+            // The getter did not keep the values of this page.
+            JsfUtil.addErrorMessage(RESULT_OF_ANOTHER_VISIT);
+            return;
+        }
         if (encounterInvestigationResult == null) {
             JsfUtil.addErrorMessage("Please select a test");
+            return;
+        }
+        if (hasTestOrNote(encounterInvestigationResult) && !isSameVisit(encounterInvestigationResult.getEncounter(), current)) {
+            encounterInvestigationResult = null;
+            JsfUtil.addErrorMessage(RESULT_OF_ANOTHER_VISIT);
             return;
         }
         if (encounterInvestigationResult.getItemValue() == null) {
             JsfUtil.addErrorMessage("Please select an investigation");
             return;
         }
-        if (encounterInvestigationResult.getId() == null) {
-            clinicalFindingValueFacade.create(encounterInvestigationResult);
-        } else {
-            clinicalFindingValueFacade.edit(encounterInvestigationResult);
+        String refusal = resultReportRefusal(encounterInvestigationResult);
+        if (refusal != null) {
+            JsfUtil.addErrorMessage(refusal);
+            return;
         }
-        current.getClinicalFindingValues().add(encounterInvestigationResult);
-        getFacade().edit(current);
 
-        getEncounterFindingValues().add(encounterInvestigationResult);
+        final ClinicalFindingValue result = encounterInvestigationResult;
+        // The same visit can be read from the database again after the page made this entry.
+        takeOpenVisit(result);
+
+        Runnable openReportAgain = patientReportController.keepOpenReport();
+        currentPtIx = null;
+        try {
+            if (result.getId() == null) {
+                clinicalFindingValueFacade.create(result);
+            } else {
+                clinicalFindingValueFacade.edit(result);
+            }
+            createNewResultReport(result);
+            clinicalFindingValueFacade.edit(result);
+            current.getClinicalFindingValues().add(result);
+            getFacade().edit(current);
+        } catch (Exception e) {
+            Logger.getLogger(PatientEncounterController.class.getName())
+                    .log(Level.SEVERE, "Add Test Results failed", e);
+            current.getClinicalFindingValues().removeIf(v -> v == result);
+            boolean allRetired = retireFailedResult(result);
+            openReportAgain.run();
+            // Keep the entries of the user for the next try.
+            encounterInvestigationResult = null;
+            getEncounterInvestigationResult().setItemValue(result.getItemValue());
+            getEncounterInvestigationResult().setLobValue(result.getLobValue());
+            JsfUtil.addErrorMessage(allRetired
+                    ? "The report could not be made, so the test result was not added. Please try again."
+                    : "The result was not added completely. Open the visit again and check the list before you try again.");
+            return;
+        }
+
+        getEncounterFindingValues().add(result);
         setEncounterInvestigationResults(fillEncounterInvestigationResults(current));
-        createNewResultReport(encounterInvestigationResult);
-        clinicalFindingValueFacade.edit(encounterInvestigationResult);
         encounterInvestigationResult = null;
         JsfUtil.addSuccessMessage("Investigation Report added");
 
+    }
+
+    private static final String RESULT_OF_ANOTHER_VISIT = "The test and the note were entered for another visit. "
+            + "They were removed and nothing was saved. Please open the visit again and enter them again.";
+    /** Name of the page attribute that holds the id of the visit on the page. */
+    private static final String VISIT_OF_PAGE = "patientEncounterController.visitOfPage";
+    private static final String PAGE_OF_ANOTHER_VISIT = "Nothing was saved. This page was opened for another visit. "
+            + "Open that visit again and enter the values again.";
+    /** The form of the visit page, and its message area. */
+    private static final String VISIT_FORM = "formImage";
+    private static final String VISIT_FORM_MESSAGES = VISIT_FORM + ":msg";
+
+    /**
+     * The visit page calls this before each phase. A click in an old browser
+     * tab of another visit stops here, before the values of the page go into
+     * the open visit. So no value is taken over and no action runs.
+     */
+    public void checkVisitOfPage(PhaseEvent event) {
+        getCurrent();
+        if (event.getPhaseId() == PhaseId.RENDER_RESPONSE) {
+            rememberVisitOfPage();
+            return;
+        }
+        FacesContext context = event.getFacesContext();
+        if (event.getPhaseId() != PhaseId.APPLY_REQUEST_VALUES || !isVisitFormSubmitted(context)) {
+            return;
+        }
+        if (context.getViewRoot().getAttributes().containsKey(VISIT_OF_PAGE) && !isPageOfAnotherVisit()) {
+            return;
+        }
+        // First, because JSF goes on with the click when this method fails later.
+        context.renderResponse();
+        JsfUtil.addErrorMessage(PAGE_OF_ANOTHER_VISIT);
+        context.validationFailed();
+        PartialViewContext partial = context.getPartialViewContext();
+        if (partial != null && partial.isPartialRequest()) {
+            // The page keeps its content. Only the message is drawn, so that no part of the open visit shows in it.
+            partial.getRenderIds().clear();
+            partial.getRenderIds().add(VISIT_FORM_MESSAGES);
+        }
+    }
+
+    /** The menu of the template has its own form. It must work in an old browser tab too. */
+    private static boolean isVisitFormSubmitted(FacesContext context) {
+        Map<String, String> parameters = context.getExternalContext().getRequestParameterMap();
+        String source = parameters.get("javax.faces.source");
+        return parameters.containsKey(VISIT_FORM) || (source != null && source.startsWith(VISIT_FORM + ":"));
+    }
+
+    /**
+     * The open visit is in the session, so a browser tab can still show visit A
+     * after visit B is opened in another tab. Each page keeps the id of its
+     * visit in its own saved state. A partial update does not change the id,
+     * because the page then still shows the patient of visit A.
+     */
+    private void rememberVisitOfPage() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null || context.getViewRoot() == null || context.getCurrentPhaseId() != PhaseId.RENDER_RESPONSE) {
+            return;
+        }
+        PartialViewContext partial = context.getPartialViewContext();
+        if (partial != null && partial.isPartialRequest() && !partial.isRenderAll()) {
+            return;
+        }
+        context.getViewRoot().getAttributes().put(VISIT_OF_PAGE, current.getId() == null ? keyOfUnsavedVisit() : current.getId());
+    }
+
+    /** A visit that is not saved has no id. The object stays the same when it is saved. */
+    private String keyOfUnsavedVisit() {
+        return "unsaved " + System.identityHashCode(current);
+    }
+
+    /**
+     * True when the submitted page shows a visit that is not the open one.
+     */
+    private boolean isPageOfAnotherVisit() {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null || context.getViewRoot() == null) {
+            return false;
+        }
+        Object visitOfPage = context.getViewRoot().getAttributes().get(VISIT_OF_PAGE);
+        return visitOfPage != null && !visitOfPage.equals(current.getId()) && !visitOfPage.equals(keyOfUnsavedVisit());
+    }
+
+    private static boolean hasTestOrNote(ClinicalFindingValue result) {
+        return result.getItemValue() != null
+                || (result.getLobValue() != null && !result.getLobValue().trim().isEmpty());
+    }
+
+    /**
+     * Two visits that are not saved have no id, so they are the same only when
+     * they are the same object.
+     */
+    private static boolean isSameVisit(PatientEncounter a, PatientEncounter b) {
+        return a == b || (a != null && b != null && a.getId() != null && a.getId().equals(b.getId()));
+    }
+
+    /**
+     * Checks what a report needs before anything is saved.
+     *
+     * @return the message for the user, or null when the report can be made
+     */
+    private String resultReportRefusal(ClinicalFindingValue result) {
+        if (current.getId() == null) {
+            return "Please save the visit first";
+        }
+        Patient patient = current.getPatient();
+        if (patient == null || patient.getId() == null || patient.getPerson() == null) {
+            return "The visit has no saved patient";
+        }
+        // The same rule and messages as for a new report on the Laboratory Dashboard.
+        Patient storedPatient = getPatientFacade().findWithoutCache(patient.getId());
+        if (storedPatient == null || storedPatient.getPerson() == null) {
+            return "The visit has no saved patient";
+        }
+        if (storedPatient.getPerson().getDob() == null) {
+            return "Patient Age is Invalid or Missing";
+        }
+        if (storedPatient.getPerson().getSex() == null) {
+            return "Patient Gender is Invalid or Missing";
+        }
+        if (!(result.getItemValue() instanceof Investigation)) {
+            return "Please select an investigation";
+        }
+        Item reportedAs = result.getItemValue().getReportedAs();
+        if (reportedAs != null && !(reportedAs instanceof Investigation)) {
+            return "The report format of this test is not an investigation. Please correct the test.";
+        }
+        return null;
+    }
+
+    /**
+     * Retires what a failed "Add Test Results" saved, so that no active
+     * investigation stays without a report. Each step is tried even when
+     * another one fails.
+     *
+     * @return false when a step failed, so that something can still be active
+     */
+    private boolean retireFailedResult(ClinicalFindingValue result) {
+        boolean allRetired = true;
+        final String comments = "The report could not be made";
+        final PatientInvestigation failedPtIx = currentPtIx;
+        currentPtIx = null;
+        if (failedPtIx != null && failedPtIx.getId() != null) {
+            try {
+                failedPtIx.setRetired(true);
+                failedPtIx.setRetiredAt(new Date());
+                failedPtIx.setRetirer(sessionController.getLoggedUser());
+                failedPtIx.setRetireComments(comments);
+                getPiFacade().edit(failedPtIx);
+            } catch (Exception e) {
+                allRetired = false;
+                Logger.getLogger(PatientEncounterController.class.getName())
+                        .log(Level.SEVERE, "Could not retire the investigation of a failed test result", e);
+            }
+            try {
+                patientReportController.retireReportsOfInvestigation(failedPtIx, comments);
+            } catch (Exception e) {
+                allRetired = false;
+                Logger.getLogger(PatientEncounterController.class.getName())
+                        .log(Level.SEVERE, "Could not retire the report of a failed test result", e);
+            }
+        }
+        if (result.getId() != null) {
+            try {
+                result.setRetired(true);
+                clinicalFindingValueFacade.edit(result);
+            } catch (Exception e) {
+                allRetired = false;
+                Logger.getLogger(PatientEncounterController.class.getName())
+                        .log(Level.SEVERE, "Could not retire a failed test result", e);
+            }
+        }
+        return allRetired;
     }
 
     public PatientInvestigation createPatientInvestigation(ClinicalFindingValue pf) {
@@ -1818,7 +2050,52 @@ public class PatientEncounterController implements Serializable {
         }
     }
 
+    /** The empty entry can be made before the visit is opened, so it takes the open visit when it is saved. */
+    private void takeOpenVisit(ClinicalFindingValue entry) {
+        entry.setEncounter(current);
+        entry.setPatient(current.getPatient());
+        entry.setPerson(current.getPatient() == null ? null : current.getPatient().getPerson());
+    }
+
+    /** Entries that are not saved, the document and the selected rows do not go from one visit to the next. */
+    private void forgetEntriesOfOtherVisit(PatientEncounter visit) {
+        if (isSameVisit(visit, visitOfEntries)) {
+            return;
+        }
+        visitOfEntries = visit;
+        encounterInvestigation = null;
+        encounterProcedure = null;
+        encounterMedicine = null;
+        encounterImage = null;
+        encounterReferral = null;
+        encounterPrescreption = null;
+        patientAllergy = null;
+        patientMedicine = null;
+        patientDiagnosis = null;
+        diagnosis = null;
+        diagnosisComments = "";
+        removingCfv = null;
+        removingClinicalFindingValue = null;
+        encounterPlanOfAction = null;
+        encounterInvestigationResult = null;
+        patientProcedure = null;
+        referralInstitution = null;
+        referralDoctor = null;
+        bmiWeightData = new ArrayList<>();
+        investigationChartData = new ArrayList<>();
+        selectedInvestigationItem = null;
+    }
+
+    private boolean isDocumentOfOpenVisit() {
+        if (isSameVisit(encounterReferral.getEncounter(), current)) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("This document belongs to another visit. Select the document again.");
+        return false;
+    }
+
     public void fillCurrentEncounterLists(PatientEncounter encounter) {
+        forgetEntriesOfOtherVisit(encounter);
         encounterFindingValues = fillCurrentEncounterFindingValues(encounter, null);
         encounterMedicines = fillEncounterMedicines(encounter);
         encounterInvestigations = fillEncounterInvestigations(encounter);
@@ -3337,7 +3614,12 @@ public class PatientEncounterController implements Serializable {
     }
 
     public void setCurrent(PatientEncounter current) {
+        if (!isSameVisit(this.current, current)) {
+            // A test or a note of one patient must not go to another patient.
+            encounterInvestigationResult = null;
+        }
         this.current = current;
+        forgetEntriesOfOtherVisit(current);
     }
 
     public void delete() {
@@ -3353,7 +3635,7 @@ public class PatientEncounterController implements Serializable {
         }
         recreateModel();
         getItems();
-        current = null;
+        setCurrent(null);
         getCurrent();
     }
 
@@ -3864,14 +4146,18 @@ public class PatientEncounterController implements Serializable {
     }
 
     private List<ClinicalFindingValue> fillEncounterPrescreptions(PatientEncounter encounter) {
-        List<ClinicalFindingValue> vs = new ArrayList<>();
         if (encounterFindingValues == null) {
             encounterFindingValues = fillEncounterFindingValues(encounter);
         }
         if (encounterFindingValues == null) {
             encounterFindingValues = new ArrayList<>();
         }
-        for (ClinicalFindingValue v : encounterFindingValues) {
+        return findPrescriptions(encounterFindingValues);
+    }
+
+    static List<ClinicalFindingValue> findPrescriptions(List<ClinicalFindingValue> entries) {
+        List<ClinicalFindingValue> vs = new ArrayList<>();
+        for (ClinicalFindingValue v : entries) {
             if (v == null) {
                 continue;
             }
@@ -4224,6 +4510,12 @@ public class PatientEncounterController implements Serializable {
     }
 
     public ClinicalFindingValue getEncounterInvestigationResult() {
+        getCurrent();
+        rememberVisitOfPage();
+        if (isPageOfAnotherVisit()) {
+            // Do not put the values of an old browser tab into the entry of the open visit.
+            return new ClinicalFindingValue();
+        }
         if (encounterInvestigationResult == null) {
             encounterInvestigationResult = new ClinicalFindingValue();
             encounterInvestigationResult.setEncounter(current);

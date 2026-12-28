@@ -4,7 +4,7 @@ Detail for the database rule in the root CLAUDE.md.
 
 ## No ask needed
 
-1. Production READ. A member reads a production database without asking the user, only when the login is SELECT-only by database grant.
+1. Any read. A member reads a production database (and any other read in [autonomy tiers](../process/autonomy-tiers.md)) without asking the user, only with a login that is SELECT-only by database grant. If you have no SELECT-only login, do not read; tell the team.
 2. QA and local databases. A member reads without a guard. A member writes and deletes without asking the user, but only through `db-guard`. This includes test-data cleanup.
 
 ## Production reads
@@ -33,4 +33,4 @@ Detail for the database rule in the root CLAUDE.md.
 6. After a block or a denial, stop and tell the user. Never relay the action through another member.
 7. Never write test data to production.
 
-Related: [Playwright workflow, section 15a](../testing/playwright-e2e-workflow.md), [local test logins](../testing/local-test-logins.md).
+Related: [autonomy tiers](../process/autonomy-tiers.md), [Playwright workflow, section 15a](../testing/playwright-e2e-workflow.md), [local test logins](../testing/local-test-logins.md).

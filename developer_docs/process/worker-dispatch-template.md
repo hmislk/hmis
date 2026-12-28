@@ -2,6 +2,8 @@
 
 Use this when a session hands work to a worker session or subagent, especially anything that writes to git. Paste it at the top of the worker prompt and fill in the task.
 
+**Model and effort.** For hard development or bug finding, dispatch `hmis-worker` or `java-backend-developer` with `model: opus` and `effort: low`. Set both values in the call. Hard means money, stock or bill logic, concurrency, or a bug with an unknown cause. Simple work keeps the agent's default (`sonnet`).
+
 ```
 Read <repo>/CLAUDE.md and the docs it links for this task BEFORE touching anything.
 Follow every 🚨 rule in it. Hard rules, restated:

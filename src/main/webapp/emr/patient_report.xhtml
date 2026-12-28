@@ -51,18 +51,20 @@
 
                         </p:tooltip>
 
-                        <div class="w-100 my-1" >
-                            <p:outputLabel value="Report Format" class="my-1"></p:outputLabel>
-                            <p:selectOneMenu  id="mnuCat" value="#{patientReportController.currentPatientReport.reportFormat}"  style="width: 300px!important;">
-                                <f:selectItems  value="#{reportFormatController.items}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
-                                <f:ajax event="change" execute="mnuCat" render=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}" />
-                            </p:selectOneMenu>
-                            <div class="justify-content-end" style="float: right;">
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 my-1" >
+                            <div class="d-flex align-items-center gap-2">
+                                <p:outputLabel value="Report Format" for="mnuCat"></p:outputLabel>
+                                <p:selectOneMenu  id="mnuCat" value="#{patientReportController.currentPatientReport.reportFormat}"  style="width: 300px!important;">
+                                    <f:selectItems  value="#{reportFormatController.items}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
+                                    <f:ajax event="change" execute="mnuCat" render=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="d-flex flex-wrap gap-2">
                                 <p:commandButton 
                                     rendered="#{webUserController.hasPrivilege('LabDataentry') eq true and patientReportController.currentPatientReport.approved ne true}"  
                                     value="Save" 
                                     icon="fa-solid fa-floppy-disk"
-                                    class="mx-1 ui-button-warning"
+                                    class="ui-button-warning"
                                     action="#{patientReportController.savePatientReport()}" ajax="false"   >
                                 </p:commandButton>
                                 <p:commandButton 
@@ -75,7 +77,7 @@
                                 </p:commandButton>
                                 <p:commandButton 
                                     id="btnApprove"  
-                                    class="mx-1 ui-button-success"
+                                    class="ui-button-success"
                                     icon="fa-solid fa-check"
                                     disabled ="#{!(webUserController.hasPrivilege('LabAutherizing') eq true and patientReportController.currentPatientReport.dataEntered eq true)}"   
                                     value="Approve" 
@@ -87,13 +89,13 @@
                                     disabled ="#{!(webUserController.hasPrivilege('LabDeAutherizing') eq true and patientReportController.currentPatientReport.approved eq true)}"   
                                     value="Cancel Approval"
                                     icon="fa-solid fa-times"
-                                    class="mx-1 ui-button-danger"
+                                    class="ui-button-danger"
                                     action="#{patientReportController.reverseApprovalOfPatientReport()}" ajax="false"   >
                                 </p:commandButton>
                                 <p:commandButton   
                                     ajax="false" 
                                     icon="fa-solid fa-print"
-                                    class="mx-1 ui-button-info"
+                                    class="ui-button-info"
                                     value="Print" 
                                     disabled="#{!patientReportController.currentPatientReport.approved or userPreferenceController.userPreference.canPrintWithoutPermission}"
                                     actionListener="#{patientReportController.printPatientReport()}">
@@ -102,8 +104,6 @@
                                 <p:commandButton 
                                     value="Back to EMR" 
                                     icon="fa-solid fa-arrow-left"
-                                    style="float: right;"
-                                    class="mx-1"
                                     action="/emr/opd_visit" ajax="false">
                                 </p:commandButton>
 
@@ -136,8 +136,12 @@
                                                     </p:selectOneMenu>
                                                     <p:inputText id="txtValDbl" autocomplete="off" value="#{pvv.doubleValue}" validatorMessage="Entered value not valid. Please recheck." converterMessage="Entered value not valid. Please recheck."
                                                                  rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" disabled="#{patientReportController.currentPatientReport.approved}">
-                                                        <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
+                                                        <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update="txtValDblText"></p:ajax>
                                                     </p:inputText>
+                                                    <h:panelGroup id="txtValDblText" rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" >
+                                                        <!-- Result with no number, for example "&lt;2.3": read only, a typed number replaces it -->
+                                                        <h:outputText value="#{pvv.textWithoutNumber}" styleClass="mx-2" title="Text result, no number" />
+                                                    </h:panelGroup>
                                                     <p:inputTextarea  value="#{pvv.lobValue}" queryDelay="0" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                       rendered="#{pvv.investigationItem.ixItemValueType eq 'Memo'}" >
                                                         <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}"></p:ajax>
@@ -455,7 +459,8 @@
                                     </ui:repeat>
                                     <ui:repeat  value="#{patientReportController.pageOneItemValues}" var="prv" >
                                         <div style="#{prv.investigationItem.cssStyle}; position:absolute;">
-                                            <h:outputLabel value="#{prv.displayValue}"  rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired eq false}"   escape="false" />
+                                            <h:outputLabel value="#{prv.displayValue}"  rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired eq false and empty prv.textWithoutNumber}"   escape="false" />
+                                            <h:outputLabel value="#{prv.textWithoutNumber}" rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired eq false and not empty prv.textWithoutNumber}" />
                                         </div>
                                     </ui:repeat>
                                     <ui:repeat  value="#{patientReportController.pageOneItemValues}" var="prv" >
