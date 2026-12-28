@@ -1075,6 +1075,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         // An unsaved allergy left from the previous patient must not be saved for the baby.
         patientAllergies = null;
         currentPatientAllergy = null;
+        encounterCreditCompanies = new ArrayList<>();
+        encounterCreditCompany = new EncounterCreditCompany();
         yearMonthDay = null;
         getPatient();
         // A baby registered from the mother's admission profile is a newborn. The
@@ -1155,6 +1157,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         bhtText = "";
         String outcome = navigateToAddBabyAdmission();
         if (outcome == null || outcome.isEmpty()) {
+            FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
             return navigateCancelBabyAdmission();
         }
         return outcome;
