@@ -458,7 +458,7 @@
                                                             <h:outputText styleClass="fas fa-pills"/>
                                                             <p:outputLabel class="mx-4" value="Medicines" />
                                                         </div>
-                                                        <p:commandButton value="Refill" title="Refill medicines from the last visit" process="@this" class='ui-button-warning' icon='fas fa-fill' update="#{p:resolveFirstComponentWithId('medicines',view).clientId} #{p:resolveFirstComponentWithId('msg',view).clientId}" action="#{patientEncounterController.fillMedicines(patientEncounterController.current.patient)}"/>
+                                                        <p:commandButton value="Refill" title="Refill medicines from Patient Profile" process="@this" class='ui-button-warning' icon='fas fa-fill' update="#{p:resolveFirstComponentWithId('medicines',view).clientId} #{p:resolveFirstComponentWithId('msg',view).clientId}" action="#{patientEncounterController.fillMedicines(patientEncounterController.current.patient)}"/>
                                                     </div>
                                                 </f:facet>
                                                 <div class="container-fluid m-0 p-0 w-100">

@@ -1537,24 +1537,47 @@ public class PatientEncounterController implements Serializable {
                 continue;
             }
 
-            cli.setEncounter(current);
-            cli.setClinicalFindingValueType(ClinicalFindingValueType.VisitMedicine);
-            if (cli.getPrescription().getId() == null) {
-                prescriptionFacade.create(cli.getPrescription());
-            } else {
-                prescriptionFacade.edit(cli.getPrescription());
-            }
-            if (cli.getId() == null) {
-                clinicalFindingValueFacade.create(cli);
-            } else {
-                clinicalFindingValueFacade.edit(cli);
-            }
-            getEncounterFindingValues().add(cli);
-            encounterMedicines.add(cli);
+            Prescription copiedPrescription = copyPrescriptionForVisit(cli.getPrescription());
+            prescriptionFacade.create(copiedPrescription);
 
+            ClinicalFindingValue visitMedicine = new ClinicalFindingValue();
+            visitMedicine.setEncounter(current);
+            visitMedicine.setClinicalFindingValueType(ClinicalFindingValueType.VisitMedicine);
+            visitMedicine.setOrderNo(cli.getOrderNo());
+            visitMedicine.setPrescription(copiedPrescription);
+            clinicalFindingValueFacade.create(visitMedicine);
+
+            getEncounterFindingValues().add(visitMedicine);
+            encounterMedicines.add(visitMedicine);
         }
         refreshIssuableSuggestions();
         updateOrGeneratePrescription();
+    }
+
+    private Prescription copyPrescriptionForVisit(Prescription source) {
+        Prescription copy = new Prescription();
+        if (source == null) {
+            return copy;
+        }
+        copy.setItem(source.getItem());
+        copy.setCategory(source.getCategory());
+        copy.setDose(source.getDose());
+        copy.setDoseUnit(source.getDoseUnit());
+        copy.setFrequencyUnit(source.getFrequencyUnit());
+        copy.setDuration(source.getDuration());
+        copy.setDurationUnit(source.getDurationUnit());
+        copy.setIssue(source.getIssue());
+        copy.setIssueUnit(source.getIssueUnit());
+        copy.setIndoor(source.isIndoor());
+        copy.setOrderNo(source.getOrderNo());
+        copy.setComment(source.getComment());
+        copy.setRoute(source.getRoute());
+        copy.setPriority(source.getPriority());
+        copy.setPrn(source.isPrn());
+        copy.setPrnIndication(source.getPrnIndication());
+        copy.setPrescribedFrom(source.getPrescribedFrom());
+        copy.setPrescribedTo(source.getPrescribedTo());
+        return copy;
     }
 
     /**
@@ -2585,7 +2608,7 @@ public class PatientEncounterController implements Serializable {
         updateOrGeneratePrescription();
     }
 
-    private void updateOrGeneratePrescription() {
+    void updateOrGeneratePrescription() {
         if (userDocumentTemplates == null) {
             return;
         }
