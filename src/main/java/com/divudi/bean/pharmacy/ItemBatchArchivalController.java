@@ -142,8 +142,7 @@ public class ItemBatchArchivalController implements Serializable {
                 ArchiveResult result = archivalService.archive(cutoffDate, batchSize, maxBatches, true);
                 tracker.start(result.getCandidateCount(), 0);
                 tracker.finish(result);
-                JsfUtil.addSuccessMessage("Dry run: " + result.getCandidateCount()
-                        + " ItemBatch row(s) would be archived");
+                JsfUtil.addSuccessMessage(result.getMessage());
             } else {
                 liveRunRequestedAt = new Date();
                 archivalService.archiveAsync(cutoffDate, batchSize, maxBatches);

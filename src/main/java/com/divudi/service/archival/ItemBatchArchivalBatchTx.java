@@ -26,7 +26,8 @@ import javax.persistence.Query;
  * archive fallback column on the referencing table (such as
  * {@code PHARMACEUTICALBILLITEM.STOCK_ID}, {@code STAFFSTOCK_ID},
  * {@code USERSTOCK.STOCK_ID}, external {@code STOCK.PARENTSTOCK_ID},
- * {@code STOCKHISTORY.ITEMBATCH_ID}, {@code PRICE.ITEMBATCH_ID}, or
+ * {@code STOCKHISTORY.ITEMBATCH_ID}, {@code STOCKHISTORYARCHIVE.ITEMBATCH_ID},
+ * {@code PRICE.ITEMBATCH_ID}, or
  * {@code MEDICATIONADMINISTRATIONRECORD.ITEMBATCH_ID}) so deletion never fails
  * with MySQL error 1451 and rolls back unblocked rows in the same slice:
  *
@@ -64,6 +65,7 @@ public class ItemBatchArchivalBatchTx {
         final String medAdminTable;
         final String itemBatchCols;
         final String stockCols;
+        final String stockHistoryArchiveTable;
 
         public ArchivalSchema(
                 String itemBatchTable, String itemBatchArchive,
@@ -73,6 +75,21 @@ public class ItemBatchArchivalBatchTx {
                 String userStockTable, String stockHistoryTable,
                 String priceTable, String medAdminTable,
                 String itemBatchCols, String stockCols) {
+            this(itemBatchTable, itemBatchArchive, stockTable, stockArchive, pbiTable,
+                    hasStaffStockColumn, hasParentStockColumn,
+                    userStockTable, stockHistoryTable, priceTable, medAdminTable,
+                    itemBatchCols, stockCols, null);
+        }
+
+        public ArchivalSchema(
+                String itemBatchTable, String itemBatchArchive,
+                String stockTable, String stockArchive,
+                String pbiTable,
+                boolean hasStaffStockColumn, boolean hasParentStockColumn,
+                String userStockTable, String stockHistoryTable,
+                String priceTable, String medAdminTable,
+                String itemBatchCols, String stockCols,
+                String stockHistoryArchiveTable) {
             this.itemBatchTable = itemBatchTable;
             this.itemBatchArchive = itemBatchArchive;
             this.stockTable = stockTable;
@@ -86,6 +103,7 @@ public class ItemBatchArchivalBatchTx {
             this.medAdminTable = medAdminTable;
             this.itemBatchCols = itemBatchCols;
             this.stockCols = stockCols;
+            this.stockHistoryArchiveTable = stockHistoryArchiveTable;
         }
     }
 
@@ -321,6 +339,7 @@ public class ItemBatchArchivalBatchTx {
             ArchivalSchema schema, String placeholders, List<Long> ids) {
         Set<Long> blocked = new LinkedHashSet<>();
         addDirectBatchReferencers(blocked, schema.stockHistoryTable, placeholders, ids);
+        addDirectBatchReferencers(blocked, schema.stockHistoryArchiveTable, placeholders, ids);
         addDirectBatchReferencers(blocked, schema.priceTable, placeholders, ids);
         addDirectBatchReferencers(blocked, schema.medAdminTable, placeholders, ids);
         return blocked;
@@ -337,7 +356,11 @@ public class ItemBatchArchivalBatchTx {
                 ids));
     }
 
-    private static String buildStep1Guards(ArchivalSchema schema) {
+    /**
+     * The NOT EXISTS checks against the unaliased ITEMBATCH table. Shared by
+     * Step 1 and by the service's candidate and count queries.
+     */
+    static String buildStep1Guards(ArchivalSchema schema) {
         StringBuilder sb = new StringBuilder();
         sb.append(" AND NOT EXISTS (SELECT 1 FROM ").append(schema.itemBatchArchive)
                 .append(" iba WHERE iba.ID = ").append(schema.itemBatchTable).append(".ID)");
@@ -365,6 +388,7 @@ public class ItemBatchArchivalBatchTx {
                     .append(" AND (child.ITEMBATCH_ID IS NULL OR child.ITEMBATCH_ID <> parent.ITEMBATCH_ID))");
         }
         appendBatchTableGuard(sb, schema.itemBatchTable, schema.stockHistoryTable);
+        appendBatchTableGuard(sb, schema.itemBatchTable, schema.stockHistoryArchiveTable);
         appendBatchTableGuard(sb, schema.itemBatchTable, schema.priceTable);
         appendBatchTableGuard(sb, schema.itemBatchTable, schema.medAdminTable);
         return sb.toString();

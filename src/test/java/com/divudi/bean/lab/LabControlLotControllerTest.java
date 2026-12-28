@@ -37,6 +37,9 @@ public class LabControlLotControllerTest {
     private final RecordingFacesContext faces = new RecordingFacesContext();
     private final List<String> scripts = new ArrayList<>();
     private final List<String> calls = new ArrayList<>();
+    private final List<String> retireStates = new ArrayList<>();
+    private final List<DepartmentMachine> completedFor = new ArrayList<>();
+    private final List<DepartmentMachine> offeredAnalyzers = new ArrayList<>();
     private final Map<Long, LabControlLot> lots = new HashMap<>();
     private final Map<Long, LabControlTarget> targets = new HashMap<>();
     private final DepartmentMachine analyzer = new DepartmentMachine();
@@ -103,8 +106,14 @@ public class LabControlLotControllerTest {
         }
 
         @Override
-        public List<DepartmentMachine> findDepartmentAnalyzers() {
+        public List<String> findTestCodes(DepartmentMachine da, String query) {
+            completedFor.add(da);
             return new ArrayList<>();
+        }
+
+        @Override
+        public List<DepartmentMachine> findDepartmentAnalyzers() {
+            return new ArrayList<>(offeredAnalyzers);
         }
 
         @Override
@@ -129,7 +138,8 @@ public class LabControlLotControllerTest {
         }
 
         @Override
-        public void retireLot(Long id, String reason, WebUser user) {
+        public void retireLot(Long id, String openedState, String reason, WebUser user) {
+            retireStates.add(openedState);
             calls.add("retireLot " + id + " " + reason);
         }
 
@@ -140,7 +150,8 @@ public class LabControlLotControllerTest {
         }
 
         @Override
-        public void retireMaterial(Long id, String reason, WebUser user) {
+        public void retireMaterial(Long id, String openedState, String reason, WebUser user) {
+            retireStates.add(openedState);
             calls.add("retireMaterial " + id + " " + reason);
         }
 
@@ -859,5 +870,159 @@ public class LabControlLotControllerTest {
         c.save();
         c.retire();
         assertEquals(Arrays.asList("saveMaterial 1 Serum", "retireMaterial 1 newer"), calls);
+    }
+
+    // The posted key decides the first read of a request (#27249)
+
+    @Test
+    public void aRenderAfterAValidationErrorDoesNotFollowTheNewerTab() {
+        post(10L, null);
+        controller.openTargets();
+        controller.prepareAddLot();
+        controller.prepareAddTarget();
+        controller.prepareRetireLot();
+        String oldLot = controller.getLotKey();
+        String oldTarget = controller.getTargetKey();
+        String oldRetire = controller.getRetireKey();
+        newRequest();
+        // The newer tab opens a change of a planned target, and the retire of a lot.
+        post(10L, 102L);
+        controller.prepareChangeTarget();
+        post(20L, null);
+        controller.prepareAddLot();
+        controller.prepareRetireLot();
+        LabControlLot newerLot = controller.getDraftLot();
+        assertTrue(controller.isDraftTargetChange());
+        assertTrue(controller.isDraftTargetChangePlanned());
+        String newerLotKey = controller.getLotKey();
+        newRequest();
+
+        // The old tab fails validation: no key is set, and the first read is the render.
+        faces.requestParameters.put("frmLotDialog:hidLotKey", oldLot);
+        faces.requestParameters.put("frmTargetDialog:hidTargetKey", oldTarget);
+        faces.requestParameters.put("frmRetireDialog:hidRetireKey", oldRetire);
+        assertNotNull(controller.getDraftLot());
+        assertNotSame(newerLot, controller.getDraftLot());
+        assertNotNull(controller.getDraftTarget());
+        assertFalse(controller.isDraftTargetChange());
+        assertFalse(controller.isDraftTargetChangePlanned());
+        assertNull(controller.getRetireLot());
+        assertNull(controller.getRetiringTarget());
+
+        // A request with the key of the open window reads that window.
+        newRequest();
+        faces.requestParameters.put("frmLotDialog:hidLotKey", newerLotKey);
+        assertSame(newerLot, controller.getDraftLot());
+    }
+
+    @Test
+    public void aMaterialRenderAfterAValidationErrorDoesNotFollowTheNewerTab() {
+        LabControlMaterialController c = new LabControlMaterialController();
+        c.labControlService = service;
+        c.webUserController = controller.webUserController;
+        c.sessionController = controller.sessionController;
+        faces.requestParameters.put("recordId", "1");
+        c.prepareEdit();
+        c.prepareRetire();
+        String oldTab = c.getDraftKey();
+        String oldRetire = c.getRetireKey();
+        c.prepareEdit();
+        c.prepareRetire();
+        LabControlMaterial newer = c.getDraft();
+        newRequest();
+        faces.requestParameters.put("frmMaterialDialog:hidMaterialKey", oldTab);
+        faces.requestParameters.put("frmRetireDialog:hidRetireKey", oldRetire);
+        assertNotNull(c.getDraft());
+        assertNotSame(newer, c.getDraft());
+        assertNull(c.getRetiring());
+    }
+
+    /**
+     * The autocomplete runs its method when the request values are read, before
+     * JSF writes the posted values into the window. So only the request
+     * parameters are set here.
+     */
+    private List<DepartmentMachine> completeWithPosted(String key, String postedAnalyzer) {
+        completedFor.clear();
+        faces.requestParameters.put("frmTargetDialog:hidTargetKey", key);
+        if (postedAnalyzer != null) {
+            faces.requestParameters.put("frmTargetDialog:cmbAnalyzer_input", postedAnalyzer);
+        }
+        controller.completeTestCodes("g");
+        return new ArrayList<>(completedFor);
+    }
+
+    private DepartmentMachine offeredAnalyzer(long id) {
+        DepartmentMachine da = new DepartmentMachine();
+        da.setId(id);
+        offeredAnalyzers.add(da);
+        return da;
+    }
+
+    @Test
+    public void theCompletionOfAnOldTabUsesTheAnalyzerThatItPosts() {
+        DepartmentMachine a = offeredAnalyzer(7L);
+        DepartmentMachine b = offeredAnalyzer(8L);
+        post(10L, null);
+        controller.openTargets();
+        controller.prepareAddTarget();
+        String oldTab = controller.getTargetKey();
+        newRequest();
+        post(10L, null);
+        controller.prepareAddTarget();
+        controller.getDraftTarget().setDepartmentAnalyzer(b);
+        newRequest();
+
+        assertEquals(Arrays.asList(a), completeWithPosted(oldTab, "7"));
+        // An analyzer that the page did not offer, or no analyzer selected
+        assertEquals(Arrays.asList((DepartmentMachine) null), completeWithPosted(oldTab, "99"));
+        assertEquals(Arrays.asList((DepartmentMachine) null), completeWithPosted(oldTab, ""));
+        assertEquals(Arrays.asList((DepartmentMachine) null), completeWithPosted(oldTab, "abc"));
+    }
+
+    @Test
+    public void theCompletionOfTheOpenWindowUsesTheDraftWhenNothingIsPosted() {
+        DepartmentMachine a = offeredAnalyzer(7L);
+        post(10L, null);
+        controller.openTargets();
+        controller.prepareAddTarget();
+        controller.getDraftTarget().setDepartmentAnalyzer(a);
+        String openKey = controller.getTargetKey();
+        newRequest();
+        faces.requestParameters.put("frmTargetDialog:hidTargetKey", openKey);
+        controller.completeTestCodes("g");
+        assertEquals(Arrays.asList(a), completedFor);
+    }
+
+    @Test
+    public void aRetireGivesTheStateOfTheRecordWhenItWasOpened() {
+        post(20L, null);
+        serviceState = "state when opened";
+        controller.prepareRetireLot();
+        String key = controller.getRetireKey();
+        newRequest();
+        serviceState = "state later";
+        controller.setRetireKey(key);
+        controller.setRetireReason("Finished");
+        controller.retire();
+        assertEquals(Arrays.asList("state when opened"), retireStates);
+    }
+
+    @Test
+    public void aMaterialRetireGivesTheStateOfTheRecordWhenItWasOpened() {
+        LabControlMaterialController c = new LabControlMaterialController();
+        c.labControlService = service;
+        c.webUserController = controller.webUserController;
+        c.sessionController = controller.sessionController;
+        faces.requestParameters.put("recordId", "1");
+        serviceState = "state when opened";
+        c.prepareRetire();
+        String key = c.getRetireKey();
+        newRequest();
+        serviceState = "state later";
+        c.setRetireKey(key);
+        c.setRetireReason("Not used");
+        c.retire();
+        assertEquals(Arrays.asList("state when opened"), retireStates);
     }
 }

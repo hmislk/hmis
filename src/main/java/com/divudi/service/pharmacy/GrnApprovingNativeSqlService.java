@@ -94,14 +94,17 @@ public class GrnApprovingNativeSqlService {
         // BILLTYPEATOMIC rather than gating on it. Same technique already
         // used by markPurchaseOrderFullyIssued() below.
         int claimed = em.createNativeQuery(
-                "UPDATE " + billTable() + " SET BILLTYPEATOMIC=? WHERE ID=? AND BILLTYPEATOMIC=?")
+                "UPDATE " + billTable() + " SET BILLTYPEATOMIC=? WHERE ID=? AND BILLTYPEATOMIC=?"
+                // #23810: not rejected, not sent back, and not claimed by the legacy approval.
+                + " AND completed=1 AND COALESCE(retired,0)=0 AND COALESCE(cancelled,0)=0"
+                + " AND COALESCE(checked,0)=0")
                 .setParameter(1, BillTypeAtomic.PHARMACY_GRN.toString())
                 .setParameter(2, request.getBillId())
                 .setParameter(3, BillTypeAtomic.PHARMACY_GRN_PRE.toString())
                 .executeUpdate();
         if (claimed == 0) {
             throw new GrnApprovalException(
-                    "GRN approve: bill " + request.getBillId() + " is not in PHARMACY_GRN_PRE state (already approved or invalid).");
+                    "This GRN was not approved. It was changed or its approval was already started. Open it again.");
         }
 
         updateBillNumbers(request.getBillId(), request.getDeptId(), request.getInsId());

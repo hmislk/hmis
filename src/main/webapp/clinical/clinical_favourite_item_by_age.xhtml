@@ -13,6 +13,14 @@
 
             <ui:define name="subcontent">
 
+                <!-- The dialog content scrolls, so that the footer buttons stay on the screen. -->
+                <style>
+                    .favourite-dialog .ui-dialog-content {
+                        max-height: calc(100vh - 220px);
+                        overflow-y: auto;
+                    }
+                </style>
+
                 <h:form >
                     <p:panel>
                         <f:facet name="header">
@@ -21,12 +29,12 @@
                                     <i class="fas fa-pills mr-2" aria-hidden="true"></i>
                                     <h:outputText value="Manage Favourite Medicines By Age" />
                                 </div>
-                                <div>
+                                <div class="d-flex align-items-center gap-2">
                                     <p:commandButton value="Add New"
                                                      title="Add a new favourite medicine by age"
-                                                     styleClass="ui-button-success ui-button-sm mr-2"
+                                                     styleClass="ui-button-success ui-button-sm"
                                                      icon="fas fa-plus"
-                                                     process="@this"
+                                                     process="@this acItem"
                                                      update="dlgFavioriteMedicines"
                                                      oncomplete="PF('dlg2').show()"
                                                      action="#{favouriteController.prepareAddingFavouriteItem()}" />
@@ -34,6 +42,7 @@
                                                      title="Load favourite medicines"
                                                      styleClass="ui-button-info ui-button-sm"
                                                      icon="fas fa-fill-drip"
+                                                     process="@this acItem"
                                                      action="#{favouriteController.fillFavouriteMedicines()}"
                                                      update="favouriteTable">
                                         <f:setPropertyActionListener target="#{favouriteController.item}" value="#{favouriteController.item}" />
@@ -47,7 +56,7 @@
                             <div class="card-body py-3">
                                 <div class="row align-items-end">
                                     <div class="col-md-8">
-                                        <h6 class="mb-2">Medicine Type Filter</h6>
+                                        <h:outputText value="Medicine Type Filter" styleClass="d-block mb-2 font-weight-bold" />
                                         <div class="d-flex flex-wrap mb-2" style="gap: 0.5rem;">
                                             <p:selectBooleanButton id="vtmToggle"
                                                                    value="#{favouriteController.includeVtm}"
@@ -87,12 +96,14 @@
                                             <p:commandButton value="All"
                                                              title="Select all medicine types"
                                                              icon="fas fa-check-double"
+                                                             process="@this"
                                                              action="#{favouriteController.selectAllMedicineTypes}"
                                                              update="vtmToggle,atmToggle,vmpToggle,ampToggle,acItem,noTypesWarning,typeStatusText"
                                                              styleClass="ui-button-sm ui-button-outlined" />
                                             <p:commandButton value="None"
                                                              title="Deselect all medicine types"
                                                              icon="fas fa-times"
+                                                             process="@this"
                                                              action="#{favouriteController.deselectAllMedicineTypes}"
                                                              update="vtmToggle,atmToggle,vmpToggle,ampToggle,acItem,noTypesWarning,typeStatusText"
                                                              styleClass="ui-button-sm ui-button-outlined" />
@@ -128,7 +139,8 @@
                         </div>
                         <p:dialog
                             id="dlgFavioriteMedicines"
-                            header="Add Favourite Medicine" widgetVar="dlg2" modal="true" width="600px" responsive="true">
+                            header="Add Favourite Medicine" widgetVar="dlg2" modal="true" width="600px" responsive="true"
+                            styleClass="favourite-dialog">
                             <h:panelGrid id="tab" columns="2" styleClass="w-100 p-3" columnClasses="p-2,p-2">
 
                                 <!-- Medicine Information Section -->
@@ -343,8 +355,9 @@
                             <f:facet name="footer">
                                 <p:commandButton styleClass="ui-button-success"
                                                  icon="fas fa-save" value="Save Favourite Medicine"
+                                                 process="@this tab"
                                                  action="#{favouriteController.saveFavMedicine}"
-                                                 update="favouriteTable"
+                                                 update="favouriteTable :growl"
                                                  oncomplete="PF('dlg2').hide();" />
                                 <p:commandButton styleClass="ui-button-danger ui-button-outlined ml-2"
                                                  icon="fas fa-times" value="Cancel"
@@ -358,7 +371,7 @@
                         <p:dialog
                             id="dlgEditFavioriteMedicines"
                             header="Edit Favourite Medicine" widgetVar="dlgEdit" modal="true" width="600px" responsive="true"
-                            styleClass="edit-dialog">
+                            styleClass="edit-dialog favourite-dialog">
                             <h:panelGrid id="tabEdit" columns="2" styleClass="w-100 p-3" columnClasses="p-2,p-2">
 
                                 <!-- Medicine Information Section -->
@@ -573,9 +586,10 @@
                             <f:facet name="footer">
                                 <p:commandButton styleClass="ui-button-warning"
                                                  icon="fas fa-save" value="Update Favourite Medicine"
+                                                 process="@this tabEdit"
                                                  action="#{favouriteController.updateFavMedicine}"
-                                                 update="favouriteTable"
-                                                 oncomplete="PF('dlgEdit').hide();" />
+                                                 update="favouriteTable :growl"
+                                                 oncomplete="PF('dlgEdit').hide(); refreshFavouriteTable();" />
                                 <p:commandButton styleClass="ui-button-danger ui-button-outlined ml-2"
                                                  icon="fas fa-times" value="Cancel"
                                                  title="Close dialog"
@@ -583,6 +597,13 @@
                                                  onclick="PF('dlgEdit').hide(); return false;" />
                             </f:facet>
                         </p:dialog>
+
+                        <!-- Runs after Update, to show the list of the selected medicine again. A separate request:
+                             the selector in the Update request would change which unit fields of the Edit dialog are read. -->
+                        <p:remoteCommand name="refreshFavouriteTable"
+                                         process="@this acItem"
+                                         action="#{favouriteController.fillFavouriteMedicines()}"
+                                         update="favouriteTable" />
 
                         <p:dataTable id="favouriteTable" value="#{favouriteController.items}" var="fi" styleClass="w-100 p-datatable-sm" stripedRows="true" paginator="true" paginatorPosition="bottom" rows="15" rowsPerPageTemplate="10,15,25,50" sortBy="#{fi.createdAt}">
                             <p:column>
@@ -702,6 +723,7 @@
                                     <p:commandButton icon="fas fa-edit"
                                                      styleClass="ui-button-warning ui-button-sm"
                                                      title="Edit"
+                                                     process="@this"
                                                      action="#{favouriteController.prepareEditFavouriteMedicine(fi)}"
                                                      oncomplete="PF('dlgEdit').show();"
                                                      update="@(.edit-dialog)">
@@ -711,8 +733,9 @@
                                     <p:commandButton icon="fas fa-trash"
                                                      styleClass="ui-button-danger ui-button-sm"
                                                      title="Delete"
+                                                     process="@this acItem"
                                                      action="#{favouriteController.removeFavouriteMedicine(fi)}"
-                                                     update="favouriteTable"
+                                                     update="favouriteTable :growl"
                                                      onclick="return confirm('Are you sure you want to delete this favourite medicine?');">
                                         <f:setPropertyActionListener target="#{favouriteController.current}" value="#{fi}" />
                                     </p:commandButton>

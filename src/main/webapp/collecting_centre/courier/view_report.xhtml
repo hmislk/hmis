@@ -82,7 +82,8 @@
                                             </ui:repeat>
                                             <ui:repeat  value="#{patientReportController.pageOneItemValues}" var="prv" >
                                                 <div style="#{prv.investigationItem.cssStyle}; position:absolute;">
-                                                    <h:outputLabel value="#{prv.displayValue}"  rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired eq false}"   escape="false" />
+                                                    <h:outputLabel value="#{prv.displayValue}"  rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired eq false and empty prv.textWithoutNumber}"   escape="false" />
+                                                    <h:outputLabel value="#{prv.textWithoutNumber}" rendered="#{prv.investigationItem.ixItemType eq 'Value' and prv.investigationItem.ixItemValueType eq 'Double' and prv.investigationItem.retired eq false and not empty prv.textWithoutNumber}" />
                                                 </div>
                                             </ui:repeat>
                                             <ui:repeat  value="#{patientReportController.pageOneItemValues}" var="prv" >
