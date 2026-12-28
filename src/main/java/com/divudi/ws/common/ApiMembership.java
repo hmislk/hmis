@@ -5,6 +5,7 @@
  */
 package com.divudi.ws.common;
 
+import com.divudi.bean.common.ApiKeyController;
 import com.divudi.bean.common.BillBeanController;
 import com.divudi.bean.common.CommonController;
 import com.divudi.bean.common.InstitutionController;
@@ -19,6 +20,7 @@ import com.divudi.data.Sex;
 import com.divudi.data.Title;
 import com.divudi.data.dataStructure.PaymentMethodData;
 import com.divudi.ejb.BillNumberGenerator;
+import com.divudi.entity.ApiKey;
 import com.divudi.entity.Bill;
 import com.divudi.entity.BillFee;
 import com.divudi.entity.BillItem;
@@ -29,6 +31,7 @@ import com.divudi.entity.Item;
 import com.divudi.entity.ItemFee;
 import com.divudi.entity.Patient;
 import com.divudi.entity.Person;
+import com.divudi.entity.WebUser;
 import com.divudi.entity.membership.MembershipScheme;
 import com.divudi.facade.BillFacade;
 import com.divudi.facade.BillFeeFacade;
@@ -52,6 +55,7 @@ import javax.ws.rs.Path;
 import javax.enterprise.context.RequestScoped;
 import javax.inject.Inject;
 import javax.ws.rs.GET;
+import javax.ws.rs.HeaderParam;
 import javax.ws.rs.PathParam;
 import javax.ws.rs.Produces;
 import org.json.JSONArray;
@@ -96,6 +100,8 @@ public class ApiMembership {
     BillNumberGenerator billNumberGenerator;
 
     @Inject
+    ApiKeyController apiKeyController;
+    @Inject
     SessionController sessionController;
     @Inject
     InstitutionController institutionController;
@@ -112,11 +118,36 @@ public class ApiMembership {
     public ApiMembership() {
     }
 
+    private boolean isAuthorized(String key) {
+        if (key == null || key.trim().isEmpty()) {
+            return false;
+        }
+        ApiKey apiKey = apiKeyController.findApiKey(key);
+        if (apiKey == null || apiKey.isRetired()) {
+            return false;
+        }
+        WebUser user = apiKey.getWebUser();
+        if (user == null || user.isRetired() || !user.isActivated()) {
+            return false;
+        }
+        return apiKey.getDateOfExpiary() != null && !apiKey.getDateOfExpiary().before(new Date());
+    }
+
+    private String unauthorizedJson() {
+        JSONObject out = new JSONObject();
+        out.put("error", "1");
+        out.put("error_description", "Unauthorized");
+        return out.toString();
+    }
+
     //--Api
     @GET
     @Path("/banks")
     @Produces("application/json")
-    public Response getBanks() {
+    public Response getBanks(@HeaderParam("Finance") String key) {
+        if (!isAuthorized(key)) {
+            return Response.ok(unauthorizedJson()).build();
+        }
         JSONArray array = new JSONArray();
         JSONObject jSONObjectOut = new JSONObject();
         try {
@@ -161,6 +192,7 @@ public class ApiMembership {
     @Path("/savePatient/{title}/{name}/{sex}/{dob}/{address}/{phone}/{nic}")
     @Produces("application/json")
     public String getSavePatient(
+            @HeaderParam("Finance") String key,
             @PathParam("title") String title,
             @PathParam("name") String name,
             @PathParam("sex") String sex,
@@ -168,6 +200,9 @@ public class ApiMembership {
             @PathParam("address") String address,
             @PathParam("phone") String phone,
             @PathParam("nic") String nic) {
+        if (!isAuthorized(key)) {
+            return unauthorizedJson();
+        }
         JSONObject jSONObjectOut = new JSONObject();
         String json;
 
@@ -243,7 +278,11 @@ public class ApiMembership {
     @GET
     @Path("/patient/{patient_id}")
     @Produces("application/json")
-    public String getPatient(@PathParam("patient_id") String patient_id) {
+    public String getPatient(@HeaderParam("Finance") String key,
+            @PathParam("patient_id") String patient_id) {
+        if (!isAuthorized(key)) {
+            return unauthorizedJson();
+        }
         JSONObject jSONObjectOut = new JSONObject();
         try {
             long l = Long.valueOf(patient_id);
@@ -288,7 +327,10 @@ public class ApiMembership {
     @GET
     @Path("/serviceValue")
     @Produces("application/json")
-    public String getServiceValue() {
+    public String getServiceValue(@HeaderParam("Finance") String key) {
+        if (!isAuthorized(key)) {
+            return unauthorizedJson();
+        }
         JSONObject jSONObjectOut = new JSONObject();
         try {
             Item i = getItemFacade().find(17860304l);
@@ -326,10 +368,14 @@ public class ApiMembership {
     @Path("/payForMembership/{patient_id}/{bank_id}/{credit_card_ref}/{memo}")
     @Produces("application/json")
     public String getPayForMembership(
+            @HeaderParam("Finance") String key,
             @PathParam("patient_id") String patient_id,
             @PathParam("bank_id") String bank_id,
             @PathParam("credit_card_ref") String credit_card_ref,
             @PathParam("memo") String memo) {
+        if (!isAuthorized(key)) {
+            return unauthorizedJson();
+        }
         JSONObject jSONObjectOut = new JSONObject();
         try {
             fetchErrorsPay(patient_id, bank_id, credit_card_ref, memo);
