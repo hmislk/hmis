@@ -1419,7 +1419,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public int settlePatientDepositReceiveCancelNew() {
-        if (current == null) {
+        Patient patientOfBill = getBill() == null ? null : getBill().getPatient();
+        if (patientOfBill == null) {
             return 1; // No Patient
         }
 
@@ -1446,7 +1447,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getCancelBill().invertValueOfThisBill();
 
         // Save the cancellation bill (payment creation happens in PatientDepositController)
-        settleCancelBill(BillType.PatientPaymentCanceldBill, HistoryType.PatientDeposit, BillNumberSuffix.PDC, current);
+        settleCancelBill(BillType.PatientPaymentCanceldBill, HistoryType.PatientDeposit, BillNumberSuffix.PDC, patientOfBill);
 
         billFacade.edit(getCancelBill());
         billFacade.edit(getBill());
