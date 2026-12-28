@@ -2155,7 +2155,7 @@ public class PatientReportController implements Serializable {
         }
         // Results are matched to organisms by name, so two organisms in one
         // report must not share a name.
-        String newName = OrganismNameFormatter.toHtml(groupName);
+        String newName = OrganismNameFormatter.toStored(groupName);
         if (refuseInvalidOrganismName(newName)) {
             return;
         }
@@ -2219,7 +2219,7 @@ public class PatientReportController implements Serializable {
      */
     public void prepareRenamePatientReportGroupForMicrobiology(PatientReportGroup group) {
         organismToRename = group;
-        organismNewName = group == null ? null : OrganismNameFormatter.toHtml(group.getGroupName());
+        organismNewName = group == null ? null : OrganismNameFormatter.toEditor(group.getGroupName());
     }
 
     /**
@@ -2236,16 +2236,19 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("No organism selected");
             return;
         }
-        if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
+        // Also read the saved state: another user may have approved the report
+        // while this dialog was open.
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                || isPatientReportApprovedInDatabase(currentPatientReport)) {
             JsfUtil.addErrorMessage("Cannot rename an organism in an approved report");
             return;
         }
-        String newName = OrganismNameFormatter.toHtml(organismNewName);
+        String newName = OrganismNameFormatter.toStored(organismNewName);
         if (refuseInvalidOrganismName(newName)) {
             return;
         }
         String oldName = organismToRename.getGroupName();
-        if (newName.equals(oldName)) {
+        if (newName.equals(OrganismNameFormatter.toStored(oldName))) {
             organismToRename = null;
             organismNewName = null;
             org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
@@ -2271,7 +2274,7 @@ public class PatientReportController implements Serializable {
      * Refuses an empty organism name, and one that is too long for its column
      * (the format tags count too).
      *
-     * @param newName the cleaned name to check
+     * @param newName the name to check, as it is saved
      * @return true when the name cannot be used
      */
     private boolean refuseInvalidOrganismName(String newName) {
@@ -2308,7 +2311,7 @@ public class PatientReportController implements Serializable {
      * refusal it sets the dialog message and the "organismDuplicate" callback
      * parameter, so the page shows the error in the middle of the screen.
      *
-     * @param newName the cleaned name to check
+     * @param newName the name to check, as it is saved
      * @param exclude the organism being renamed, or null when adding
      * @return true when the name is already used
      */

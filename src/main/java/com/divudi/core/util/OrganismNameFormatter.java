@@ -1,5 +1,6 @@
 package com.divudi.core.util;
 
+import java.util.regex.Pattern;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.safety.Safelist;
@@ -10,20 +11,31 @@ import org.jsoup.safety.Safelist;
  * every other tag is dropped, because the pages show the name with
  * escape="false".
  *
+ * The editor always gives a block such as &lt;p&gt;...&lt;/p&gt;. A name that does not
+ * start with a block is plain text (names saved before the editor was added,
+ * and names typed in a plain text box), so its characters are shown as typed.
+ *
  * @author H.K. Damith Deshan | hkddrajapaksha@gmail.com
  */
 public final class OrganismNameFormatter {
+
+    private static final Pattern EDITOR_TEXT = Pattern.compile(
+            "^\\s*<(p|h[1-6]|ol|ul|blockquote|pre)(\\s[^>]*)?>.*", Pattern.DOTALL | Pattern.CASE_INSENSITIVE);
 
     private OrganismNameFormatter() {
     }
 
     /**
      * The name as one line of HTML that holds only text and strong, em and u
-     * tags. Names saved before the editor was added are plain text and stay the same.
+     * tags. Only for display: use toStored to save a name.
      */
     public static String toHtml(String name) {
         if (name == null) {
             return "";
+        }
+        if (!EDITOR_TEXT.matcher(name).matches()) {
+            return name.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                    .replaceAll("\\s+", " ").trim();
         }
         Document doc = Jsoup.parseBodyFragment(name);
         doc.outputSettings().prettyPrint(false);
@@ -41,6 +53,23 @@ public final class OrganismNameFormatter {
             html = html.replaceAll("<(strong|em|u)>( ?)</\\1>", "$2");
         } while (!html.equals(before));
         return html.replaceAll("\\s+", " ").trim();
+    }
+
+    /**
+     * The name as it is saved: plain text when that is enough, otherwise a
+     * paragraph, so that it is read back as editor text.
+     */
+    public static String toStored(String name) {
+        String html = toHtml(name);
+        return html.contains("<") || html.contains("&") ? "<p>" + html + "</p>" : html;
+    }
+
+    /**
+     * The name to open in the text editor.
+     */
+    public static String toEditor(String name) {
+        String html = toHtml(name);
+        return html.isEmpty() ? "" : "<p>" + html + "</p>";
     }
 
     /**
