@@ -15,6 +15,7 @@ import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.Token;
+import com.divudi.core.entity.UserPreference;
 import com.divudi.core.entity.channel.SessionInstance;
 import com.divudi.core.facade.FamilyFacade;
 import com.divudi.core.facade.PatientFacade;
@@ -305,6 +306,7 @@ class OpdBillControllerTest {
         SessionController session = new SessionController();
         session.setOpdBillingAfterShiftStart(false);
         session.setOpdBillItemSearchByAutocomplete(false);
+        session.setApplicationPreference(new UserPreference());
         set(c, "sessionController", session);
         set(c, "patientDetailsEditable", true);
         return c;
