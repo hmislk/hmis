@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml"
+<html xmlns:pt="http://xmlns.jcp.org/jsf/passthrough" xmlns="http://www.w3.org/1999/xhtml"
       xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
       xmlns:p="http://primefaces.org/ui"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
@@ -10,6 +10,8 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEditPage}" />
                 <p:growl id="msg"></p:growl>
                 <p:panel class="w-100" style="height: 100vh;">
                     <f:facet name="header" >
@@ -19,7 +21,7 @@
                             </div>
                             <div class="row" >
                                 <div class="col-12" >
-                                    <h:form >
+                                    <h:form pt:autocomplete="off">
                                         <div class="d-flex justify-content-end">
                                             <p:commandButton
                                                 value="Edit"
@@ -121,7 +123,7 @@
                         </div>
                         <div class="col-3">
 
-                            <h:form>
+                            <h:form pt:autocomplete="off">
                                 <p:panel  id="panelQueue">
                                     <f:facet name="header">
                                         <i class="fas fa-hospital-user"/>
@@ -209,7 +211,7 @@
                                             <emr:edit_patient patient="#{patientController.current}"/>
                                         </p:tab>
                                         <p:tab title="Medical Conditions" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row m-2">
                                                     <div class="col-md-3" >
                                                         <p:autoComplete 
@@ -279,7 +281,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Medications" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="container-fluid m-2 w-100">
                                                     <div class="d-flex flex-wrap w-100">
 
@@ -415,7 +417,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Surgical Conditions" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row m-2">
                                                     <div class="col-md-3" >
                                                         <p:autoComplete 
@@ -485,7 +487,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Allergies" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row m-2">
                                                     <div class="col-md-3" >
                                                         <p:autoComplete 
@@ -555,7 +557,7 @@
                                             </h:form>
                                         </p:tab>
                                         <p:tab title="Past Data" >
-                                            <h:form>
+                                            <h:form pt:autocomplete="off">
                                                 <div class="row" >
                                                     <div class="col-6" >
 
