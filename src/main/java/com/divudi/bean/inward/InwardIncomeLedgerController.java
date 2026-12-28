@@ -159,8 +159,9 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
             Set<InwardChargeType> packageTypes = packageCoveredTypes.getOrDefault(id, new HashSet<>());
             Map<InwardChargeType, Double> discounts
                     = finalBillDiscounts.getOrDefault(id, new EnumMap<>(InwardChargeType.class));
+            Map<MedicineSource, Double> departmentDiscounts = InwardIncomeLedger.takeDepartmentDiscounts(discounts);
             addAdmission(ledger, row,
-                    marginAndDiscount.getOrDefault(id, new EnumMap<>(InwardChargeType.class)), discounts,
+                    marginAndDiscount.getOrDefault(id, new EnumMap<>(InwardChargeType.class)), discounts, departmentDiscounts,
                     issuedTo(id, issued), medicineServices.getOrDefault(id, new HashMap<>()),
                     packageTypes.contains(InwardChargeType.Medicine));
             moveStaffFees(ledger, row, packageTypes, discounts,
@@ -180,19 +181,12 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
 
     private void addAdmission(InwardIncomeLedger ledger, InwardInvoiceJournalRowDto row,
             Map<InwardChargeType, double[]> marginAndDiscount, Map<InwardChargeType, Double> finalBillDiscounts,
-            Map<MedicineSource, double[]> issued, Map<String, double[]> medicineServices, boolean packagePriced) {
+            Map<MedicineSource, Double> departmentDiscounts, Map<MedicineSource, double[]> issued,
+            Map<String, double[]> medicineServices, boolean packagePriced) {
         Set<InwardChargeType> types = EnumSet.noneOf(InwardChargeType.class);
         types.addAll(row.getChargesByType().keySet());
         types.addAll(marginAndDiscount.keySet());
-        Map<MedicineSource, Double> departmentDiscounts = new EnumMap<>(MedicineSource.class);
-        for (Map.Entry<InwardChargeType, Double> e : finalBillDiscounts.entrySet()) {
-            MedicineSource source = medicineSourceOf(e.getKey());
-            if (source == null) {
-                types.add(e.getKey());
-            } else {
-                departmentDiscounts.merge(source, e.getValue(), Double::sum);
-            }
-        }
+        types.addAll(finalBillDiscounts.keySet());
         // Issues that net to zero over all departments still move value between them.
         types.add(InwardChargeType.Medicine);
         for (InwardChargeType type : types) {
@@ -296,26 +290,6 @@ public class InwardIncomeLedgerController extends InwardInvoiceJournalController
             }
         }
         return result;
-    }
-
-    /** The department of a final bill row for medicine by department; null for any other type. */
-    private static MedicineSource medicineSourceOf(InwardChargeType type) {
-        switch (type) {
-            case Etu_Medicine:
-                return MedicineSource.ETU;
-            case Theatre_Medicine:
-                return MedicineSource.THEATRE;
-            case Pharmacy_Medicine:
-                return MedicineSource.PHARMACY;
-            case Opd_Medicine:
-            case Inward_Medicine:
-            case Store_Medicine:
-            case Inventry_Medicine:
-            case Other_Medicine:
-                return MedicineSource.OTHER;
-            default:
-                return null;
-        }
     }
 
     private List<Line> buildBalanceLines() {

@@ -224,6 +224,51 @@ class InwardIncomeLedgerTest {
     }
 
     @Test
+    void aDepartmentDiscountIsCountedOnce() {
+        Map<InwardChargeType, Double> discounts = new EnumMap<>(InwardChargeType.class);
+        discounts.put(InwardChargeType.Etu_Medicine, 50.0);
+        discounts.put(InwardChargeType.Laboratory, 5.0);
+        Map<MedicineSource, Double> departments = InwardIncomeLedger.takeDepartmentDiscounts(discounts);
+        assertEquals(Collections.singletonMap(MedicineSource.ETU, 50.0), departments);
+        assertEquals(Collections.singletonMap(InwardChargeType.Laboratory, 5.0), discounts);
+
+        InwardIncomeLedger ledger = new InwardIncomeLedger();
+        ledger.addCharge(InwardChargeType.Etu_Medicine, 200, 0, discounts.getOrDefault(InwardChargeType.Etu_Medicine, 0.0));
+        ledger.addMedicine(100, 0, 0, departments, issued(100, 0, 0), NO_SERVICES, false);
+        List<Line> lines = build(ledger, journal(300, 0, 50, 0, 0));
+        assertEquals(50, find(lines, "ETU Medicine").getDiscount(), 0.001);
+        assertEquals(0, find(lines, "Etu_Medicine").getDiscount(), 0.001);
+        assertNull(find(lines, "Charges With No Category"));
+    }
+
+    @Test
+    void aPackagePriceEqualToTheActualValueStillDropsTheServiceDiscount() {
+        InwardIncomeLedger ledger = new InwardIncomeLedger();
+        Map<String, double[]> services = Collections.singletonMap("Medicine Charges", new double[]{100, 0, 10});
+        ledger.addMedicine(200, 0, 0, NO_DISCOUNTS, issued(100, 0, 0), services, true);
+        List<Line> lines = build(ledger, journal(200, 0, 0, 0, 0));
+        assertEquals(0, find(lines, "ETU Medicine").getDiscount(), 0.001);
+        assertEquals(0, find(lines, "Medicine Charges").getDiscount(), 0.001);
+    }
+
+    @Test
+    void sharedDiscountsAreWholeCentsThatAddUp() {
+        InwardIncomeLedger ledger = new InwardIncomeLedger();
+        ledger.addMedicine(300, 90, 0.01, NO_DISCOUNTS, issued(100, 100, 100), NO_SERVICES, false);
+        List<Line> lines = build(ledger, journal(300, 90, 0.01, 0, 0));
+        double shown = 0;
+        for (String label : Arrays.asList("ETU Medicine", "Theatre Medicine", "Pharmacy Medicine")) {
+            double net = find(lines, label).getNet();
+            assertEquals(Math.round(net * 100) / 100.0, net, 0.000001);
+            shown += net;
+        }
+        assertEquals(389.99, shown, 0.000001);
+        assertNull(find(lines, "Medicine Not Issued"));
+
+        assertEquals(10, Arrays.stream(InwardIncomeLedger.shareInCents(10, new double[]{1, 1, 1})).sum(), 0.000001);
+    }
+
+    @Test
     void unexplainedAmountsAndTheAdjustmentAreShown() {
         InwardIncomeLedger ledger = new InwardIncomeLedger();
         ledger.addCharge(InwardChargeType.Laboratory, 1000, 0, 0);

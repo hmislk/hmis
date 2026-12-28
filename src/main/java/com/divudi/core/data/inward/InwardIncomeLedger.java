@@ -4,7 +4,6 @@ import java.io.Serializable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
-import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
@@ -127,7 +126,7 @@ public class InwardIncomeLedger implements Serializable {
                 ? Math.min(finalBillDiscount, Math.max(0, all[0]))
                 : finalBillDiscount - Math.min(finalBillDiscount, Math.max(0, amount - all[0]));
         double technicianShare = all[0] > TOLERANCE ? Math.min(1, Math.max(0, technician[0] / all[0])) : 0;
-        double technicianDiscount = technician[2] + moved * technicianShare;
+        double technicianDiscount = technician[2] + Math.round(moved * technicianShare * 100) / 100.0;
         double allDiscount = all[2] + moved;
         addCharge(type, -all[0], -all[1], -allDiscount);
         add(professionalFees, all[0] - technician[0], all[1] - technician[1], allDiscount - technicianDiscount);
@@ -156,40 +155,107 @@ public class InwardIncomeLedger implements Serializable {
      *                      actual value; that price is shared out in proportion
      */
     public void addMedicine(double amount, double serviceCharge, double discount,
-            Map<MedicineSource, Double> departmentDiscounts, Map<MedicineSource, double[]> issued, Map<String, double[]> billedServices, boolean packagePriced) {
-        Map<double[], double[]> parts = new IdentityHashMap<>();
+            Map<MedicineSource, Double> departmentDiscounts, Map<MedicineSource, double[]> issued,
+            Map<String, double[]> billedServices, boolean packagePriced) {
+        List<double[]> targets = new ArrayList<>();
+        List<double[]> parts = new ArrayList<>();
         for (Map.Entry<MedicineSource, double[]> e : issued.entrySet()) {
-            double[] v = e.getValue();
-            parts.put(medicines.computeIfAbsent(e.getKey(), k -> new double[3]), new double[]{v[0], v[1], 0});
+            targets.add(medicines.computeIfAbsent(e.getKey(), k -> new double[3]));
+            parts.add(new double[]{e.getValue()[0], e.getValue()[1], 0});
         }
         for (Map.Entry<String, double[]> e : billedServices.entrySet()) {
-            parts.put(medicineServices.computeIfAbsent(e.getKey(), k -> new double[3]), e.getValue());
+            targets.add(medicineServices.computeIfAbsent(e.getKey(), k -> new double[3]));
+            parts.add(e.getValue());
         }
         double[] actual = new double[3];
-        // Shared by the positive parts only: with a return in another department the
-        // net can be close to zero, and shares of it would be far above the amount.
-        double shareable = 0;
-        for (double[] v : parts.values()) {
+        double[] weights = new double[parts.size()];
+        for (int i = 0; i < weights.length; i++) {
+            double[] v = parts.get(i);
             add(actual, v[0], v[1], v[2]);
-            shareable += Math.max(0, v[0]);
+            // Shared by the positive parts only: with a return in another department the
+            // net can be close to zero, and shares of it would be far above the amount.
+            weights[i] = Math.max(0, v[0]);
         }
         boolean repriced = packagePriced
                 && (Math.abs(actual[0] - amount) > TOLERANCE || Math.abs(actual[1] - serviceCharge) > TOLERANCE);
+        // A discount on the whole charge type belongs to no single part. The package
+        // price replaces the services' own discounts, also when it equals the actual value.
+        double[] discounts = shareInCents(packagePriced ? discount : discount - actual[2], weights);
+        double[] amounts = shareInCents(amount, weights);
+        double[] charges = shareInCents(serviceCharge, weights);
         double[] rest = {amount, serviceCharge, discount};
-        // A discount on the whole charge type belongs to no single part.
-        double sharedDiscount = repriced ? discount : discount - actual[2];
-        for (Map.Entry<double[], double[]> e : parts.entrySet()) {
-            double[] v = e.getValue();
-            double share = shareable > TOLERANCE ? Math.max(0, v[0]) / shareable : 0;
-            double a = repriced ? amount * share : v[0];
-            double s = repriced ? serviceCharge * share : v[1];
-            double d = sharedDiscount * share + (repriced ? 0 : v[2]);
-            add(e.getKey(), a, s, d);
-            add(rest, -a, -s, -d);
+        for (int i = 0; i < weights.length; i++) {
+            double[] v = parts.get(i);
+            double partAmount = repriced ? amounts[i] : v[0];
+            double partCharge = repriced ? charges[i] : v[1];
+            double partDiscount = discounts[i] + (packagePriced ? 0 : v[2]);
+            add(targets.get(i), partAmount, partCharge, partDiscount);
+            add(rest, -partAmount, -partCharge, -partDiscount);
         }
         add(medicineServices.computeIfAbsent(MEDICINE_NOT_ISSUED, k -> new double[3]), rest[0], rest[1], rest[2]);
         for (Map.Entry<MedicineSource, Double> e : departmentDiscounts.entrySet()) {
             add(medicines.computeIfAbsent(e.getKey(), k -> new double[3]), 0, 0, e.getValue());
+        }
+    }
+
+    /**
+     * Shares a value in proportion to the weights, in whole cents, so the
+     * printed parts add up to it. What rounding leaves goes to the largest part.
+     * With no weight at all nothing is shared.
+     */
+    static double[] shareInCents(double value, double[] weights) {
+        double[] shares = new double[weights.length];
+        double sum = 0;
+        int largest = 0;
+        for (int i = 0; i < weights.length; i++) {
+            sum += weights[i];
+            largest = weights[i] > weights[largest] ? i : largest;
+        }
+        if (sum <= TOLERANCE) {
+            return shares;
+        }
+        double rest = value;
+        for (int i = 0; i < weights.length; i++) {
+            shares[i] = Math.round(value * weights[i] / sum * 100) / 100.0;
+            rest -= shares[i];
+        }
+        shares[largest] += rest;
+        return shares;
+    }
+
+    /**
+     * Takes the final bill discounts on medicine by department out of the
+     * discounts per charge type, so that each one is counted once, on the line
+     * of its department.
+     */
+    public static Map<MedicineSource, Double> takeDepartmentDiscounts(Map<InwardChargeType, Double> discounts) {
+        Map<MedicineSource, Double> result = new EnumMap<>(MedicineSource.class);
+        for (InwardChargeType type : new ArrayList<>(discounts.keySet())) {
+            MedicineSource source = medicineSourceOf(type);
+            if (source != null) {
+                result.merge(source, discounts.remove(type), Double::sum);
+            }
+        }
+        return result;
+    }
+
+    /** The department of a final bill row for medicine by department; null for any other type. */
+    private static MedicineSource medicineSourceOf(InwardChargeType type) {
+        switch (type) {
+            case Etu_Medicine:
+                return MedicineSource.ETU;
+            case Theatre_Medicine:
+                return MedicineSource.THEATRE;
+            case Pharmacy_Medicine:
+                return MedicineSource.PHARMACY;
+            case Opd_Medicine:
+            case Inward_Medicine:
+            case Store_Medicine:
+            case Inventry_Medicine:
+            case Other_Medicine:
+                return MedicineSource.OTHER;
+            default:
+                return null;
         }
     }
 
