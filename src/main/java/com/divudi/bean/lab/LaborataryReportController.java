@@ -748,6 +748,15 @@ public class LaborataryReportController implements Serializable {
         bundle = new IncomeBundle(bills);
     }
 
+    /**
+     * Cancellation and refund items are saved with a positive or a negative
+     * sign. The query must add the magnitudes, or two items with different
+     * signs hide each other and the report keeps the cancelled amount.
+     */
+    static String sumMagnitudes(String jpql) {
+        return jpql.replaceAll("sum\\((bi\\.\\w+)\\)", "sum(abs($1))");
+    }
+
     public void processLabTestWiseCountReport() {
 
         Map<String, Object> params = new HashMap<>();
@@ -810,6 +819,7 @@ public class LaborataryReportController implements Serializable {
             params.put("type", visitType.trim());
         }
         jpql += " group by bi.item.name ";
+        String magnitudeJpql = sumMagnitudes(jpql);
 
         params.put("ret", false);
         params.put("fd", fromDate);
@@ -831,12 +841,12 @@ public class LaborataryReportController implements Serializable {
         List<TestWiseCountReport> positiveResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
         // Now fetch results for OpdBillCancel (use a list for single bType)
         params.put("bType", Arrays.asList(BillTypeAtomic.OPD_BILL_CANCELLATION, BillTypeAtomic.OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION, BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION, BillTypeAtomic.PACKAGE_OPD_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION, BillTypeAtomic.CC_BILL_CANCELLATION, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION, BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION));
-        List<TestWiseCountReport> cancelResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
+        List<TestWiseCountReport> cancelResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(magnitudeJpql, params, TemporalType.TIMESTAMP);
 
         // Now fetch results for OpdBillRefund (use a list for single bType)
         params.put("bType", Arrays.asList(BillTypeAtomic.OPD_BILL_REFUND, BillTypeAtomic.PACKAGE_OPD_BILL_REFUND, BillTypeAtomic.CC_BILL_REFUND, BillTypeAtomic.INWARD_SERVICE_BILL_REFUND));
 
-        List<TestWiseCountReport> refundResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
+        List<TestWiseCountReport> refundResults = (List<TestWiseCountReport>) billItemFacade.findLightsByJpql(magnitudeJpql, params, TemporalType.TIMESTAMP);
 
         // Subtract cancel and refund results from the main results
         Map<String, TestWiseCountReport> resultMap = new HashMap<>();
@@ -965,6 +975,7 @@ public class LaborataryReportController implements Serializable {
         }
 
         jpql += " group by bi.item.id, bi.item.code, bi.item.name";
+        String magnitudeJpql = sumMagnitudes(jpql);
 
         params.put("ret", false);
         params.put("fd", fromDate);
@@ -989,7 +1000,7 @@ public class LaborataryReportController implements Serializable {
                 BillTypeAtomic.CC_BILL_CANCELLATION,
                 BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION,
                 BillTypeAtomic.INWARD_SERVICE_BILL_CANCELLATION_DURING_BATCH_BILL_CANCELLATION));
-        List<TestCountDTO> cancelResults = (List<TestCountDTO>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
+        List<TestCountDTO> cancelResults = (List<TestCountDTO>) billItemFacade.findLightsByJpql(magnitudeJpql, params, TemporalType.TIMESTAMP);
 
         // Refund bills
         params.put("bType", Arrays.asList(
@@ -997,7 +1008,7 @@ public class LaborataryReportController implements Serializable {
                 BillTypeAtomic.PACKAGE_OPD_BILL_REFUND,
                 BillTypeAtomic.CC_BILL_REFUND,
                 BillTypeAtomic.INWARD_SERVICE_BILL_REFUND));
-        List<TestCountDTO> refundResults = (List<TestCountDTO>) billItemFacade.findLightsByJpql(jpql, params, TemporalType.TIMESTAMP);
+        List<TestCountDTO> refundResults = (List<TestCountDTO>) billItemFacade.findLightsByJpql(magnitudeJpql, params, TemporalType.TIMESTAMP);
 
         // Index positive results by test id
         Map<Long, TestCountDTO> resultMap = new HashMap<>();
