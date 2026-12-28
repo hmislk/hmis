@@ -143,6 +143,7 @@ class OpdBillControllerTest {
     private static BillEntry newEntry() {
         BillEntry be = new BillEntry();
         be.setBillItem(new BillItem());
+        be.setLstBillFees(new ArrayList<>());
         return be;
     }
 
