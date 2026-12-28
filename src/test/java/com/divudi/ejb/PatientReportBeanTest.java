@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -29,12 +30,13 @@ public class PatientReportBeanTest {
 
     static class StubInvestigationItemFacade extends InvestigationItemFacade {
         InvestigationItem existingItem;
+        InvestigationItem sharedItem;
         InvestigationItem createdItem;
         int createCount = 0;
 
         @Override
         public InvestigationItem findFirstByJpql(String jpql, Map<String, Object> parameters) {
-            return existingItem;
+            return jpql.contains("ii.item is null") ? sharedItem : existingItem;
         }
 
         @Override
@@ -74,7 +76,8 @@ public class PatientReportBeanTest {
 
         assertNotNull(result);
         assertEquals("Amoxicillin", result.getName());
-        assertEquals(ix, result.getItem());
+        // ReportItem.item cascades persist: a linked investigation could be inserted again
+        assertNull(result.getItem(), "A new item must not be linked to the investigation");
         assertEquals(InvestigationItemType.Antibiotic, result.getIxItemType());
         assertEquals(InvestigationItemValueType.Varchar, result.getIxItemValueType());
         assertEquals("90%", result.getCssTop());
@@ -105,5 +108,41 @@ public class PatientReportBeanTest {
         assertEquals(0, stubIiFacade.createCount);
         assertEquals(0, stubIxFacade.editCount);
         assertTrue(ix.getReportItems().isEmpty());
+    }
+
+    @Test
+    void investigationItemForAntibiotic_usesSharedItemWhenInvestigationHasNone() {
+        Antibiotic a = new Antibiotic();
+        a.setName("Amikacin");
+        stubIiFacade.sharedItem = new InvestigationItem();
+
+        assertSame(stubIiFacade.sharedItem,
+                patientReportBean.investigationItemForAntibiotic(a, new Investigation()));
+        assertEquals(0, stubIiFacade.createCount);
+    }
+
+    @Test
+    void investigationItemForOrganismComment_whenNotFound_createsItemWithoutInvestigation() {
+        Investigation ix = new Investigation();
+
+        InvestigationItem result = patientReportBean.investigationItemForOrganismComment(ix);
+
+        assertEquals("Comment", result.getName());
+        assertNull(result.getItem(), "A new item must not be linked to the investigation");
+        assertEquals(InvestigationItemType.OrganismComment, result.getIxItemType());
+        assertEquals(InvestigationItemValueType.Memo, result.getIxItemValueType());
+        assertEquals(1, stubIiFacade.createCount);
+        assertTrue(ix.getReportItems().isEmpty());
+        assertEquals(0, stubIxFacade.editCount);
+    }
+
+    @Test
+    void investigationItemForOrganismComment_usesInvestigationItemBeforeSharedItem() {
+        stubIiFacade.existingItem = new InvestigationItem();
+        stubIiFacade.sharedItem = new InvestigationItem();
+
+        assertSame(stubIiFacade.existingItem,
+                patientReportBean.investigationItemForOrganismComment(new Investigation()));
+        assertEquals(0, stubIiFacade.createCount);
     }
 }
