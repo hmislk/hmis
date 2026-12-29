@@ -13,6 +13,11 @@
             <base-name>placeholders</base-name>
             <var>msg</var>
         </resource-bundle>
+        <system-event-listener>
+            <system-event-listener-class>com.divudi.core.listener.FormAutocompleteOffListener</system-event-listener-class>
+            <system-event-class>javax.faces.event.PreRenderComponentEvent</system-event-class>
+            <source-class>javax.faces.component.UIForm</source-class>
+        </system-event-listener>
     </application>
 
     <lifecycle>
