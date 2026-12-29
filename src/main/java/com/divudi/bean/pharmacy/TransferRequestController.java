@@ -192,6 +192,23 @@ public class TransferRequestController implements Serializable {
         return itemController.completeAmpAmppVmpVmppItemDtosForRequestingDepartment(query, toDepartment, typeFilter);
     }
 
+    /**
+     * The bill that records who asked for the stock and when. The approved copy of a
+     * transfer request carries the approver and the approval time as its creator and
+     * creation time, so those two facts come from the original request (#27356).
+     * Returns the given bill when there is no original to read them from.
+     */
+    public Bill findRequestOriginBill(Bill b) {
+        if (b == null || b.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_TRANSFER_REQUEST) {
+            return b;
+        }
+        Bill original = PharmacyBillSearch.findPairedTransferRequestBill(b);
+        if (original == null || original.getCreater() == null || original.getCreatedAt() == null) {
+            return b;
+        }
+        return original;
+    }
+
     public String fillHeaderDataOfTransferRequest(String s, Bill b) {
         if (b != null) {
             String filledHeader;
@@ -201,8 +218,9 @@ public class TransferRequestController implements Serializable {
             String toDepartment = b.getToDepartment().getName();
             String toInstitution = b.getToDepartment().getInstitution().getName();
             String billId = b.getDeptId();
-            String user = b.getCreater().getWebUserPerson().getName();
-            String billDate = (b != null ? CommonFunctions.getDateFormat(b.getCreatedAt(), sessionController.getApplicationPreference().getLongDateTimeFormat()) : "");
+            Bill origin = findRequestOriginBill(b);
+            String user = origin.getCreater().getWebUserPerson().getName();
+            String billDate = CommonFunctions.getDateFormat(origin.getCreatedAt(), sessionController.getApplicationPreference().getLongDateTimeFormat());
             String billStatus = b.getStatus() == null ? "" : b.getStatus().toString();
 
             filledHeader = s.replace("{{from_dept}}", fromDepartment)

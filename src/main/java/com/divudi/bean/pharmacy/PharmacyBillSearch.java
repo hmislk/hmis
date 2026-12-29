@@ -585,6 +585,35 @@ public class PharmacyBillSearch implements Serializable {
         return viewRequestByBillId(billId);
     }
 
+    /**
+     * View Request on the Approved Requests list. That list holds the original request
+     * (PRE) bills, which keep the lines the approver removed, so open the approved bill
+     * of the pair. A request with no approved bill opens as itself (#27356).
+     */
+    public String navigateToViewApprovedTransferRequestByBillId(Long originalBillId) {
+        if (originalBillId == null) {
+            JsfUtil.addErrorMessage("No Bill Selected");
+            return null;
+        }
+        Bill original = billFacade.findWithoutCache(originalBillId);
+        if (original == null) {
+            JsfUtil.addErrorMessage("Bill not found");
+            return null;
+        }
+        Bill approved = findPairedTransferRequestBill(original);
+        if (approved != null && approved.getId() != null) {
+            approved = billFacade.findWithoutCache(approved.getId());
+        }
+        // An approval interrupted between its saves leaves the approved bill without
+        // the link back, and a cancellation from it would miss the original.
+        if (approved == null || approved.getId() == null || approved.isRetired()
+                || approved.getReferenceBill() == null
+                || !originalBillId.equals(approved.getReferenceBill().getId())) {
+            return viewRequestByBillId(originalBillId);
+        }
+        return viewRequestByBillId(approved.getId());
+    }
+
     public String viewRequestByBillId(Long billId) {
         if (billId == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
@@ -1109,7 +1138,18 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("This transfer request cannot be cancelled - it has already been issued.");
             return "";
         }
-        CancelledBill cb = pharmacyCreateCancelBill();
+        // Cancelling from the approved bill: build the cancellation from the original
+        // and save the original first, so that an interruption still shows the
+        // cancellation in the requesting department's list (#27356). The page keeps
+        // its own bill, also when a save fails.
+        Bill billToCancel = bill;
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST
+                && paired != null
+                && paired.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            billToCancel = paired;
+            paired = bill;
+        }
+        CancelledBill cb = pharmacyCreateCancelBill(billToCancel);
         cb.setBillTypeAtomic(BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
         // pharmacyCreateCancelBill() builds the record with Bill.copy(), which does
         // not carry deptId/insId, and nothing here generated one - so every
@@ -1144,9 +1184,9 @@ public class PharmacyBillSearch implements Serializable {
         // provider-dependent - every other pharmacyCreateCancelBill() caller in
         // this class calls create() first.
         billFacade.create(cb);
-        bill.setCancelled(true);
-        bill.setCancelledBill(cb);
-        billFacade.edit(bill);
+        billToCancel.setCancelled(true);
+        billToCancel.setCancelledBill(cb);
+        billFacade.edit(billToCancel);
         // Mark the paired approved/pre bill cancelled too so the issuing department sees
         // Cancelled and cannot issue against it (#26726).
         if (paired != null && !paired.isCancelled()) {
@@ -2472,14 +2512,18 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     private CancelledBill pharmacyCreateCancelBill() {
+        return pharmacyCreateCancelBill(getBill());
+    }
+
+    private CancelledBill pharmacyCreateCancelBill(Bill originalBill) {
         CancelledBill cb = new CancelledBill();
 
-        cb.setBilledBill(getBill());
-        cb.copy(getBill());
-        cb.setReferenceBill(getBill().getReferenceBill());
-        cb.invertAndAssignValuesFromOtherBill(getBill());
+        cb.setBilledBill(originalBill);
+        cb.copy(originalBill);
+        cb.setReferenceBill(originalBill.getReferenceBill());
+        cb.invertAndAssignValuesFromOtherBill(originalBill);
 
-        cb.setPaymentScheme(getBill().getPaymentScheme());
+        cb.setPaymentScheme(originalBill.getPaymentScheme());
         //cb.setPaymentMethod(paymentMethod);
         cb.setBalance(0.0);
         cb.setCreatedAt(new Date());
