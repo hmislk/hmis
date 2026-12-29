@@ -258,11 +258,11 @@ public class QuickBookReportController implements Serializable {
 
     private void handleDailyReturnQueryFailure(RuntimeException e) {
         java.util.logging.Logger.getLogger(QuickBookReportController.class.getName())
-                .log(java.util.logging.Level.SEVERE, "QuickBooks Daily Return query failed", e);
+                .log(java.util.logging.Level.SEVERE, "QuickBooks report query failed", e);
         grantTot = 0.0;
         quickBookFormats = new ArrayList<>();
         if (javax.faces.context.FacesContext.getCurrentInstance() != null) {
-            JsfUtil.addErrorMessage("Could not load QuickBooks Daily Return. Please try again.");
+            JsfUtil.addErrorMessage("Could not load the QuickBooks report. Please try again.");
         }
     }
 
@@ -449,7 +449,7 @@ public class QuickBookReportController implements Serializable {
                 }
             }
 
-            // TRNS row â€” one per bill
+            // TRNS row — one per bill
             QuickBookFormat trns = new QuickBookFormat();
             trns.setRowType("TRNS");
             trns.setTrnsType("INVOICE");
@@ -463,7 +463,7 @@ public class QuickBookReportController implements Serializable {
             trns.setEditAccnt(true);
             quickBookFormats.add(trns);
 
-            // SPL rows â€” one per non-Staff BillFee
+            // SPL rows — one per non-Staff BillFee
             for (com.divudi.core.entity.BillFee bf : nonStaffFees) {
                 Item item = (bf.getBillItem() != null) ? bf.getBillItem().getItem() : null;
                 Department dept = null;
@@ -502,7 +502,7 @@ public class QuickBookReportController implements Serializable {
                 quickBookFormats.add(spl);
             }
 
-            // SPL row for Staff fees â€” one per bill, only if there are any
+            // SPL row for Staff fees — one per bill, only if there are any
             if (staffFeeTotal != 0.0) {
                 QuickBookFormat staffSpl = new QuickBookFormat();
                 staffSpl.setRowType("SPL");
@@ -529,6 +529,14 @@ public class QuickBookReportController implements Serializable {
     }
 
     public void createQBFormatInwardIncome() {
+        try {
+            buildQBFormatInwardIncome();
+        } catch (RuntimeException e) {
+            handleDailyReturnQueryFailure(e);
+        }
+    }
+
+    private void buildQBFormatInwardIncome() {
         quickBookFormats = new ArrayList<>();
         if (reportKeyWord.getPaymentMethod() == null) {
             JsfUtil.addErrorMessage("Please Select BHT Type");
@@ -2401,7 +2409,7 @@ public class QuickBookReportController implements Serializable {
         List<BillTypeAtomic> ccCollection = new ArrayList<>();
         ccCollection.add(BillTypeAtomic.CC_PAYMENT_CANCELLATION_BILL);
         ccCollection.add(BillTypeAtomic.CC_PAYMENT_RECEIVED_BILL);
-        double cc = getBillBeanController().calBillTotal(ccCollection, fd, td, getInstitution(), getSite(), getDepartment());
+        double cc = getBillBeanController().calBillTotalStrict(ccCollection, fd, td, getInstitution(), getSite(), getDepartment());
 
         boolean skippedChannelling = true;
         QuickBookFormat qbf;
@@ -2638,7 +2646,7 @@ public class QuickBookReportController implements Serializable {
         opdCcBtas.add(BillTypeAtomic.OPD_CREDIT_COMPANY_CREDIT_NOTE);
         opdCcBtas.add(BillTypeAtomic.OPD_CREDIT_COMPANY_DEBIT_NOTE);
         opdCcBtas.add(BillTypeAtomic.CREDIT_COMPANY_OPD_PATIENT_PAYMENT);
-        // Historical pharmacy settlements (deprecated bill types â€” included for historical data)
+        // Historical pharmacy settlements (deprecated bill types — included for historical data)
         opdCcBtas.add(BillTypeAtomic.PHARMACY_CREDIT_COMPANY_PAYMENT_RECEIVED);
         opdCcBtas.add(BillTypeAtomic.PHARMACY_CREDIT_COMPANY_PAYMENT_CANCELLATION);
         opdCcBtas.add(BillTypeAtomic.PHARMACY_CREDIT_COMPANY_CREDIT_NOTE);

@@ -2,8 +2,10 @@ package com.divudi.bean.common;
 
 import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.BillType;
+import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.data.dataStructure.QuickBookFormat;
+import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.facade.BillFacade;
 import java.lang.reflect.Field;
@@ -21,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -176,6 +179,29 @@ public class QuickBookDailyReturnByDateTest {
             QuickBookReportController c, Date fd, Date td) {
         c.getBillFacade().findDoubleByJpqlStrict("select 1", Collections.emptyMap(), TemporalType.TIMESTAMP);
         return Collections.emptyList();
+    }
+
+    @Test
+    public void collectingCentreTotalPropagatesQueryFailure() throws Exception {
+        BillBeanController failingBean = new BillBeanController() {
+            @Override
+            public double calBillTotal(BillType billType, Date fromDate, Date toDate, Institution institution) {
+                return 0.0;
+            }
+
+            @Override
+            public double calBillTotalStrict(List<BillTypeAtomic> billTypeAtomics, Date fromDate, Date toDate,
+                    Institution institution, Institution site, Department department) {
+                throw new IllegalStateException("simulated DB failure");
+            }
+        };
+        QuickBookReportController c = new QuickBookReportController();
+        Field f = QuickBookReportController.class.getDeclaredField("billBeanController");
+        f.setAccessible(true);
+        f.set(c, failingBean);
+        Date day = new GregorianCalendar(2001, 0, 1).getTime();
+
+        assertThrows(IllegalStateException.class, () -> c.createAgencyAndCollectionCenterTotal(day, day));
     }
 
     @Test
