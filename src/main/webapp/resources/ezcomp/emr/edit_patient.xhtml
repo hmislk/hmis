@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml"
+<html xmlns:pt="http://xmlns.jcp.org/jsf/passthrough" xmlns="http://www.w3.org/1999/xhtml"
       xmlns:cc="http://xmlns.jcp.org/jsf/composite"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
@@ -15,7 +15,7 @@
     <cc:implementation>
 
         <h:panelGroup rendered="#{cc.attrs.patient ne null}">
-            <h:form>
+            <h:form pt:autocomplete="off">
 
                 <p:panel class="m-2 p-2">
                     <f:facet name="header">
@@ -52,23 +52,20 @@
                                 <div class="row">
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="year" placeholder="Years"
-                                                     value="#{patientController.ageYearComponant}" class="form-control" >
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"
-                                                    listener="#{patientController.calculateDobFromAgeComponants(cc.attrs.patient)}" />
+                                                     value="#{cc.attrs.patient.person.ageYearsComponent}" class="form-control" >
+                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
                                         </p:inputText>
                                     </div>
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="month" placeholder="months" class="form-control"
-                                                     value="#{patientController.ageMonthComponant}">
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"
-                                                    listener="#{patientController.calculateDobFromAgeComponants(cc.attrs.patient)}" />
+                                                     value="#{cc.attrs.patient.person.ageMonthsComponent}">
+                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
                                         </p:inputText>
                                     </div>
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="day" placeholder="days"
-                                                     value="#{patientController.ageDateComponant}" class="form-control" >
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"
-                                                    listener="#{patientController.calculateDobFromAgeComponants(cc.attrs.patient)}" />
+                                                     value="#{cc.attrs.patient.person.ageDaysComponent}" class="form-control" >
+                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
                                         </p:inputText>
                                     </div>
                                 </div>
@@ -78,8 +75,7 @@
                                 <p:datePicker value="#{cc.attrs.patient.person.dob}" id="calNewPtDob"
                                               pattern="#{sessionController.applicationPreference.longDateFormat}" style="border: none; padding: 0px;" yearNavigator="true"
                                               maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control" >
-                                    <p:ajax event="dateSelect" process="calNewPtDob" update="year month day"
-                                            listener="#{patientController.calculateAgeComponantsFromDob(cc.attrs.patient)}" />
+                                    <p:ajax event="dateSelect" process="calNewPtDob" update="year month day"/>
                                 </p:datePicker>
                             </div>
                         </div>

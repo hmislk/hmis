@@ -1,0 +1,1 @@
+MSH|^~\&|BA400|Biosystems|Host|Host provider|{{nowyyyyMMddHHmmss}}||ORU^R01|{{messageControlId}}|P|2.5.1|||ER|AL||UNICODE UTF-8|||LAB-29^IHESPM|1|{{sampleId}}||SER|||||||P|||||||

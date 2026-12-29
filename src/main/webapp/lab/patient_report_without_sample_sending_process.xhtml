@@ -15,7 +15,7 @@
             <ui:define name="content" rendered="#{webUserController.hasPrivilege('LabDataentry') eq true or webUserController.hasPrivilege('LabPrinting') eq true}" >
                 <!-- This page is only for tests marked "bypass sample workflow" (#26783).
                      A session report of any other test (after a refresh, Back or another tab) is not shown here. -->
-                <ui:fragment rendered="#{not patientReportController.currentReportBypassSampleWorkflow}">
+                <h:panelGroup layout="block" rendered="#{not patientReportController.currentReportBypassSampleWorkflow}">
                     <div class="row justify-content-center mt-4">
                         <div class="col-12 col-md-10 col-lg-7">
                             <p:panel id="pnlNotBypassReport" styleClass="shadow-sm border-0">
@@ -104,7 +104,7 @@
                                             id="btnOpenNormalReport"
                                             value="Open Report"
                                             icon="fa-solid fa-file-medical"
-                                            outcome="/lab/patient_report"
+                                            outcome="#{patientReportController.patientReportPageFor(patientReportController.currentPatientReport)}"
                                             title="Open this report on the Patient Report page"
                                             rendered="#{patientReportController.currentPatientReport ne null}"
                                             styleClass="ui-button-info" />
@@ -113,8 +113,8 @@
                             </p:panel>
                         </div>
                     </div>
-                </ui:fragment>
-                <ui:fragment rendered="#{patientReportController.currentReportBypassSampleWorkflow}">
+                </h:panelGroup>
+                <h:panelGroup layout="block" rendered="#{patientReportController.currentReportBypassSampleWorkflow}">
                 <h:form>
                     <!-- Stale-tab guard: posts the id of the report this page shows (#26433) -->
                     <f:phaseListener type="com.divudi.bean.lab.PatientReportPageGuard"/>
@@ -128,7 +128,7 @@
                         <f:facet  name="header" >
                             <div class="row d-flex align-items-center">
                                 <div class="col-1">
-                                    <h4 class="mt-2 font-bold">Patient Report</h4>
+                                    <h:outputText value="Patient Report" styleClass="fw-bold" />
                                 </div>
                                 <div class="col-3 d-flex justify-content-end">
                                     <h:panelGrid columns="2" >
@@ -171,7 +171,7 @@
                                                 class=" ui-button-success"
                                                 rendered="#{!patientReportController.currentPatientReport.approved}"
                                                 icon="fa-solid fa-check"
-                                                disabled ="#{patientReportController.currentPatientReport.dataEntered eq false}"   
+                                                disabled ="#{patientReportController.currentPatientReport.dataEntered eq false or !patientReportController.hasApprovalPrivilegeFor(patientReportController.currentPatientReport)}"   
                                                 value="Approve" 
                                                 action="#{patientReportController.approvePatientReport()}" 
                                                 ajax="false"   >
@@ -353,8 +353,12 @@
                                                         </p:selectOneMenu>
                                                         <p:inputText class="mx-2" id="txtValDbl" autocomplete="off" value="#{pvv.doubleValue}" validatorMessage="Entered value not valid. Please recheck." converterMessage="Entered value not valid. Please recheck."
                                                                      rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" disabled="#{patientReportController.currentPatientReport.approved}">
-                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
+                                                            <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update="txtValDblText :#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
                                                         </p:inputText>
+                                                        <h:panelGroup id="txtValDblText" rendered="#{pvv.investigationItem.ixItemValueType eq 'Double'}" >
+                                                            <!-- Result with no number, for example "&lt;2.3": read only, a typed number replaces it -->
+                                                            <h:outputText value="#{pvv.textWithoutNumber}" styleClass="mx-2" title="Text result, no number" />
+                                                        </h:panelGroup>
                                                         <p:inputTextarea class="mx-2" value="#{pvv.lobValue}" queryDelay="0" disabled="#{patientReportController.currentPatientReport.approved}"
                                                                          rendered="#{pvv.investigationItem.ixItemValueType eq 'Memo'}" >
                                                             <p:ajax process="@this" event="blur" listener="#{patientReportController.savePatientReportItemValues()}" update=":#{p:resolveFirstComponentWithId('divPrint',view).clientId}"></p:ajax>
@@ -1177,7 +1181,7 @@
                         </h:panelGrid>
                     </h:form>
                 </p:dialog>
-                </ui:fragment>
+                </h:panelGroup>
 
 
             </ui:define>

@@ -23,11 +23,22 @@ ref="${1:?git ref, e.g. origin/coop-production}"; uid="${2:?QA WEBUSER id}"; una
 out="${4:-tmp/qa-branch-privs}"
 [[ "$uid" =~ ^[0-9]+$ ]] || { echo "QA WEBUSER id must be a number" >&2; exit 2; }
 [[ "$uname" =~ ^[A-Za-z0-9_.@-]+$ ]] || { echo "bad login name" >&2; exit 2; }
-f=src/main/java/com/divudi/core/data/Privileges.java
+# Older deploy branches keep the enum under com/divudi/data; newer ones under com/divudi/core/data.
+enum_path() {
+  local p
+  for p in src/main/java/com/divudi/core/data/Privileges.java src/main/java/com/divudi/data/Privileges.java; do
+    if git cat-file -e "$1:$p" 2>/dev/null; then echo "$p"; return 0; fi
+  done
+  echo "Privileges.java not found in $1 under core/data or data" >&2
+  return 1
+}
 enum_names() {
-  git show "$1:$f" | sed -n '/enum Privileges/,/;/p' | sed -e 's#//.*##' -e 's#/\*.*\*/##g' \
+  local p
+  p=$(enum_path "$1") || exit 2
+  git show "$1:$p" | sed -n '/enum Privileges/,/;/p' | sed -e 's#//.*##' -e 's#/\*.*\*/##g' \
     | grep -oE '^\s*[A-Za-z_][A-Za-z0-9_]*\s*(\(|,|;|$)' | grep -oE '[A-Za-z_][A-Za-z0-9_]*' | sort -u
 }
+f=$(enum_path "$ref") || exit 2
 branch=$(enum_names "$ref"); dev=$(enum_names origin/development)
 n=$(echo "$branch" | grep -c . || true)
 [ "$n" -gt 50 ] || { echo "Only $n enum names read from $ref:$f; refusing" >&2; exit 2; }

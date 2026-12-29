@@ -727,6 +727,27 @@ public class InwardDepositController implements Serializable, ControllerWithMult
                 || bill.getPatientEncounter().getPatient().getPerson() == null;
     }
 
+    /**
+     * Pay, then show the receipt on its own page. The redirect (POST-redirect-GET)
+     * means a refresh or Back cannot submit the payment again. When nothing was
+     * saved (validation or save error) it stays on this page so the user can fix
+     * the problem.
+     */
+    public String payAndShowReceipt() {
+        pay();
+        if (printPreview && getCurrent() != null && getCurrent().getId() != null) {
+            javax.faces.context.FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+            return "/inward/inward_bill_deposit_print?faces-redirect=true";
+        }
+        return null;
+    }
+
+    /** Leaves the receipt page and opens a fresh deposit page. */
+    public String startNewDeposit() {
+        makeNull();
+        return "/inward/inward_bill_deposit?faces-redirect=true";
+    }
+
     public synchronized void pay() {
         if (getCurrent() != null && getCurrent().getId() != null) {
             // Already saved: a repeated click must not reach the service, whose

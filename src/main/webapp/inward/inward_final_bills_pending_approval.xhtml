@@ -1,0 +1,238 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <h:body>
+
+        <ui:composition template="/resources/template/template.xhtml">
+
+            <ui:define name="content">
+                <h:form id="formFinalBillsPendingApproval">
+
+                    <p:panel styleClass="sticky-panel-header" rendered="#{inwardFinalBillPendingApprovalController.canViewList()}">
+
+                        <f:facet name="header">
+                            <div class="d-flex justify-content-between align-items-center w-100">
+
+                                <!-- LEFT: title -->
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fas fa-tasks"></h:outputText>
+                                    <h:outputLabel value="Final Bills Pending Approval"></h:outputLabel>
+                                </div>
+
+                                <!-- CENTER: navigation (none) -->
+                                <div class="d-flex gap-2"></div>
+
+                                <!-- RIGHT: actions, primary rightmost -->
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton
+                                        id="btnClear"
+                                        ajax="false"
+                                        icon="fa fa-eraser"
+                                        styleClass="ui-button-secondary"
+                                        value="Clear"
+                                        title="Clear the filters"
+                                        immediate="true"
+                                        action="#{inwardFinalBillPendingApprovalController.clearFilters()}">
+                                    </p:commandButton>
+                                    <p:commandButton
+                                        id="btnList"
+                                        ajax="false"
+                                        icon="fa fa-search"
+                                        styleClass="ui-button-success"
+                                        style="min-width:120px"
+                                        value="List"
+                                        title="List final bills pending approval"
+                                        action="#{inwardFinalBillPendingApprovalController.search()}">
+                                    </p:commandButton>
+                                </div>
+                            </div>
+                        </f:facet>
+
+                        <p:defaultCommand target="btnList" />
+
+                        <h:panelGrid columns="8" styleClass="w-100 form-grid">
+                            <p:outputLabel value="From" for="fromDate" />
+                            <p:datePicker
+                                id="fromDate"
+                                value="#{inwardFinalBillPendingApprovalController.fromDate}"
+                                showTime="true"
+                                showButtonBar="true"
+                                timeInput="true"
+                                inputStyleClass="form-control"
+                                pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+
+                            <p:outputLabel value="To" for="toDate" />
+                            <p:datePicker
+                                id="toDate"
+                                value="#{inwardFinalBillPendingApprovalController.toDate}"
+                                showTime="true"
+                                showButtonBar="true"
+                                timeInput="true"
+                                inputStyleClass="form-control"
+                                pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+
+                            <p:outputLabel value="BHT No" for="txtBhtNo" />
+                            <p:inputText id="txtBhtNo" autocomplete="off"
+                                         value="#{inwardFinalBillPendingApprovalController.bhtNo}"
+                                         styleClass="w-100" />
+
+                            <p:outputLabel value="Patient Name" for="txtPatientName" />
+                            <p:inputText id="txtPatientName" autocomplete="off"
+                                         value="#{inwardFinalBillPendingApprovalController.patientName}"
+                                         styleClass="w-100" />
+
+                            <p:outputLabel value="Institution" for="cmbIns" />
+                            <p:selectOneMenu
+                                id="cmbIns"
+                                styleClass="w-100"
+                                value="#{inwardFinalBillPendingApprovalController.institution}"
+                                filter="true"
+                                autoWidth="false">
+                                <f:selectItem itemLabel="All Institutions" />
+                                <f:selectItems value="#{institutionController.companies}" var="ins"
+                                               itemLabel="#{ins.name}" itemValue="#{ins}" />
+                                <p:ajax process="@this" update="cmbDept" />
+                            </p:selectOneMenu>
+
+                            <p:outputLabel value="Department" for="cmbDept" />
+                            <p:selectOneMenu
+                                id="cmbDept"
+                                styleClass="w-100"
+                                value="#{inwardFinalBillPendingApprovalController.department}"
+                                filter="true"
+                                autoWidth="false">
+                                <f:selectItem itemLabel="All Departments" />
+                                <f:selectItems value="#{departmentController.getInstitutionDepartments(inwardFinalBillPendingApprovalController.institution)}"
+                                               var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                            </p:selectOneMenu>
+                        </h:panelGrid>
+
+                        <p:dataTable
+                            id="tblPendingFinalBills"
+                            styleClass="p-datatable-sm mt-2"
+                            stickyHeader="true"
+                            rowKey="#{b.id}"
+                            value="#{inwardFinalBillPendingApprovalController.items}"
+                            var="b"
+                            emptyMessage="#{inwardFinalBillPendingApprovalController.searched ? 'No final bills pending approval.' : 'Press List to see the final bills pending approval.'}"
+                            paginator="true"
+                            rows="25"
+                            rowsPerPageTemplate="25,50,100"
+                            paginatorPosition="bottom"
+                            paginatorAlwaysVisible="false"
+                            paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}">
+
+                            <p:column headerText="Bill No" width="110">
+                                <h:outputText value="#{b.deptId}" />
+                            </p:column>
+
+                            <p:column headerText="BHT No" width="90">
+                                <h:outputText value="#{b.bhtNo}" />
+                            </p:column>
+
+                            <p:column headerText="Patient">
+                                <h:outputText value="#{b.patientName}" />
+                            </p:column>
+
+                            <p:column headerText="Admitted" width="120">
+                                <h:outputText value="#{b.dateOfAdmission}">
+                                    <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </p:column>
+
+                            <p:column headerText="Discharged" width="120">
+                                <h:outputText value="#{b.dateOfDischarge}">
+                                    <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </p:column>
+
+                            <p:column headerText="Version" width="60" style="text-align: right;">
+                                <h:outputText value="#{b.finalBillVersionSerial}" />
+                            </p:column>
+
+                            <p:column headerText="Created" width="140">
+                                <h:outputText value="#{b.createdAt}">
+                                    <f:convertDateTime timeZone="Asia/Colombo" pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                                <br/>
+                                <h:outputText value="#{b.createrName}" styleClass="text-muted" />
+                            </p:column>
+
+                            <p:column headerText="Net Total" width="100" style="text-align: right;">
+                                <h:outputText value="#{b.netTotal}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </p:column>
+
+                            <p:column headerText="Claimable Total" width="100" style="text-align: right;">
+                                <h:outputText value="#{b.claimableTotal}">
+                                    <f:convertNumber pattern="#,##0.00" />
+                                </h:outputText>
+                            </p:column>
+
+                            <p:column headerText="Payment Method" width="100">
+                                <h:outputText value="#{b.paymentMethod.label}" />
+                            </p:column>
+
+                            <p:column headerText="Days Waiting" width="70" style="text-align: right;">
+                                <h:outputText value="#{b.daysWaiting}" />
+                            </p:column>
+
+                            <p:column headerText="Actions" width="360">
+                                <div class="d-flex gap-1">
+                                    <p:commandButton
+                                        ajax="false"
+                                        icon="fa fa-print"
+                                        styleClass="ui-button-warning"
+                                        value="View / Print"
+                                        title="View / Print (Unapproved) #{b.deptId}"
+                                        action="#{inwardFinalBillPendingApprovalController.navigateToViewFinalBill()}">
+                                        <f:param name="pendingFinalBillId" value="#{b.id}" />
+                                    </p:commandButton>
+
+                                    <p:commandButton
+                                        ajax="false"
+                                        icon="fa fa-tasks"
+                                        styleClass="ui-button-info ui-button-outlined"
+                                        value="Manage Final Bills"
+                                        title="Manage Final Bills of BHT #{b.bhtNo}"
+                                        action="#{inwardFinalBillPendingApprovalController.navigateToManageFinalBills()}"
+                                        rendered="#{webUserController.hasPrivilege('InwardSettleFinalBill')}">
+                                        <f:param name="pendingFinalBillId" value="#{b.id}" />
+                                    </p:commandButton>
+
+                                    <p:commandButton
+                                        ajax="false"
+                                        icon="fa fa-gavel"
+                                        styleClass="ui-button-success"
+                                        value="Approve"
+                                        title="Review and Approve #{b.deptId}"
+                                        action="#{inwardFinalBillPendingApprovalController.navigateToApproveFinalBill()}"
+                                        rendered="#{webUserController.hasPrivilege('InwardFinalBillApprove')}">
+                                        <f:param name="pendingFinalBillId" value="#{b.id}" />
+                                    </p:commandButton>
+                                </div>
+                            </p:column>
+
+                            <f:facet name="footer">
+                                <h:outputText value="#{inwardFinalBillPendingApprovalController.items.size()} bill(s)" />
+                            </f:facet>
+
+                        </p:dataTable>
+
+                    </p:panel>
+
+                    <p:panel rendered="#{not inwardFinalBillPendingApprovalController.canViewList()}">
+                        <h:outputText value="You are not authorized to view final bills pending approval." styleClass="text-danger" />
+                    </p:panel>
+
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

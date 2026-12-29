@@ -754,8 +754,8 @@ public class DailyReturnDtoController implements Serializable {
                     updateDtoRow(categoryRow, quantity, grossValue, hospitalFee, discount, staffFee, netValue);
                     updateDtoRow(itemRow, quantity, grossValue, hospitalFee, discount, staffFee, netValue);
                 } else {
-// When professional fee is disabled, show 0.00 for professional fee in rows
-                                        updateDtoRow(categoryRow, quantity, grossValue, hospitalFee, discount, 0.0, hospitalFee - discount);
+                    // When professional fee is disabled, show 0.00 for professional fee in rows
+                    updateDtoRow(categoryRow, quantity, grossValue, hospitalFee, discount, 0.0, hospitalFee - discount);
                     updateDtoRow(itemRow, quantity, grossValue, hospitalFee, discount, 0.0, hospitalFee - discount);
                 }
             }

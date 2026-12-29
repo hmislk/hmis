@@ -729,9 +729,9 @@ public class DailyStockBalanceReport {
     // ── Closing-stock reconciliation helpers ──────────────────────────────────
     //
     // Expected closing = opening
-    //                  + purchases  (always positive — stock in)
-    //                  - sales      (always positive in bundle — stock out, so subtract)
-    //                  + transfers  (net-signed: receives +, issues −)
+    //                  + purchases   (positive — stock in)
+    //                  + sales       (negative in bundle — stock out, all movements carry their own sign)
+    //                  + transfers   (net-signed: receives +, issues −)
     //                  + adjustments (net-signed)
     //
     // A mismatch > 1.0 (tolerance to absorb rounding) flags a discrepancy.
@@ -747,7 +747,7 @@ public class DailyStockBalanceReport {
     public boolean isClosingStockCostRateMismatch() {
         double expected = openingStockValueAtCostRate
                 + bundleValue(pharmacyPurchaseByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
-                - bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
+                + bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
                 + bundleValue(pharmacyTransferByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
                 + bundleValue(pharmacyAdjustmentsByBillTypeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate);
         return Math.abs(closingStockValueAtCostRate - expected) > 1.0;
@@ -756,7 +756,7 @@ public class DailyStockBalanceReport {
     public boolean isClosingStockPurchaseRateMismatch() {
         double expected = openingStockValueAtPurchaseRate
                 + bundleValue(pharmacyPurchaseByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
-                - bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
+                + bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
                 + bundleValue(pharmacyTransferByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
                 + bundleValue(pharmacyAdjustmentsByBillTypeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate);
         return Math.abs(closingStockValueAtPurchaseRate - expected) > 1.0;
@@ -765,7 +765,7 @@ public class DailyStockBalanceReport {
     public boolean isClosingStockRetailRateMismatch() {
         double expected = openingStockValue
                 + bundleValue(pharmacyPurchaseByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
-                - bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
+                + bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
                 + bundleValue(pharmacyTransferByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
                 + bundleValue(pharmacyAdjustmentsByBillTypeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate);
         return Math.abs(closingStockValue - expected) > 1.0;

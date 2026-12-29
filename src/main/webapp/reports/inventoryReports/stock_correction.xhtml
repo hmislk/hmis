@@ -196,7 +196,7 @@
                                              value="Process" 
                                              action="#{pharmacyReportController.createStockCorrectionReportWithDTO()}">
                             </p:commandButton>
-                            <p:commandButton class="ui-button- mx-1" icon="fas fa-print" ajax="false" value="Print All"
+                            <p:commandButton class="ui-button-info mx-1" icon="fas fa-print" ajax="false" value="Print All"
                                              onclick="hidePaginatorBeforePrint()">
                                 <p:printer target="tbl1" />
                             </p:commandButton>
@@ -230,7 +230,7 @@
                         </h:outputScript>
 
                         <br/>
-                        <p:dataTable value="#{pharmacyReportController.stockCorrectionRows}" 
+                        <p:dataTable styleClass="p-datatable-sm" value="#{pharmacyReportController.stockCorrectionRows}" 
                                      var="item" 
                                      style="width:100%;" 
                                      id="tbl1"
@@ -270,12 +270,14 @@
                                 </f:facet>
                             </p:column>
                             <p:column headerText="Old Rate (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.beforeAdjustment}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.beforeAdjustment}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                             </p:column>
                             <p:column headerText="Old Value (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.preciseOldValue}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.preciseOldValue}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
@@ -285,12 +287,14 @@
                                 </f:facet>
                             </p:column>
                             <p:column headerText="New Rate (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.afterAdjustment }" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.afterAdjustment }" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                             </p:column>
                             <p:column headerText="New Value (Cost/ Purchase/ Sale)">
-                                <h:outputText value="#{item.afterAdjustment * item.quantity}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{item.preciseNewValue}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
@@ -300,7 +304,8 @@
                                 </f:facet>
                             </p:column>
                             <p:column headerText="Variance">
-                                <h:outputText value="#{(item.afterAdjustment  - item.beforeAdjustment) * item.quantity}" >
+                                <h:outputText value="Not determined" rendered="#{not item.valuesDetermined}" />
+                                <h:outputText value="#{(item.afterAdjustment  - item.beforeAdjustment) * item.quantity}" rendered="#{item.valuesDetermined}" >
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputText>
                                 <f:facet name="footer">
@@ -318,7 +323,7 @@
                         <ui:repeat value="#{pharmacyReportController.positiveVarianceMap.entrySet()}" var="entry">
                             <h:outputText value="#{entry.key}" style="font-weight:bold; font-size:1.1em; display:block; margin-top:1em; margin-bottom:0.5em;" />
                             <h:outputText value="Opening Stock" style="font-weight:bold; display:block; margin-top:0.5em;" />
-                            <p:dataTable value="#{entry.value}" var="row" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{entry.value}" var="row" 
                                          rendered="#{not empty entry.value}"
                                          style="margin-bottom:1em;">
                                 <p:column headerText="Item">
@@ -342,7 +347,7 @@
                             </p:dataTable>
 
                             <h:outputText value="Adjustments +" style="font-weight:bold; display:block; margin-top:0.5em;" />
-                            <p:dataTable value="#{entry.value}" var="row" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{entry.value}" var="row" 
                                          rendered="#{not empty entry.value}"
                                          style="margin-bottom:1em;">
                                 <p:column headerText="Item">
@@ -382,7 +387,7 @@
                             </p:dataTable>
 
                             <h:outputText value="Closing Stock" style="font-weight:bold; display:block; margin-top:0.5em;" />
-                            <p:dataTable value="#{entry.value}" var="row" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{entry.value}" var="row" 
                                          rendered="#{not empty entry.value}"
                                          style="margin-bottom:1em;">
                                 <p:column headerText="Item">
@@ -414,7 +419,7 @@
                             <h:outputText value="#{entry.key}" style="font-weight:bold; font-size:1.1em; display:block; margin-top:1em; margin-bottom:0.5em;" />
 
                             <h:outputText value="Opening Stock" style="font-weight:bold; display:block; margin-top:0.5em;" />
-                            <p:dataTable value="#{entry.value}" var="row" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{entry.value}" var="row" 
                                          rendered="#{not empty entry.value}"
                                          style="margin-bottom:1em;">
                                 <p:column headerText="Item">
@@ -438,7 +443,7 @@
                             </p:dataTable>
 
                             <h:outputText value="Adjustments -" style="font-weight:bold; display:block; margin-top:0.5em;" />
-                            <p:dataTable value="#{entry.value}" var="row" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{entry.value}" var="row" 
                                          rendered="#{not empty entry.value}"
                                          style="margin-bottom:1em;">
                                 <p:column headerText="Item">
@@ -478,7 +483,7 @@
                             </p:dataTable>
 
                             <h:outputText value="Closing Stock" style="font-weight:bold; display:block; margin-top:0.5em;" />
-                            <p:dataTable value="#{entry.value}" var="row" 
+                            <p:dataTable styleClass="p-datatable-sm" value="#{entry.value}" var="row" 
                                          rendered="#{not empty entry.value}"
                                          style="margin-bottom:1em;">
                                 <p:column headerText="Item">

@@ -114,20 +114,20 @@
                                         </h:outputText>
                                     </p:column>
 
-                                    <p:column headerText="Total Drug Amount (Ordering Store)" class="text-end" width="10em">
+                                    <p:column rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" headerText="Total Drug Amount (Ordering Store)" class="text-end" width="10em">
                                         <h:outputText
                                             value="#{transferRequestController.getTotalDrugAmountAtOrderingStore(bi)}">
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputText>
                                     </p:column>
 
-                                    <p:column headerText="Transfer Rate" class="text-end" width="8em">
+                                    <p:column rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" headerText="Transfer Rate" class="text-end" width="8em">
                                         <h:outputText value="#{bi.billItemFinanceDetails.lineGrossRate}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                     </p:column>
 
-                                    <p:column headerText="Transfer Value" class="text-end" width="8em">
+                                    <p:column rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" headerText="Transfer Value" class="text-end" width="8em">
                                         <h:outputLabel value="#{bi.billItemFinanceDetails.lineGrossTotal}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputLabel>
@@ -161,9 +161,9 @@
                                     <h:outputLabel class="w-100 text-end" value="#{transferRequestController.transferRequestBillPre.toDepartment.name}">
                                     </h:outputLabel>
 
-                                    <h:outputLabel value="Approximate Transfer Value" />
-                                    <h:outputLabel value=": &nbsp;"/>
-                                    <h:outputLabel class="w-100 text-end" value="#{transferRequestController.transferRequestBillPre.netTotal}">
+                                    <h:outputLabel value="Approximate Transfer Value" rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}" />
+                                    <h:outputLabel value=": &nbsp;" rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}"/>
+                                    <h:outputLabel class="w-100 text-end" value="#{transferRequestController.transferRequestBillPre.netTotal}" rendered="#{not configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}">
                                         <f:convertNumber pattern="#,##0.00" />
                                     </h:outputLabel>
                                 </h:panelGrid>
@@ -171,7 +171,7 @@
                         </div>
                     </div>
 
-                    <ph:history/>
+                    <ph:history hideValues="#{configOptionApplicationController.getBooleanValueByKey('Pharmacy Transfer Request - Hide Rates and Values', false)}"/>
 
 
                 </p:panel>

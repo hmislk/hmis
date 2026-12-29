@@ -79,7 +79,8 @@ public class PatientReportPageGuard implements PhaseListener {
     /**
      * The lab report page that fits the session report. A normal test must
      * not reload on the bypass page, which is only for tests marked "bypass
-     * sample workflow". Any other view is kept as it is.
+     * sample workflow", and a microbiology report has its own page. Any other
+     * view is kept as it is.
      */
     static String reportViewIdFor(PatientReportController controller, String viewId) {
         if (viewId == null) {
@@ -88,7 +89,10 @@ public class PatientReportPageGuard implements PhaseListener {
         if (!NORMAL_REPORT_VIEW.equals(viewId) && !BYPASS_REPORT_VIEW.equals(viewId)) {
             return viewId;
         }
-        return controller.isCurrentReportBypassSampleWorkflow() ? BYPASS_REPORT_VIEW : NORMAL_REPORT_VIEW;
+        if (controller.isCurrentReportBypassSampleWorkflow()) {
+            return BYPASS_REPORT_VIEW;
+        }
+        return controller.patientReportPageFor(controller.getCurrentPatientReport()) + ".xhtml";
     }
 
     @Override

@@ -495,6 +495,11 @@ public class SessionInstance implements Serializable {
         this.roomNo = roomNo;
     }
 
+    // True when an End Time is stored or entered; getEndingTime() fills a default (start + 2 hours) when it is blank
+    public boolean hasEndingTime() {
+        return endingTime != null;
+    }
+
     public Date getEndingTime() {
         if (endingTime == null) {
             if (startingTime == null) {

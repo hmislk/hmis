@@ -9,9 +9,6 @@
     <h:body>
         <ui:composition template="/reports/index.xhtml">
             <ui:define name="subcontent">
-                <f:metadata>
-                    <f:viewAction action="#{pharmacyReportController.initExpiryReportDefaults()}" onPostback="false"/>
-                </f:metadata>
                 <h:form>
                     <p:panel header="Expiry Item Report">
                         <h:panelGrid columns="8" class="w-100">
@@ -260,7 +257,7 @@
                             <p:autoComplete
                                 id="phmItem"
                                 value="#{pharmacyReportController.selectedAmpDto}"
-                                queryDelay="300" completeMethod="#{itemController.completeAmpItemDto}"
+                                queryDelay="300" completeMethod="#{itemController.completeAmpItemDtoForReport}"
                                 converter="ampDtoConverter"
                                 var="item"
                                 class="w-100"
@@ -361,7 +358,7 @@
                                 <h:panelGroup rendered="#{pharmacyReportController.expiryReportType eq 'stockList'}">
                                     <h5>Expiry Item Report - Stock List</h5>
                                     <p:dataTable
-                                        id="stockListTable"
+                                        id="stockListTable" styleClass="p-datatable-sm" stickyHeader="true"
                                         value="#{pharmacyReportController.expiryStockListDtos}"
                                         var="stock"
                                         paginator="true"
@@ -454,7 +451,7 @@
                                 <h:panelGroup rendered="#{pharmacyReportController.expiryReportType eq 'itemList'}">
                                     <h5>Expiry Item Report - Item List</h5>
                                     <p:dataTable
-                                        id="itemListTable"
+                                        id="itemListTable" styleClass="p-datatable-sm" stickyHeader="true"
                                         value="#{pharmacyReportController.expiryItemListDtos}"
                                         var="item"
                                         paginator="true"
@@ -536,7 +533,7 @@
                                     <ui:repeat value="#{pharmacyReportController.itemStockMap.entrySet()}" var="entry"
                                                varStatus="status1">
                                         <p:dataTable
-                                            id="tblExport2"
+                                            id="tblExport2" styleClass="p-datatable-sm"
                                             value="#{entry.value.entrySet()}"
                                             rows="10"
                                             var="map"

@@ -1,0 +1,41 @@
+{
+ "case": "mwapi-dimension-query",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "mwapi-dimension-query",
+   "address": "GET /faces/requests/mwapi.xhtml",
+   "response": {
+    "status": 200,
+    "contentType": "text/html;charset=UTF-8",
+    "body": "#{success=true|toAnalyzer=bytes of [<STX>D<FS>0<FS>0<FS>A<FS>MWSIM Patient            <FS>{{sampleId}}<FS>1<FS><FS>1<FS>1<FS>**<FS>1<FS>2<FS>GLU<FS>CRE2<FS>{{checksum, 2 digits}}<ETX>]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM dimension", "component": "MWSIM dimension main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM dimension",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

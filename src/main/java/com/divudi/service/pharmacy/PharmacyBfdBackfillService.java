@@ -609,8 +609,8 @@ public class PharmacyBfdBackfillService {
      * each candidate reading against {@code recordedChange} — {@code billItem.netValue},
      * the signed value change, which both writers persist correctly.
      *
-     * <p>Package-private so the decision can be tested directly against real production
-     * figures without a database.</p>
+     * <p>Also used by the Stock Correction report, so that both read the values the
+     * same way.</p>
      *
      * @param before        pbi.beforeAdjustmentValue as stored
      * @param after         pbi.afterAdjustmentValue as stored
@@ -618,7 +618,7 @@ public class PharmacyBfdBackfillService {
      * @param recordedChange billItem.netValue
      * @return RATE, VALUE, or UNRESOLVED when neither reading reproduces recordedChange
      */
-    AuditValueSemantics resolveRateSemantics(double before, double after, double qty, double recordedChange) {
+    public AuditValueSemantics resolveRateSemantics(double before, double after, double qty, double recordedChange) {
         double asRate = (after - before) * qty;
         double asValue = after - before;
 

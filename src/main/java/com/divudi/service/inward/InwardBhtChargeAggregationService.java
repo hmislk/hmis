@@ -1,6 +1,7 @@
 package com.divudi.service.inward;
 
 import com.divudi.core.data.BillType;
+import com.divudi.core.data.DepartmentType;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.FeeType;
 import com.divudi.core.data.PaymentMethod;
@@ -1002,9 +1003,11 @@ public class InwardBhtChargeAggregationService implements Serializable {
             Map<InwardChargeType, Double> allocations = packagePricingService.allocationsFor(pkg, mother);
             double packageTotal = pkg.getTotalPrice() != null ? pkg.getTotalPrice() : 0.0;
             double[] feePart = professionalFeePart.getOrDefault(mother.getId(), new double[2]);
-            result.put(mother.getId(), new PackagePricing(InpatientPackagePricing.applyPackage(
+            PackagePricing pricing = new PackagePricing(InpatientPackagePricing.applyPackage(
                     gross.get(mother.getId()), margin.get(mother.getId()), discount.get(mother.getId()),
-                    allocations, packageTotal), feePart[0], feePart[1]));
+                    allocations, packageTotal), feePart[0], feePart[1]);
+            pricing.coveredTypes = allocations.keySet();
+            result.put(mother.getId(), pricing);
         }
         return result;
     }
@@ -1019,6 +1022,7 @@ public class InwardBhtChargeAggregationService implements Serializable {
         private final InpatientPackagePricing.PackageAdjustment adjustment;
         private final double professionalFeeDiscount;
         private final double professionalFeeMargin;
+        private Set<InwardChargeType> coveredTypes;
 
         private PackagePricing(InpatientPackagePricing.PackageAdjustment adjustment,
                 double professionalFeeDiscount, double professionalFeeMargin) {
@@ -1117,6 +1121,278 @@ public class InwardBhtChargeAggregationService implements Serializable {
 
         margin.putAll(toRowTypes(family.foldCharges(rawMargin)));
         discount.putAll(toRowTypes(family.foldCharges(rawDiscount)));
+    }
+
+    /** The given admissions, loaded read only like every other entity here. */
+    public List<PatientEncounter> fetchEncountersByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return new ArrayList<>();
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("ids", ids);
+        List<PatientEncounter> found = patientEncounterFacade.findByJpql(
+                "select c from PatientEncounter c where c.id in :ids", params, TemporalType.TIMESTAMP);
+        return found == null ? new ArrayList<>() : found;
+    }
+
+    /**
+     * Service charge (margin) and discount per charge type for the Inpatient
+     * Income Ledger (issue #27477): Map&lt;encounterId, Map&lt;type, double[]{margin,
+     * discount}&gt;&gt;. The per-type view of
+     * {@link #fetchDiscountAndMarginByEncounter}: child encounters are folded
+     * into their mother, and a package-covered type carries no margin or
+     * discount. Fees with no staff or no Staff-type fee have no charge type,
+     * so they are in that total but not here.
+     *
+     * @param packageCoveredTypes filled with the charge types that each package
+     *                            admission's package covers, which show the
+     *                            package's price
+     */
+    public Map<Long, Map<InwardChargeType, double[]>> fetchMarginAndDiscountPerChargeType(
+            List<PatientEncounter> encounters, Map<Long, Set<InwardChargeType>> packageCoveredTypes) {
+        Map<Long, Map<InwardChargeType, double[]>> result = new HashMap<>();
+        if (encounters == null || encounters.isEmpty()) {
+            return result;
+        }
+        Family family = family(encounters);
+        Map<Long, Map<InwardChargeType, Double>> margin = new HashMap<>();
+        Map<Long, Map<InwardChargeType, Double>> discount = new HashMap<>();
+        fetchMarginAndDiscountByChargeType(family, margin, discount, new HashMap<>());
+        addPerChargeType(result, margin, 0, 1);
+        addPerChargeType(result, discount, 1, 1);
+
+        Map<Long, Map<InwardChargeType, Double>> droppedMargin = new HashMap<>();
+        Map<Long, Map<InwardChargeType, Double>> droppedDiscount = new HashMap<>();
+        for (Map.Entry<Long, PackagePricing> e : packageAdjustments(family, null).entrySet()) {
+            droppedMargin.put(e.getKey(), e.getValue().adjustment.getDroppedMargin());
+            droppedDiscount.put(e.getKey(), e.getValue().adjustment.getDroppedDiscount());
+            packageCoveredTypes.put(e.getKey(), e.getValue().coveredTypes);
+        }
+        addPerChargeType(result, droppedMargin, 0, -1);
+        addPerChargeType(result, droppedDiscount, 1, -1);
+        return result;
+    }
+
+    private void addPerChargeType(Map<Long, Map<InwardChargeType, double[]>> target,
+            Map<Long, Map<InwardChargeType, Double>> source, int index, int sign) {
+        for (Map.Entry<Long, Map<InwardChargeType, Double>> e : source.entrySet()) {
+            Map<InwardChargeType, double[]> inner = target.computeIfAbsent(
+                    e.getKey(), k -> new EnumMap<>(InwardChargeType.class));
+            for (Map.Entry<InwardChargeType, Double> ie : e.getValue().entrySet()) {
+                inner.computeIfAbsent(ie.getKey(), k -> new double[2])[index] += sign * ie.getValue();
+            }
+        }
+    }
+
+    /**
+     * Medicine issued by departments of one type, before package pricing:
+     * Map&lt;encounterId, double[]{gross, margin}&gt;, child encounters folded into
+     * their mother. The issuing department is found the same way as on the
+     * final bill (InwardBeanController.calGrossCostOfIssueByBill with a
+     * department type): a return or cancellation belongs to the department of
+     * the bill it reverses, and an issue on request to the requested department.
+     */
+    public Map<Long, double[]> fetchMedicineTotalsByDepartmentType(
+            List<PatientEncounter> encounters, DepartmentType departmentType) {
+        if (encounters == null || encounters.isEmpty()) {
+            return new HashMap<>();
+        }
+        Family family = family(encounters);
+        String jpql = "select pe.id, sum(b.total), sum(b.netTotal)"
+                + " from Bill b"
+                + " join b.patientEncounter pe"
+                + " left join b.department dept"
+                + " left join b.billedBill bb"
+                + " left join bb.department bbDept"
+                + " left join b.referenceBill rb"
+                + " left join rb.fromDepartment rbFromDept"
+                + " left join rb.department rbDept"
+                + " where b.retired = false"
+                + " and b.billTypeAtomic in :btas"
+                + " and pe in :encs"
+                + " and ("
+                + " (bb is not null and bbDept.departmentType = :type)"
+                + " or (bb is null and type(b) = BilledBill and rb is not null and rbFromDept is not null and rbFromDept.departmentType = :type)"
+                + " or (bb is null and type(b) = BilledBill and rb is not null and rbFromDept is null and rbDept.departmentType = :type)"
+                + " or (bb is null and (type(b) <> BilledBill or rb is null) and dept.departmentType = :type)"
+                + " )"
+                + " group by pe.id";
+        Map<String, Object> params = new HashMap<>();
+        params.put("btas", InwardMedicineBillTypes.ALL);
+        params.put("encs", family.all);
+        params.put("type", departmentType);
+        Map<Long, double[]> raw = new HashMap<>();
+        List<Object[]> rows = patientEncounterFacade.findObjectArrayByJpql(jpql, params, TemporalType.TIMESTAMP);
+        if (rows != null) {
+            for (Object[] r : rows) {
+                double gross = r[1] == null ? 0.0 : ((Number) r[1]).doubleValue();
+                double net = r[2] == null ? 0.0 : ((Number) r[2]).doubleValue();
+                raw.put((Long) r[0], new double[]{gross, net - gross});
+            }
+        }
+        return family.foldArrays(raw);
+    }
+
+    /** As fetchMedicineTotalsByDepartmentType, for the issues of all departments. */
+    public Map<Long, double[]> fetchMedicineIssueTotals(List<PatientEncounter> encounters) {
+        if (encounters == null || encounters.isEmpty()) {
+            return new HashMap<>();
+        }
+        Family family = family(encounters);
+        Map<Long, double[]> raw = new HashMap<>();
+        for (Map.Entry<Long, double[]> e
+                : fetchIssueBillTotals(family.all, InwardMedicineBillTypes.ALL, null).entrySet()) {
+            raw.put(e.getKey(), new double[]{e.getValue()[0], e.getValue()[1] - e.getValue()[0]});
+        }
+        return family.foldArrays(raw);
+    }
+
+    /**
+     * Services and outside charges filed under Medicine, which no department
+     * issued, before package pricing: Map&lt;encounterId, Map&lt;service name,
+     * double[]{gross, margin, discount}&gt;&gt;, child encounters folded into
+     * their mother. The same rows and values that fetchInwardBillItemCharges
+     * and fetchOutsideBillItemCharges count as Medicine.
+     */
+    public Map<Long, Map<String, double[]>> fetchMedicineServicesByName(List<PatientEncounter> encounters) {
+        if (encounters == null || encounters.isEmpty()) {
+            return new HashMap<>();
+        }
+        Family family = family(encounters);
+        Map<String, Object> params = new HashMap<>();
+        params.put("btp", BillType.InwardBill);
+        params.put("encs", family.all);
+        params.put("med", InwardChargeType.Medicine);
+        List<Object[]> rows = resolveItemChargeTypes(patientEncounterFacade.findObjectArrayByJpql(
+                "select enc.id, i.inwardChargeType, bi.inwardChargeType, i.name,"
+                + " sum(bi.grossValue), sum(bi.marginValue), sum(bi.discount)"
+                + " from BillItem bi join bi.bill b join b.patientEncounter enc join bi.item i"
+                + " where bi.retired = false"
+                + " and b.retired = false"
+                + " and b.billType = :btp"
+                + " and enc in :encs"
+                + " and (i.inwardChargeType = :med or i.inwardChargeType is null)"
+                + " group by enc.id, i.inwardChargeType, bi.inwardChargeType, i.name",
+                params, TemporalType.TIMESTAMP));
+        params.put("btp", BillType.InwardOutSideBill);
+        List<Object[]> outside = patientEncounterFacade.findObjectArrayByJpql(
+                "select enc.id, bi.inwardChargeType, i.name, sum(bi.netValue)"
+                + " from BillItem bi join bi.bill b join b.patientEncounter enc left join bi.item i"
+                + " where bi.retired = false"
+                + " and b.retired = false"
+                + " and b.billType = :btp"
+                + " and enc in :encs"
+                + " and bi.inwardChargeType = :med"
+                + " group by enc.id, bi.inwardChargeType, i.name",
+                params, TemporalType.TIMESTAMP);
+        if (outside != null) {
+            rows.addAll(outside);
+        }
+        return sumMedicineRowsByName(family, rows);
+    }
+
+    /**
+     * The staff fees inside the services of fetchMedicineServicesByName, by the
+     * same names and in the same form. The Medicine part of fetchStaffFees.
+     */
+    public Map<Long, Map<String, double[]>> fetchMedicineServiceStaffFeesByName(List<PatientEncounter> encounters) {
+        if (encounters == null || encounters.isEmpty()) {
+            return new HashMap<>();
+        }
+        Family family = family(encounters);
+        Map<String, Object> params = new HashMap<>();
+        params.put("btp", BillType.InwardBill);
+        params.put("encs", family.all);
+        params.put("med", InwardChargeType.Medicine);
+        return sumMedicineRowsByName(family, resolveItemChargeTypes(patientEncounterFacade.findObjectArrayByJpql(
+                "select enc.id, i.inwardChargeType, bi.inwardChargeType, i.name,"
+                + " sum(coalesce(bf.feeGrossValue, bf.feeValue)), sum(bf.feeMargin), sum(bf.feeDiscount)"
+                + " from BillFee bf join bf.bill b join b.patientEncounter enc join bf.staff st"
+                + " join bf.billItem bi join bi.item i"
+                + " where bf.retired = false"
+                + " and bi.retired = false"
+                + " and b.retired = false"
+                + " and b.billType = :btp"
+                + " and enc in :encs"
+                + " and (i.inwardChargeType = :med or i.inwardChargeType is null)"
+                + professionalFeeClassificationService.excludeCollectedByDoctor("bf")
+                + " group by enc.id, i.inwardChargeType, bi.inwardChargeType, i.name",
+                params, TemporalType.TIMESTAMP)));
+    }
+
+    /** Rows of {encounter id, charge type, service name, gross, margin, discount}, the Medicine ones only. */
+    private Map<Long, Map<String, double[]>> sumMedicineRowsByName(Family family, List<Object[]> rows) {
+        Map<Long, Map<String, double[]>> result = new HashMap<>();
+        for (Object[] r : rows) {
+            if (r[1] != InwardChargeType.Medicine) {
+                continue;
+            }
+            String name = r[2] == null || ((String) r[2]).trim().isEmpty()
+                    ? "Medicine (Outside Charge)" : ((String) r[2]).trim();
+            double[] total = result.computeIfAbsent(family.billingIdOf((Long) r[0]), k -> new HashMap<>())
+                    .computeIfAbsent(name, k -> new double[3]);
+            for (int i = 3; i < r.length; i++) {
+                total[i - 3] += r[i] == null ? 0.0 : ((Number) r[i]).doubleValue();
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Fees that belong to a doctor or other staff member, from professional
+     * fee bills and from service bills, by the charge type the journal counts
+     * them under: Map&lt;encounterId, Map&lt;type, double[]{gross, margin,
+     * discount}&gt;&gt;, child encounters folded into their mother. Fees
+     * collected by the doctor are left out, as on every bill.
+     *
+     * @param technicianOnly true for the fees that the Inward Technician
+     *                       Charges Report shows; false for all of them, as in
+     *                       the Inpatient Professional Payment Report
+     */
+    public Map<Long, Map<InwardChargeType, double[]>> fetchStaffFees(
+            List<PatientEncounter> encounters, boolean technicianOnly) {
+        Map<Long, Map<InwardChargeType, double[]>> result = new HashMap<>();
+        if (encounters == null || encounters.isEmpty()) {
+            return result;
+        }
+        Family family = family(encounters);
+        Map<String, Object> params = new HashMap<>();
+        params.put("proBill", BillType.InwardProfessional);
+        params.put("serviceBill", BillType.InwardBill);
+        params.put("ftp", FeeType.Staff);
+        params.put("encs", family.all);
+        String jpql = "select enc.id, i.inwardChargeType, bi.inwardChargeType, b.billType, bf.professionalFeeCategory,"
+                + " sum(coalesce(bf.feeGrossValue, bf.feeValue)), sum(bf.feeMargin), sum(bf.feeDiscount)"
+                + " from BillFee bf join bf.bill b join b.patientEncounter enc join bf.staff st"
+                + " left join bf.billItem bi left join bi.item i left join bf.fee fe"
+                + " left join bf.speciality fsp left join st.speciality ssp"
+                + " where bf.retired = false"
+                + " and b.retired = false"
+                + " and enc in :encs"
+                + " and ((b.billType = :proBill and fe.feeType = :ftp)"
+                + " or (b.billType = :serviceBill and bi.retired = false and i is not null))"
+                + professionalFeeClassificationService.excludeCollectedByDoctor("bf");
+        if (technicianOnly) {
+            params.put("technicianType", InwardChargeType.TechnicianAndParamedicalCharge);
+            jpql += " and fe.feeType = :ftp"
+                    + " and (bf.professionalFeeCategory = :technicianType or (b.billType = :serviceBill and ("
+                    + professionalFeeClassificationService.legacyServiceTechnicianCondition(params) + ")))";
+        }
+        jpql += " group by enc.id, i.inwardChargeType, bi.inwardChargeType, b.billType, bf.professionalFeeCategory";
+        List<Object[]> rows = resolveItemChargeTypes(
+                patientEncounterFacade.findObjectArrayByJpql(jpql, params, TemporalType.TIMESTAMP));
+        for (Object[] r : rows) {
+            InwardChargeType type = (InwardChargeType) r[1];
+            if (r[2] == BillType.InwardProfessional) {
+                type = r[3] == null ? InwardChargeType.ProfessionalCharge : (InwardChargeType) r[3];
+            }
+            double[] total = result.computeIfAbsent(family.billingIdOf((Long) r[0]), k -> new EnumMap<>(InwardChargeType.class))
+                    .computeIfAbsent(professionalFeeClassificationService.rowTypeFor(type), k -> new double[3]);
+            for (int i = 0; i < 3; i++) {
+                total[i] += r[i + 4] == null ? 0.0 : ((Number) r[i + 4]).doubleValue();
+            }
+        }
+        return result;
     }
 
     private void addDiscountMarginRows(Map<Long, double[]> result, List<Object[]> rows, int offset) {

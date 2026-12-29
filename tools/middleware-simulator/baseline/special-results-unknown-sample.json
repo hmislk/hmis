@@ -1,0 +1,41 @@
+{
+ "case": "special-results-unknown-sample",
+ "origin": "real",
+ "steps": [
+  {
+   "send": "special-results-unknown-sample",
+   "address": "POST /api/middleware/test_results",
+   "response": {
+    "status": 200,
+    "contentType": "application/json",
+    "body": "{\"status\":\"Results Plus processed with details.\", \"details\":[{\"frameNumber\":0,\"testCode\":\"WBC\",\"resultValue\":0.0,\"resultValueString\":\"6.42\",\"minimumValue\":0.0,\"maximumValue\":0.0,\"resultUnits\":\"10*9/L\",\"resultDateTime\":\"\",\"instrumentName\":\"MindRayBC5150\",\"sampleId\":\"{{unknownSampleId}}\",\"status\":\"Failure\"}]}"
+   },
+   "state": {
+    "sampleId": {
+     "sample": {"status": "4 SAMPLE_ACCEPTED", "readyToSendToAnalyzer": false, "sentToAnalyzer": false, "receivedFromAnalyzer": false},
+     "sampleComponents": [
+      {"investigation": "MWSIM blood-count", "component": "MWSIM blood-count main", "retired": false, "cancelled": false, "separated": false}
+     ],
+     "bill": {"status": "4 SAMPLE_ACCEPTED"},
+     "investigations": [
+      {
+       "name": "MWSIM blood-count",
+       "status": "4 SAMPLE_ACCEPTED",
+       "performed": false,
+       "performedAt": null,
+       "performedUser": null,
+       "dataEntered": false,
+       "approved": false,
+       "approval": {"at": null, "user": null, "department": null},
+       "retired": false,
+       "cancelled": false,
+       "reportCount": 0,
+       "reports": []
+      }
+     ]
+    }
+   },
+   "rowsOfOthers": "none"
+  }
+ ]
+}

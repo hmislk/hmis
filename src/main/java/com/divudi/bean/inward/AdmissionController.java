@@ -1075,6 +1075,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         // An unsaved allergy left from the previous patient must not be saved for the baby.
         patientAllergies = null;
         currentPatientAllergy = null;
+        encounterCreditCompanies = new ArrayList<>();
+        encounterCreditCompany = new EncounterCreditCompany();
         yearMonthDay = null;
         getPatient();
         // A baby registered from the mother's admission profile is a newborn. The
@@ -1141,6 +1143,28 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         bhtText = "";
         printPreview = false;
         return navigateToAdmissionProfilePage();
+    }
+
+    public String navigateToNewBabyAdmission() {
+        if (parentAdmission == null) {
+            JsfUtil.addErrorMessage("Select a saved admission before adding a baby admission.");
+            return "";
+        }
+        current = parentAdmission;
+        appointmentBill = null;
+        currentReservation = null;
+        patientForiegner = false;
+        bhtText = "";
+        String outcome = navigateToAddBabyAdmission();
+        if (outcome == null || outcome.isEmpty()) {
+            Admission refreshedParent = getEjbFacade().findWithoutCache(parentAdmission.getId());
+            if (refreshedParent != null) {
+                parentAdmission = refreshedParent;
+            }
+            FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+            return navigateCancelBabyAdmission();
+        }
+        return outcome;
     }
 
 //    // Services & Items Submenu Methods
@@ -2918,6 +2942,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
                 ? originalBill.getPaymentMethod()
                 : getCurrent().getPaymentMethod();
         PaymentMethodData conversionPaymentMethodData = buildPaymentMethodDataFromOriginalPayment(originalBill, appointmentPaymentMethod, amount);
+        // A NEW deposit bill: the session's deposit bill may already be saved (#25641).
+        getInwardDepositController().makeNull();
         if (conversionPaymentMethodData != null) {
             getInwardDepositController().setPaymentMethodData(conversionPaymentMethodData);
         }
@@ -2926,7 +2952,14 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         getInwardDepositController().getCurrent().setPatientEncounter(current);
         getInwardDepositController().getCurrent().setTotal(amount);
         getInwardDepositController().pay();
-        lastConversionDepositBillId = getInwardDepositController().getCurrent().getId();
+        Long savedDepositBillId = getInwardDepositController().getCurrent().getId();
+        if (savedDepositBillId == null) {
+            getInwardDepositController().makeNull();
+            pendingAppointmentConversion = null;
+            JsfUtil.addErrorMessage("The inward deposit was not saved. The appointment deposit was not converted. Please check the appointment bill and the admission before trying again.");
+            return;
+        }
+        lastConversionDepositBillId = savedDepositBillId;
         getInwardDepositController().makeNull();
 
         pendingAppointmentConversion = null;

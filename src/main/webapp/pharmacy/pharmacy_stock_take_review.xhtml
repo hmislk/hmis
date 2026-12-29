@@ -32,12 +32,13 @@
 
                     <!-- Existing Review Section - shown before approval -->
                     <h:panelGroup rendered="#{!pharmacyStockTakeController.printPreview}">
-                        <div class="container-fluid">
-                            <div class="card">
-                                <div class="card-header d-flex justify-content-between align-items-center">
-                                    <h2 class="mb-0">Review Physical Count</h2>
+                        <p:panel>
+                            <f:facet name="header">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-clipboard-check"/>
+                                    <h:outputText value="Review Physical Count"/>
                                 </div>
-                                <div class="card-body">
+                            </f:facet>
                                     <h:panelGroup rendered="#{empty pharmacyStockTakeController.physicalCountBill}">
                                         <div class="alert alert-warning">No physical count selected.</div>
                                     </h:panelGroup>
@@ -50,6 +51,7 @@
                                             <div style="font-size: 0.9em; margin-top: 6px;">This may take several minutes for large files.</div>
                                         </div>
                                     </p:blockUI>
+                                    <h:inputHidden value="#{pharmacyStockTakeController.renderedCountToken}"/>
                                     <p:panelGrid columns="2" styleClass="ui-panelgrid-blank" columnClasses="text-right pr-3 font-weight-bold,text-left">
                                         <h:outputText value="Institution:"/>
                                         <h:outputText value="#{pharmacyStockTakeController.physicalCountBill.institution.name}"/>
@@ -78,10 +80,11 @@
                                     <p:separator/>
 
                                     <h:panelGroup id="frmReview">
-                                        <p:dataTable value="#{pharmacyStockTakeController.physicalCountBill.billItems}" var="bi"
+                                        <p:dataTable id="tblReviewItems" widgetVar="tblReviewItems" rowKey="#{bi.id}"
+                                                     value="#{pharmacyStockTakeController.physicalCountBill.billItems}" var="bi"
                                                      rows="25" paginator="true" paginatorPosition="both"
                                                      paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
-                                                     rowsPerPageTemplate="10,25,50,100" styleClass="ui-datatable-striped ui-datatable-gridlines">
+                                                     rowsPerPageTemplate="10,25,50,100" styleClass="ui-datatable-striped ui-datatable-gridlines p-datatable-sm">
                                             <p:column headerText="Code" style="min-width: 110px;">
                                                 <h:outputText value="#{bi.pharmaceuticalBillItem.itemBatch.item.code}" />
                                             </p:column>
@@ -128,10 +131,10 @@
                                     <h:panelGroup id="unmatchedPanel" rendered="#{not empty pharmacyStockTakeController.unmatchedRows}">
                                         <p:separator/>
                                         <div class="alert alert-warning" role="alert">
-                                            <h3 class="h5 mb-1">
+                                            <div class="mb-1">
                                                 <i class="fa fa-exclamation-triangle" aria-hidden="true"></i>
-                                                Rows not in the snapshot (#{pharmacyStockTakeController.unmatchedRows.size()})
-                                            </h3>
+                                                <h:outputText value="Rows not in the snapshot (#{pharmacyStockTakeController.unmatchedRows.size()})" style="font-weight: bold;"/>
+                                            </div>
                                             <span>These counted rows match no line of this stock take and will not be adjusted.
                                                 Tick "Add as new batch" for a row to create that batch in this department with the counted quantity when you approve.
                                                 Rates come from the row, or from the item's most recent batch.</span>
@@ -150,7 +153,7 @@
                                             <p:column headerText="Sheet Row" style="width: 80px; text-align:right;">
                                                 <h:outputText value="#{ur.rowNo}"/>
                                             </p:column>
-                                            <p:column headerText="Code" style="min-width: 110px;">
+                                            <p:column headerText="Code" style="min-width: 110px;" exportValue="#{pharmacyStockTakeController.asExcelText(ur.code)}">
                                                 <h:outputText value="#{ur.code}"/>
                                             </p:column>
                                             <p:column headerText="Name" style="min-width: 200px;">
@@ -188,9 +191,7 @@
                                         </p:dataTable>
                                     </h:panelGroup>
                                 </h:panelGroup>
-                            </div>
-                        </div>
-                    </div>
+                        </p:panel>
                     </h:panelGroup>
                 </h:form>
             </ui:define>

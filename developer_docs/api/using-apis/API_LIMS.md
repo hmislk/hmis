@@ -230,6 +230,12 @@ Analyzer pushes result data into HMIS. Credentials are validated from `middlewar
 
 Supported analyzer names (value of `analyzerName`): `BioRadD10`, `Dimension_Clinical_Chemistry_System`, `Gallery_Indiko`, `Celltac_MEK`, `BA400`, `Sysmex_XS_Series`, `MaglumiX3HL7`, `MindrayBC5150`, `IndikoPlus`, `SmartLytePlus`, `SwelabLumi`, `HumaCount5D`, `HumaLyte`, `HumaStar600`, `XL_200`, `AIA_360`.
 
+Each result record is saved in its own transaction, after a row lock on the patient investigations that it writes to. A result that fails does not undo the records before it. A text result (for example `<2.3`) is saved as text and has no numeric value.
+
+A result that cannot be saved (unknown sample, no matching test code, no matching sample component) is written to the server log as one WARNING line with the analyzer or address, the sample number, the test code and the value. This holds for `test_results`, the `OUL^R22` message, `/limsmw/observation` and the Dimension part of `mwapi.xhtml`. The answer of the address does not change. The line has no patient name and no login data. An image value is not written, only its length.
+
+`Dimension_Clinical_Chemistry_System`, `Gallery_Indiko`, `Celltac_MEK` and `BA400` save the results in the same way, but they answer with a fixed text, for example `{"status":"BA400 processed successfully."}`, also when a result is not saved. Only a fault of the server gives an error answer (500). The new reports have the login user as creator, with the department and the institution of that user.
+
 **Response (200)**:
 ```json
 {

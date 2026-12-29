@@ -147,6 +147,18 @@
                     </f:facet>
                 </p:column>
 
+                <!-- Staff Credit: a booking paid by the Staff method -->
+                <p:column class="text-end" headerText="Staff Credit" width="8em;" rendered="#{cc.attrs.bundle.hasStaffTransaction}" >
+                    <h:outputText value="#{row.staffValue}" >
+                        <f:convertNumber pattern="#,##0.00" ></f:convertNumber>
+                    </h:outputText>
+                    <f:facet name="footer">
+                        <h:outputText value="#{cc.attrs.bundle.staffValue}">
+                            <f:convertNumber pattern="#,##0.00" />
+                        </h:outputText>
+                    </f:facet>
+                </p:column>
+
                 <!-- Continuing from Credit -->
                 <p:column class="text-end" headerText="Staff Welfare" width="8em;" rendered="#{cc.attrs.bundle.hasStaffWelfareTransaction}" >
                     <h:outputText value="#{row.staffWelfareValue}" >

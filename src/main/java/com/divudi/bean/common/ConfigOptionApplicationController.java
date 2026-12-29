@@ -898,6 +898,7 @@ public class ConfigOptionApplicationController implements Serializable {
                 + "    </tr>\n"
                 + "</table>\n");
         getBooleanValueByKey("Pharmacy Transfer Request - Show Rate and Value", false);
+        getBooleanValueByKey("Pharmacy Transfer Request - Hide Rates and Values", false);
 
     }
 

@@ -351,7 +351,7 @@
                                             value="#{row.bill.createdAt}"  
                                             rendered="#{row.rowType eq 'Bill'}"
                                             style="padding: 6px!important; margin: 2px!important; font-weight: 700;" >
-                                            <f:convertDateTime pattern="d/MM/YYYY HH:mm" />
+                                            <f:convertDateTime pattern="d/MM/yyyy HH:mm" />
                                         </h:outputText>
                                     </div>
                                     <h:panelGroup rendered="#{row.bill.patientEncounter ne null}">

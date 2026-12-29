@@ -58,6 +58,7 @@ import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PersonFacade;
 import com.divudi.core.facade.WebUserFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.ShownPageCheck;
 import com.divudi.core.data.BillTypeAtomic;
 import com.divudi.core.data.SpecificPatientStatus;
 import com.divudi.core.entity.AuditEvent;
@@ -95,6 +96,7 @@ import javax.enterprise.context.SessionScoped;
 import javax.faces.application.FacesMessage;
 import javax.faces.component.UIComponent;
 import javax.faces.context.FacesContext;
+import javax.faces.event.PhaseEvent;
 import javax.faces.convert.Converter;
 import javax.faces.convert.FacesConverter;
 import javax.faces.event.ActionEvent;
@@ -280,6 +282,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     private List<Patient> searchedPatients;
     private List<Person> searchedPersons;
+
+    private static final String NOT_THE_ADMISSION_OF_THIS_PATIENT
+            = "Nothing was saved. The open admission is not of this patient.";
 
     private Integer ageYearComponant;
     private Integer ageMonthComponant;
@@ -878,7 +883,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             JsfUtil.addErrorMessage("No patient selected");
             return "";
         }
-        opdBillController.setPatient(current);
+        opdBillController.prepareOpdBillForPatient(current);
         patientEncounterController.setPatient(current);
         patientEncounterController.fillCurrentPatientLists(current);
         patientEncounterController.fillPatientInvestigations(current);
@@ -947,6 +952,13 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return "/inward/admission_profile?faces-redirect=true";
     }
 
+    // The page opens the details form only for a new patient. The user opens the form of a saved
+    // patient with the edit button. An old quick search result would hide the patient on the page.
+    private void showCurrentPatientOn(ControllerWithPatient page) {
+        page.setPatientDetailsEditable(current.getId() == null);
+        quickSearchPatientList = null;
+    }
+
     public String navigateToAdmitFromPatientProfile() {
         if (current == null) {
             JsfUtil.addErrorMessage("No patient selected");
@@ -954,6 +966,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         admissionController.prepereToAdmitNewPatient();
         admissionController.getCurrent().setPatient(current);
+        showCurrentPatientOn(admissionController);
         return "/inward/inward_admission?faces-redirect=true";
     }
 
@@ -964,6 +977,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         admissionController.prepereToAdmitNewPatient();
         admissionController.getCurrent().setPatient(current);
+        showCurrentPatientOn(admissionController);
         return "/inward/inward_admission?faces-redirect=true";
     }
 
@@ -1052,6 +1066,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         opdPreBillController.prepareNewBill();
         opdPreBillController.setPatient(getCurrent());
+        showCurrentPatientOn(opdPreBillController);
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
 
@@ -1078,6 +1093,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         opdPreBillController.prepareNewBill();
         opdPreBillController.setPatient(getCurrent());
+        showCurrentPatientOn(opdPreBillController);
         opdPreBillController.setPaymentScheme(current.getPerson().getMembershipScheme().getPaymentScheme());
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
@@ -1365,7 +1381,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return error;
     }
 
-    public void settlePatientDepositReceive() {
+    public synchronized void settlePatientDepositReceive() {
+        if (getBill() != null && getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         // Before any write: the patient may have been merged after it was selected (#26642).
         if (refuseRetiredPatient(current)) {
             return;
@@ -1534,7 +1555,12 @@ public class PatientController implements Serializable, ControllerWithPatient {
         bill = new Bill();
     }
 
-    public void settlePatientDepositReturn() {
+    public synchronized void settlePatientDepositReturn() {
+        if (getBill() != null && getBill().getId() != null) {
+            // Already saved: a repeated request must not save a second bill (#25641).
+            JsfUtil.addErrorMessage("This bill is already saved.");
+            return;
+        }
         // Before any write: the patient may have been merged after it was selected (#26642).
         if (refuseRetiredPatient(current) || refuseRetiredPatient(getPatient())) {
             return;
@@ -3385,11 +3411,38 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getYearMonthDay();
     }
 
+    private static final String PAGE_OF_ANOTHER_PATIENT = "Nothing was saved. This page was opened for another patient. "
+            + "Search for that patient, open the page again and enter the changes again.";
+    private static final String NEW_PATIENT_NOT_SAVED = "The new patient was NOT saved. "
+            + "Select Add New Patient and enter the details again.";
+    private static final String NEW_PATIENT_IS_SAVED = "Nothing was changed. The new patient of this page is already saved. "
+            + "Search for the patient to make changes.";
+    private static final ShownPageCheck.Refusal REFUSAL_OPD = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
+            NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/opd/patient_search.xhtml");
+    private static final ShownPageCheck.Refusal REFUSAL_EMR = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
+            NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/emr/patient_search.xhtml");
+
+    /** Text at the top of the search page after a refused click. The page template reads it. */
+    public String getRefusedPageText() {
+        return REFUSAL_OPD.textOfAddress();
+    }
+
+    /** Each page that changes a patient calls this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfEditPage(PhaseEvent event) {
+        ShownPageCheck.check(event, getCurrent(), getCurrent().getId(), REFUSAL_OPD);
+    }
+
+    /** The same for the pages of the EMR menu. */
+    public void checkPatientOfEmrEditPage(PhaseEvent event) {
+        ShownPageCheck.check(event, getCurrent(), getCurrent().getId(), REFUSAL_EMR);
+    }
+
     public String toAddNewPatient() {
         current = null;
         yearMonthDay = null;
         getCurrent();
         getYearMonthDay();
+        patientInsuranceController.initForPatient(current);
         return "/emr/patient?faces-redirect=true";
     }
 
@@ -3819,7 +3872,20 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
     }
 
+    /** @return true when the open admission is saved and is of the current patient */
+    public boolean isAdmissionOfCurrentPatient() {
+        Admission admission = admissionController.getCurrent();
+        return admission != null && admission.getId() != null
+                && admission.getPatient() != null
+                && current != null && current.getId() != null
+                && current.getId().equals(admission.getPatient().getId());
+    }
+
     public String checkBeforeSaveAndGoToAdmission() {
+        if (!isAdmissionOfCurrentPatient()) {
+            JsfUtil.addErrorMessage(NOT_THE_ADMISSION_OF_THIS_PATIENT);
+            return null;
+        }
         if (current != null && current.getId() != null && current.isBlacklisted()) {
             PrimeFaces.current().executeScript("PF('dlgBlacklistSaveAdmissionWarning').show();");
             return null;
@@ -3850,6 +3916,10 @@ public class PatientController implements Serializable, ControllerWithPatient {
         if (current == null) {
             JsfUtil.addErrorMessage("Nothing selected");
             return "";
+        }
+        if (!isAdmissionOfCurrentPatient()) {
+            JsfUtil.addErrorMessage(NOT_THE_ADMISSION_OF_THIS_PATIENT);
+            return null;
         }
         boolean savedSuccessfully = saveSelected(current);
         if (!savedSuccessfully) {
