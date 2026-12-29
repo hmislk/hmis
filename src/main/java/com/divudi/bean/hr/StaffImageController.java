@@ -93,8 +93,13 @@ public class StaffImageController implements Serializable {
             JsfUtil.addErrorMessage("The signature was not saved. Please select the file again.");
             return "";
         }
+        String type = file.getContentType();
+        if (image.length == 0 || type == null || !type.startsWith("image/")) {
+            JsfUtil.addErrorMessage("The signature was not saved. The file is empty or is not an image.");
+            return "";
+        }
         staff.setFileName(file.getFileName());
-        staff.setFileType(file.getContentType());
+        staff.setFileType(type);
         staff.setBaImage(image);
         getStaffFacade().edit(staff);
         JsfUtil.addSuccessMessage("Signature saved for " + nameOf(staff) + ".");

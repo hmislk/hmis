@@ -125,6 +125,24 @@ class StaffImageControllerUploadTest {
     }
 
     @Test
+    void anEmptyFileOrAnotherFileTypeKeepsTheOldSignature() {
+        hasOldSignature();
+        controller.setFile(file("empty.png", "image/png", () -> new ByteArrayInputStream(new byte[0])));
+        controller.uploadSignature();
+        controller.setFile(file("list.pdf", "application/pdf", () -> new ByteArrayInputStream(NEW)));
+        controller.uploadSignature();
+        controller.setFile(file("unknown", null, () -> new ByteArrayInputStream(NEW)));
+        controller.uploadSignature();
+
+        assertArrayEquals(OLD, staff.getBaImage());
+        assertEquals("old.png", staff.getFileName());
+        assertEquals("image/png", staff.getFileType());
+        assertEquals(0, saved.size());
+        String refused = "The signature was not saved. The file is empty or is not an image.";
+        assertEquals(Arrays.asList(refused, refused, refused), faces.messages);
+    }
+
+    @Test
     void noFileGivesAMessage() {
         controller.setFile(null);
 
