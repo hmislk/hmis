@@ -859,7 +859,9 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         } else if (salePaymentMethod == PaymentMethod.Cash) {
             saleBill.setCashPaid(cashPaid);
             saleBill.setPaidAmount(cashPaid);
-            saleBill.setBalance(cashPaid - preBill.getNetTotal());
+            double change = cashPaid - preBill.getNetTotal();
+            // An exact tender must not be saved, and then printed, as -0.00 (#27366).
+            saleBill.setBalance(CashTenderCheck.isZeroAmount(change) ? 0.0 : change);
         } else if (salePaymentMethod == PaymentMethod.Card) {
             saleBill.setPaidAmount(preBill.getNetTotal());
             saleBill.setBalance(0);
@@ -1612,6 +1614,10 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         if (!totalsFirst) {
             updateTotals();
         }
+        if (CashTenderCheck.isZeroAmount(balance)) {
+            // Negative zero on purpose: the page shows the negated value, so this shows 0.00 and not -0.00 (#27366).
+            balance = -0.0;
+        }
         return balance;
     }
 
@@ -1697,7 +1703,9 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         }
 
         if (getPreBill().getPaymentMethod() == PaymentMethod.Cash) {
-            if (checkAndUpdateBalance() > 0) {
+            // Also works the totals out again before the bill is saved.
+            checkAndUpdateBalance();
+            if (!CashTenderCheck.isTenderEnough(getCashPaid(), getPreBill().getNetTotal())) {
                 JsfUtil.addErrorMessage("Missmatch in bill total and paid total amounts.");
                 return null;
             }
@@ -1795,7 +1803,9 @@ public class PharmacyPreSettleController implements Serializable, ControllerWith
         }
 
         if (getPreBill().getPaymentMethod() == PaymentMethod.Cash) {
-            if (checkAndUpdateBalance() > 0) {
+            // Also works the totals out again before the bill is saved.
+            checkAndUpdateBalance();
+            if (!CashTenderCheck.isTenderEnough(getCashPaid(), getPreBill().getNetTotal())) {
                 JsfUtil.addErrorMessage("Missmatch in bill total and paid total amounts.");
                 return;
             }
