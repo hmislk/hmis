@@ -6,8 +6,8 @@
 function ageBoxSends(cfg) {
     var dateBox = $(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input')));
     dateBox.prop('disabled', true);
-    // No answer: the date box is not drawn again
-    $(document).one('pfAjaxError', function () {
+    // This age request failed: the date box is not drawn again
+    cfg.onerror = function () {
         dateBox.prop('disabled', false);
-    });
+    };
 }

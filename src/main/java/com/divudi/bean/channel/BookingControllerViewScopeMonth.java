@@ -8394,6 +8394,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         } else {
             patientFacade.edit(target);
         }
+        person.endTypedAge();
     }
 
     /**

@@ -10843,6 +10843,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         } else {
             patientFacade.edit(target);
         }
+        person.endTypedAge();
     }
 
     public void saveSelected() {
