@@ -12,7 +12,11 @@
             <p:growl id="messages" life="3000"/>
             <p:focus id="selectFocus" for="acAmpp" />
 
-            <p:panel header="Actual Medicinal Product Package (AMPP) Management" styleClass="w-100 mb-3">
+            <p:panel styleClass="w-100 mb-3">
+                <f:facet name="header">
+                    <h:outputText styleClass="fa fa-boxes me-2"/>
+                    <h:outputText value="Actual Medicinal Product Package (AMPP) Management"/>
+                </f:facet>
 
                 <div class="row">
                     <!-- Left Panel - Filter, Selection and Actions -->
@@ -21,7 +25,7 @@
                         <!-- Status Filter Section -->
                         <h:panelGroup id="statusFilterPanel" layout="block" styleClass="status-filter-section mb-3">
                             <div class="d-flex gap-2 align-items-center">
-                                <label class="form-label mb-0">Filter:</label>
+                                <h:outputText value="Filter:" styleClass="form-label mb-0"/>
                                 <p:commandButton
                                     id="btnFilterActive"
                                     value="Active"
@@ -120,7 +124,7 @@
                                         value="Edit"
                                         icon="fas fa-edit"
                                         action="#{amppController.edit()}"
-                                        class="m-1 ui-button-info"
+                                        class="m-1 ui-button-warning"
                                         update="detailPanel acAmpp actionButtons statusFilterPanel"
                                         process="@this"
                                         disabled="#{amppController.editable or amppController.current.id eq null}"
@@ -146,16 +150,20 @@
                                     <p:commandButton
                                         id="btnToggleStatus"
                                         value="#{amppController.toggleStatusButtonText}"
-                                        action="#{amppController.toggleAmppStatus()}"
+                                        action="#{amppController.onToggleStatusClick(param.shownItemId, param.shownInactive)}"
                                         icon="#{amppController.toggleStatusButtonIcon}"
-                                        update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel"
+                                        update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel deactivateDlg"
+                                        oncomplete="if (args &amp;&amp; args.confirmDeactivate) PF('deactivateDlgWidget').show();"
                                         process="@this"
                                         styleClass="#{amppController.toggleStatusButtonClass} m-1"
                                         disabled="#{amppController.editable or amppController.current.id eq null}"
                                         title="Toggle AMPP active/inactive status">
+                                        <f:param name="shownItemId" value="#{amppController.current.id}"/>
+                                        <f:param name="shownInactive" value="#{amppController.current.inactive}"/>
                                         <p:confirm
+                                            disabled="#{not amppController.current.inactive}"
                                             header="Confirm Status Change"
-                                            message="Are you sure you want to #{amppController.current.inactive ? 'ACTIVATE' : 'DEACTIVATE'} this AMPP: #{amppController.current.name}?"
+                                            message="Are you sure you want to ACTIVATE this AMPP: #{amppController.current.name}?"
                                             icon="fas fa-question-circle" />
                                     </p:commandButton>
 
@@ -164,7 +172,7 @@
                                         value="History"
                                         icon="fas fa-history"
                                         action="#{amppController.navigateToAmppAuditEvents()}"
-                                        class="m-1 ui-button-secondary"
+                                        class="m-1 ui-button-info ui-button-outlined"
                                         process="@this"
                                         ajax="false"
                                         disabled="#{amppController.current.id eq null}"
@@ -173,7 +181,7 @@
                                         id="btnViewList"
                                         value="All AMPPs List"
                                         action="#{amppController.navigateToAmppList()}"
-                                        class="m-1 ui-button-secondary"
+                                        class="m-1 ui-button-info ui-button-outlined"
                                         ajax="false"
                                         icon="fas fa-list"
                                         title="View and download the full list of AMPPs"/>
@@ -300,7 +308,7 @@
                                         value="Save"
                                         icon="fas fa-save"
                                         action="#{amppController.saveSelected()}"
-                                        class="m-1 ui-button-warning w-25"
+                                        class="m-1 ui-button-success w-25"
                                         process="@form"
                                         update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel"
                                         disabled="#{!amppController.editable}"
@@ -324,6 +332,36 @@
                     </div>
                 </div>
             </p:panel>
+
+            <!-- Deactivation dialog: shows the stock read when Deactivate was clicked -->
+            <p:dialog id="deactivateDlg" widgetVar="deactivateDlgWidget" header="Confirm Status Change" modal="true" width="480" resizable="false" showEffect="fade" closeOnEscape="true" focus="btnDeactivateCancel">
+                <h:panelGroup layout="block" styleClass="mb-2">
+                    <h:outputText value="Are you sure you want to DEACTIVATE this AMPP: #{deactivationQuestion.itemName}?"/>
+                </h:panelGroup>
+                <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockRemaining}">
+                    <h:outputText value="Remaining stock of the AMP of this pack (in AMP units): "/>
+                    <h:outputText value="#{deactivationQuestion.stockQty}" styleClass="fw-bold">
+                        <f:convertNumber pattern="#,##0.######"/>
+                    </h:outputText>
+                    <h:outputText value=". This is the total of all departments, with the stock that staff hold in transit."/>
+                </h:panelGroup>
+                <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockUnknown}">
+                    <h:outputText value="The stock could not be read."/>
+                </h:panelGroup>
+                <f:facet name="footer">
+                    <p:commandButton id="btnDeactivateConfirm" value="Yes" icon="fas fa-check"
+                                     action="#{amppController.confirmDeactivate(param.shownItemId)}"
+                                     process="@this"
+                                     update="amppForm:messages acAmpp detailPanel actionButtons statusFilterPanel"
+                                     onclick="PF('deactivateDlgWidget').hide();"
+                                     styleClass="ui-button-danger m-1">
+                        <f:param name="shownItemId" value="#{deactivationQuestion.itemId}"/>
+                    </p:commandButton>
+                    <p:commandButton id="btnDeactivateCancel" value="No" icon="fas fa-times" type="button"
+                                     onclick="PF('deactivateDlgWidget').hide();"
+                                     styleClass="ui-button-secondary m-1"/>
+                </f:facet>
+            </p:dialog>
 
             <!-- Confirmation Dialog -->
             <p:confirmDialog global="true" showEffect="fade" hideEffect="fade">
