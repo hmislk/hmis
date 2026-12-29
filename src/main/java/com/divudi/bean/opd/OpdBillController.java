@@ -3230,28 +3230,32 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 }
             }
         }
-        complete &= tryRetire(() -> retireInvestigations(bi, now));
+        complete &= retireInvestigations(bi, now);
         bi.setRetired(true);
         bi.setRetiredAt(now);
         complete &= tryRetire(() -> getBillItemFacade().edit(bi));
         return complete;
     }
 
-    private void retireInvestigations(BillItem bi, Date now) {
+    private boolean retireInvestigations(BillItem bi, Date now) {
         Map<String, Object> params = new HashMap<>();
         params.put("bi", bi);
         String from = " from PatientInvestigation pi where pi.billItem=:bi and pi.retired=false";
-        // findByJpql gives an empty list on a query error. The count throws the error, or does not agree with the list.
-        Long expected = patientInvestigationFacade.countByJpql("select count(pi)" + from, params);
-        List<PatientInvestigation> investigations = patientInvestigationFacade.findByJpql("select pi" + from, params);
+        List<PatientInvestigation> investigations = new ArrayList<>();
+        boolean complete = tryRetire(() -> {
+            // findByJpql gives an empty list on a query error. The count throws the error, or does not agree with the list.
+            Long expected = patientInvestigationFacade.countByJpql("select count(pi)" + from, params);
+            investigations.addAll(patientInvestigationFacade.findByJpql("select pi" + from, params));
+            if (expected == null || expected != investigations.size()) {
+                throw new IllegalStateException("Investigations of the bill item not read.");
+            }
+        });
         for (PatientInvestigation pi : investigations) {
             pi.setRetired(true);
             pi.setRetiredAt(now);
-            patientInvestigationFacade.edit(pi);
+            complete &= tryRetire(() -> patientInvestigationFacade.edit(pi));
         }
-        if (expected == null || expected != investigations.size()) {
-            throw new IllegalStateException("Investigations of the bill item not read.");
-        }
+        return complete;
     }
 
     // The next settle saves these rows as new rows. The rows of the failed settle stay retired in the database.

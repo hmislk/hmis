@@ -63,7 +63,10 @@ public class OpdBillSettleFailureTest {
 
     private Step failAt = Step.NONE;
     private String billMode = ONE_BILL;
+    /** The retire of these rows fails: all rows of a type, or one row. */
     private String failingWrite = "";
+    private long failingInvestigation = 0;
+    private int payments = 0;
     private boolean investigationQueryFails = false;
     private final List<Payment> createdPayments = new ArrayList<>();
     private double staffCredit = 0;
@@ -91,7 +94,7 @@ public class OpdBillSettleFailureTest {
 
     private void written(String type, Long id, boolean retired) {
         assertNotNull(id, type + " written without an id");
-        if (type.equals(failingWrite)) {
+        if (retired && type.equals(failingWrite)) {
             throw new IllegalStateException("test error at the write of " + type);
         }
         if (retired) {
@@ -123,6 +126,7 @@ public class OpdBillSettleFailureTest {
 
         @Override
         public void createPaymentsForBills(Bill b, List<BillEntry> billEntrys) {
+            payments++;
             failOn(Step.PAYMENT);
             if (failAt == Step.SPLIT_PAYMENT) {
                 super.createPayment(b, PaymentMethod.MultiplePaymentMethods);
@@ -245,18 +249,25 @@ public class OpdBillSettleFailureTest {
                 if (investigationQueryFails) {
                     throw new IllegalStateException("test error in the investigation query");
                 }
-                return 1L;
+                return 2L;
             }
 
             @Override
             public List<PatientInvestigation> findByJpql(String jpql, Map<String, Object> params) {
-                PatientInvestigation pi = new PatientInvestigation();
-                pi.setId(((BillItem) params.get("bi")).getId());
-                return new ArrayList<>(Collections.singletonList(pi));
+                List<PatientInvestigation> l = new ArrayList<>();
+                for (long n = 1; n <= 2; n++) {
+                    PatientInvestigation pi = new PatientInvestigation();
+                    pi.setId(((BillItem) params.get("bi")).getId() * 10 + n);
+                    l.add(pi);
+                }
+                return l;
             }
 
             @Override
             public void edit(PatientInvestigation pi) {
+                if (pi.getId() % 10 == failingInvestigation) {
+                    throw new IllegalStateException("test error at the write of an investigation");
+                }
                 written("investigation", pi.getId(), pi.isRetired());
             }
         });
@@ -311,7 +322,7 @@ public class OpdBillSettleFailureTest {
         assertEquals(items, retired("item"));
         assertEquals(items, retired("fee"));
         assertEquals(items, retired("component"));
-        assertEquals(items, retired("investigation"));
+        assertEquals(2 * items, retired("investigation"));
         assertNull(c.getBatchBill());
         assertTrue(c.getBills().isEmpty());
         for (BillEntry e : c.getLstBillEntries()) {
@@ -427,8 +438,10 @@ public class OpdBillSettleFailureTest {
             assertTrue(settleWithError(take).contains(OpdBillController.SETTLE_CHECK_BILL_MESSAGE), type);
             assertTrue(take.canGiveBack(), type);
             assertNull(c.getBatchBill(), type);
+            assertTrue(payments > 0, type);
+            payments = 0;
             assertEquals(2, retired("component"), type);
-            assertEquals(2, retired("investigation"), type);
+            assertEquals(4, retired("investigation"), type);
             assertEquals("item".equals(type) ? 0 : 2, retired("item"), type);
             assertNull(c.getLstBillEntries().get(0).getBillItem().getId(), type);
         }
@@ -442,6 +455,15 @@ public class OpdBillSettleFailureTest {
         assertEquals(0, retired("investigation"));
         assertEquals(2, retired("item"));
         assertEquals(2, retired("bill"));
+    }
+
+    @Test
+    public void errorInOneInvestigationStillRetiresTheOther() {
+        failingInvestigation = 1;
+        failAt = Step.PAYMENT;
+        assertTrue(settleWithError(null).contains(OpdBillController.SETTLE_CHECK_BILL_MESSAGE));
+        assertEquals(2, retired("investigation"));
+        assertEquals(2, retired("item"));
     }
 
     private void splitPayment(PaymentMethod method, double value) throws Exception {
