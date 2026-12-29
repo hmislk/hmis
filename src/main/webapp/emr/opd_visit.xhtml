@@ -574,7 +574,7 @@
                                                                          id="btnRemove"
                                                                          title="Remove this medicine"
                                                                          process="btnRemove"
-                                                                         update="tblRxx pnlIssuableSuggestions :#{p:resolveFirstComponentWithId('msg',view).clientId}"
+                                                                         update="tblRxx pnlIssuableSuggestions :#{p:resolveFirstComponentWithId('txtPrescriptionDoc',view).clientId} :#{p:resolveFirstComponentWithId('msg',view).clientId}"
                                                                          class="ui-button-danger"
                                                                          action="#{patientEncounterController.removeEncounterMedicine()}">
                                                             <f:setPropertyActionListener value="#{rx}" target="#{patientEncounterController.removingCfv}" ></f:setPropertyActionListener>
