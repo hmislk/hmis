@@ -27,6 +27,7 @@ public class RecordingFacesContext extends FacesContext {
     public final Map<String, Object> requestMap = new HashMap<>();
     public final Map<String, Object> applicationMap = new HashMap<>();
     public final List<String> redirects = new ArrayList<>();
+    public boolean responseCompleteCalled;
 
     private final ExternalContext externalContext = new ExternalContextWrapper() {
         @Override
@@ -47,6 +48,16 @@ public class RecordingFacesContext extends FacesContext {
         @Override
         public Map<String, Object> getRequestMap() {
             return requestMap;
+        }
+
+        @Override
+        public Object getContext() {
+            return RecordingFacesContext.class;
+        }
+
+        @Override
+        public String getInitParameter(String name) {
+            return null;
         }
 
         @Override
@@ -141,7 +152,7 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public boolean getResponseComplete() {
-        return false;
+        return responseCompleteCalled;
     }
 
     @Override
@@ -184,5 +195,6 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public void responseComplete() {
+        responseCompleteCalled = true;
     }
 }
