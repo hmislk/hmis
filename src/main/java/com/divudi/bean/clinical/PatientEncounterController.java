@@ -1535,6 +1535,7 @@ public class PatientEncounterController implements Serializable {
             return;
         }
 
+        // Taken before the loop: profile rows of one item (e.g. morning and night) are all copied.
         Set<Long> visitMedicineItemIds = activeVisitMedicineItemIds();
         Set<String> skippedMedicines = new LinkedHashSet<>();
         int addedCount = 0;
@@ -1551,7 +1552,7 @@ public class PatientEncounterController implements Serializable {
             }
 
             Item item = profilePrescription.getItem();
-            if (item != null && item.getId() != null && !visitMedicineItemIds.add(item.getId())) {
+            if (item != null && item.getId() != null && visitMedicineItemIds.contains(item.getId())) {
                 skippedMedicines.add(item.getName());
                 continue;
             }

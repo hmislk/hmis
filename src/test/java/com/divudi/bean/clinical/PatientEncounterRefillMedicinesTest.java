@@ -105,6 +105,82 @@ public class PatientEncounterRefillMedicinesTest {
     }
 
     @Test
+    public void twoRegimensOfOneItemAreBothCopiedOnceOnly() throws Exception {
+        Patient patient = new Patient();
+        patient.setId(1L);
+        PatientEncounter encounter = new PatientEncounter();
+        encounter.setId(2L);
+        encounter.setPatient(patient);
+
+        Item drug = new Item();
+        drug.setId(10L);
+        drug.setName("Test Medicine");
+
+        List<ClinicalFindingValue> profileEntries = new ArrayList<>();
+        for (double dose : new double[]{1.0, 2.0}) {
+            Prescription profileRx = new Prescription();
+            profileRx.setItem(drug);
+            profileRx.setDose(dose);
+            ClinicalFindingValue profileEntry = new ClinicalFindingValue();
+            profileEntry.setClinicalFindingValueType(ClinicalFindingValueType.PatientMedicine);
+            profileEntry.setPrescription(profileRx);
+            profileEntries.add(profileEntry);
+        }
+
+        List<Prescription> createdRx = new ArrayList<>();
+        List<ClinicalFindingValue> createdCfv = new ArrayList<>();
+
+        PatientEncounterController controller = new PatientEncounterController() {
+            @Override
+            public List<ClinicalFindingValue> fillCurrentPatientClinicalFindingValues(
+                    Patient p, List<ClinicalFindingValueType> types) {
+                return profileEntries;
+            }
+
+            @Override
+            public void refreshIssuableSuggestions() {
+            }
+
+            @Override
+            public void updateOrGeneratePrescription() {
+            }
+        };
+        controller.setCurrent(encounter);
+        controller.setEncounterFindingValues(new ArrayList<>());
+
+        inject(controller, "prescriptionFacade", new PrescriptionFacade() {
+            @Override
+            public void create(Prescription entity) {
+                createdRx.add(entity);
+            }
+        });
+        inject(controller, "clinicalFindingValueFacade", new ClinicalFindingValueFacade() {
+            @Override
+            public void create(ClinicalFindingValue entity) {
+                createdCfv.add(entity);
+            }
+        });
+
+        RecordingFacesContext faces = new RecordingFacesContext();
+        faces.install();
+        try {
+            controller.fillMedicines(patient);
+            assertEquals(2, createdCfv.size());
+            assertTrue(faces.messages.isEmpty());
+
+            controller.fillMedicines(patient);
+        } finally {
+            faces.uninstall();
+        }
+
+        assertEquals(2, createdRx.size());
+        assertEquals(2, createdCfv.size());
+        assertEquals(2, controller.getEncounterMedicines().size());
+        assertEquals(1, faces.messages.size());
+        assertTrue(faces.messages.get(0).contains("Test Medicine"));
+    }
+
+    @Test
     public void fillMedicinesCopiesProfileEntriesInsteadOfMovingThem() throws Exception {
         Patient patient = new Patient();
         patient.setId(1L);
