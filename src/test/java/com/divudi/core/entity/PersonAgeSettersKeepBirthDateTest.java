@@ -305,4 +305,15 @@ class PersonAgeSettersKeepBirthDateTest {
         p.setAgeMonthsComponent(null);
         assertEquals(new LocalDate(2000, 5, 15), new LocalDate(p.getDob()));
     }
+
+    @Test
+    void anAgeDeletedAfterASaveGivesBackTheSavedBirthDate() {
+        fixToday(TODAYS[0]);
+        Person p = bornOn(new LocalDate(2000, 5, 15));
+        p.setAgeYearsComponent(25);
+        p.endTypedAge();
+        p.setAgeYearsComponent(24);
+        p.setAgeYearsComponent(null);
+        assertEquals(new LocalDate(2001, 5, 15), new LocalDate(p.getDob()));
+    }
 }

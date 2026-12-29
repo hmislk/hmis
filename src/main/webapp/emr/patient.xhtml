@@ -98,25 +98,22 @@
                                         <p:outputLabel value="Age:"  class="form-label" />
                                         <div class="row">
                                             <div class="col-md-4">
+                                                <h:outputScript library="js" name="age-boxes.js" />
                                                 <p:inputText autocomplete="off" id="year" placeholder="Years"
                                                              value="#{patientController.current.person.ageYearsComponent}" class="form-control" >
-                                                    <!-- Save must not send the old date while the new one is on its way: the answer draws the box again -->
-                                                    <p:ajax event="keyup" process="@this" update="calNewPtDob"
-                                                            onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
+                                                    <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                                 </p:inputText>
                                             </div>
                                             <div class="col-md-4">
                                                 <p:inputText autocomplete="off" id="month" placeholder="months" class="form-control"
                                                              value="#{patientController.current.person.ageMonthsComponent}">
-                                                    <p:ajax event="keyup" process="@this" update="calNewPtDob"
-                                                            onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
+                                                    <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                                 </p:inputText>
                                             </div>
                                             <div class="col-md-4">
                                                 <p:inputText autocomplete="off" id="day" placeholder="days"
                                                              value="#{patientController.current.person.ageDaysComponent}" class="form-control" >
-                                                    <p:ajax event="keyup" process="@this" update="calNewPtDob"
-                                                            onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
+                                                    <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                                 </p:inputText>
                                             </div>
                                         </div>

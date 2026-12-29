@@ -361,6 +361,14 @@ public class Person implements Serializable, RetirableEntity  {
         ageTyped = false;
     }
 
+    /**
+     * The date of birth is saved. An age box that is emptied later must bring
+     * back this date, not the date from before the save.
+     */
+    public void endTypedAge() {
+        ageTyped = false;
+    }
+
     private void startTypedAge() {
         if (!ageTyped) {
             dobBeforeTypedAge = dob;

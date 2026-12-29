@@ -145,6 +145,18 @@ class PatientSaveServiceTest {
     }
 
     @Test
+    void afterASave_anEmptiedAgeBoxKeepsTheSavedBirthDate() throws Exception {
+        FakePatients patients = new FakePatients();
+        patients.lockedRow = patient(7L, false);
+        Patient page = patient(7L, false);
+        page.getPerson().setAgeYearsComponent(30);
+        java.util.Date savedDob = page.getPerson().getDob();
+        service(patients, new FakePersons()).saveChecked(page, false);
+        page.getPerson().setAgeYearsComponent(null);
+        assertEquals(savedDob, page.getPerson().getDob());
+    }
+
+    @Test
     void newPatient_isCreatedWithoutLock() throws Exception {
         FakePatients patients = new FakePatients();
         FakePersons persons = new FakePersons();

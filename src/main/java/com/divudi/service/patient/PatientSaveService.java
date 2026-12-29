@@ -62,6 +62,9 @@ public class PatientSaveService {
         } else {
             patientFacade.edit(p);
         }
+        if (person != null) {
+            person.endTypedAge();
+        }
         return p;
     }
 }
