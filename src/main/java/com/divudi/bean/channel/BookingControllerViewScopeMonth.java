@@ -5354,8 +5354,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             JsfUtil.addErrorMessage("Please Select Speciality");
             return "";
         }
-        channelStaffPaymentBillController.setSessionInstance(selectedSessionInstance);
-        channelStaffPaymentBillController.calculateSessionDueFees();
+        channelStaffPaymentBillController.prepareSessionPayment(selectedSessionInstance);
         return "/channel/channel_payment_session_by_dates?faces-redirect=true";
 
     }
