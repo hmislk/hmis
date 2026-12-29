@@ -10,11 +10,13 @@ import javax.faces.event.AbortProcessingException;
 import javax.faces.event.PreRenderComponentEvent;
 import javax.faces.event.SystemEvent;
 import javax.faces.event.SystemEventListener;
+import org.primefaces.component.password.Password;
 
 /**
- * Sets {@code autocomplete="off"} on JSF forms for pages handling patient data
- * unless the form already specifies an {@code autocomplete} attribute or
- * contains a password input (such as login/password-change forms).
+ * Sets {@code autocomplete="off"} on all JSF forms, not only on pages with
+ * patient data, unless the form already specifies an {@code autocomplete}
+ * attribute, belongs to a login or password-change view, or contains a password
+ * input ({@code h:inputSecret} or {@code p:password}).
  */
 public class FormAutocompleteOffListener implements SystemEventListener {
 
@@ -33,15 +35,15 @@ public class FormAutocompleteOffListener implements SystemEventListener {
             return;
         }
         UIForm form = (UIForm) component;
-        if (containsPasswordInput(form)) {
-            return;
-        }
         FacesContext context = FacesContext.getCurrentInstance();
         if (context != null) {
             UIViewRoot viewRoot = context.getViewRoot();
             if (viewRoot != null && isAuthView(viewRoot.getViewId())) {
                 return;
             }
+        }
+        if (containsPasswordInput(form)) {
+            return;
         }
         Map<String, Object> passThrough = form.getPassThroughAttributes(true);
         passThrough.putIfAbsent("autocomplete", "off");
@@ -55,7 +57,7 @@ public class FormAutocompleteOffListener implements SystemEventListener {
     }
 
     private static boolean containsPasswordInput(UIComponent component) {
-        if (component instanceof HtmlInputSecret) {
+        if (component instanceof HtmlInputSecret || component instanceof Password) {
             return true;
         }
         for (UIComponent child : component.getChildren()) {

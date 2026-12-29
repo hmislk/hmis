@@ -16,7 +16,7 @@
         <system-event-listener>
             <system-event-listener-class>com.divudi.core.listener.FormAutocompleteOffListener</system-event-listener-class>
             <system-event-class>javax.faces.event.PreRenderComponentEvent</system-event-class>
-            <source-class>javax.faces.component.UIForm</source-class>
+            <source-class>javax.faces.component.html.HtmlForm</source-class>
         </system-event-listener>
     </application>
 
