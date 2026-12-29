@@ -99,11 +99,13 @@
                         </p:panelGrid>
                     </h:panelGroup>
               
-                    <p:commandButton icon="fas fa-print"
-                                     class="ui-badge-info"
-                                     value="Print">
-                        <p:printer target="profpaycancelbill" />
+                    <h:panelGroup layout="block" rendered="#{billSearch.printPreview}" styleClass="d-print-none">
+                        <p:commandButton icon="fas fa-print"
+                                         class="ui-badge-info"
+                                         value="Print">
+                            <p:printer target="profpaycancelbill" />
                         </p:commandButton>
+                    </h:panelGroup>
                     
 
                     <h:panelGroup id="profpaycancelbill" rendered="#{billSearch.printPreview}" >                       
