@@ -290,6 +290,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
     private Integer ageMonthComponant;
     private Integer ageDateComponant;
     private String quickSearchPhoneNumber;
+    // The unsaved patient that a quick search left with nobody or several found.
+    // New gives the search number only to this patient.
+    private transient Patient quickSearchNumberPatient;
 
     Bill bill;
     Bill cancelBill;
@@ -2371,6 +2374,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 controller.getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             }
             controller.setPatientDetailsEditable(true);
+            quickSearchNumberPatient = controller.getPatient();
             JsfUtil.addErrorMessage("No Patient found !");
             return;
         } else if (quickSearchPatientList.isEmpty()) {
@@ -2381,6 +2385,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 controller.getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             }
             controller.setPatientDetailsEditable(true);
+            quickSearchNumberPatient = controller.getPatient();
             JsfUtil.addErrorMessage("No Patient found !");
             return;
         } else if (quickSearchPatientList.size() == 1) {
@@ -2407,9 +2412,11 @@ public class PatientController implements Serializable, ControllerWithPatient {
             }
             controller.listnerForPaymentMethodChange();
             quickSearchPatientList = null;
+            quickSearchPhoneNumber = null;
         } else {
             controller.setPatient(null);
             patientSearched = null;
+            quickSearchNumberPatient = controller.getPatient();
             controller.setPatientDetailsEditable(false);
             JsfUtil.addErrorMessage("Pleace Select Patient");
         }
@@ -2417,11 +2424,17 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     public void quickSearchNewPatient(ControllerWithPatient controller) {
         quickSearchPatientList = null;
+        // A new bill, a saved patient or another page has another patient: the number is old then.
+        Patient before = controller.getPatient();
+        if (before == null || before != quickSearchNumberPatient || before.getId() != null) {
+            quickSearchPhoneNumber = null;
+        }
         controller.setPatient(new Patient());
         controller.setPatientDetailsEditable(true);
         if (quickSearchPhoneNumber != null) {
             controller.getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             controller.getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
+            quickSearchNumberPatient = controller.getPatient();
         }
     }
 
@@ -2447,6 +2460,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             }
         }
         quickSearchPatientList = null;
+        quickSearchPhoneNumber = null;
     }
 
     public void selectQuickSearchOneFromQuickSearchPatient(ControllerWithPatient controller, Patient pt) {
@@ -2463,6 +2477,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         admissionController.fillCurrentPatientAllergies(current);
         controller.setPatientDetailsEditable(false);
         quickSearchPatientList = null;
+        quickSearchPhoneNumber = null;
     }
 
     public void listAllPatients() {
