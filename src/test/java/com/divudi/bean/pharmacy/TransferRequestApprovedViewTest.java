@@ -13,6 +13,9 @@ import com.divudi.core.facade.BillFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import com.divudi.service.pharmacy.TransferIssueNativeSqlService;
 import java.lang.reflect.Field;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Paths;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Date;
@@ -138,6 +141,17 @@ class TransferRequestApprovedViewTest {
 
     private BilledBill original() {
         return bill(10L, BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE);
+    }
+
+    @Test
+    void theItemTableShowsTheBillItemQuantity() throws Exception {
+        // The approval copies only the bill item, so the pharmaceutical quantity of an approved request is zero.
+        String page = new String(Files.readAllBytes(Paths.get(
+                "src/main/webapp/pharmacy/pharmacy_reprint_transfer_request.xhtml")), StandardCharsets.UTF_8)
+                .replaceAll("(?s)<!--.*?-->", "");
+
+        assertTrue(page.contains("#{bip.qty}"));
+        assertFalse(page.contains("bip.pharmaceuticalBillItem.qty"));
     }
 
     @Test
