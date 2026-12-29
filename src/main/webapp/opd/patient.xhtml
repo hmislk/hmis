@@ -345,7 +345,7 @@
                                                         styleClass="ui-button-danger"
                                                         style="font-size:0.8em;"
                                                         ajax="true"
-                                                        update="relPanel msg"
+                                                        update=":mainForm:relPanel :mainForm:msg"
                                                         onclick="return confirm('Remove this relationship?')"
                                                         action="#{personRelationshipController.deleteRelationship(rel)}"/>
                                                 </p:column>
