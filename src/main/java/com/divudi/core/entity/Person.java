@@ -125,6 +125,12 @@ public class Person implements Serializable, RetirableEntity  {
     int ageDaysComponent;
     @Transient
     int ageYearsComponent;
+    // The three components are the typed age, not the age worked out from the date of birth
+    @Transient
+    private boolean ageTyped;
+    // Date of birth before the age was typed, null when there was none
+    @Transient
+    private Date dobBeforeTypedAge;
     @Transient
     String ageAsString;
     @Transient
@@ -209,9 +215,7 @@ public class Person implements Serializable, RetirableEntity  {
 
         period = new Period(ldDob, currentDate, PeriodType.days());
         ageInDays = (long) period.getDays();
-        ageDaysComponent = days;
-        ageMonthsComponent = months;
-        ageYearsComponent = years;
+        fillAgeComponentsFromDob();
     }
 
     public void calShortAgeFromDob() {
@@ -242,23 +246,19 @@ public class Person implements Serializable, RetirableEntity  {
 
         period = new Period(ldDob, currentDate, PeriodType.days());
         ageInDays = (long) period.getDays();
-        ageDaysComponent = days;
-        ageMonthsComponent = months;
-        ageYearsComponent = years;
+        fillAgeComponentsFromDob();
     }
 
+    /**
+     * Works out the date of birth from the typed age when there is no date yet.
+     * The age setters keep an existing date in step, so it is left alone here:
+     * pages also call this after an age field was left unchanged.
+     */
     public void calDobFromAge() {
-        // Pages also call this directly after an age field was left unchanged
-        if (dob != null) {
-            Period age = ageFromDob();
-            if (age.getYears() == ageYearsComponent && age.getMonths() == ageMonthsComponent
-                    && age.getDays() == ageDaysComponent) {
-                return;
-            }
+        if (dob != null || !hasAgeComponents()) {
+            return;
         }
-        LocalDate currentDate = new LocalDate();
-        LocalDate ldDob = currentDate.minusYears(ageYearsComponent).minusMonths(ageMonthsComponent).minusDays(ageDaysComponent);
-        this.dob = ldDob.toDate();
+        this.dob = dobOfAgeComponents().toDate();
     }
 
     /**
@@ -272,9 +272,7 @@ public class Person implements Serializable, RetirableEntity  {
         if (dob != null) {
             return;
         }
-        if (ageYearsComponent > 0 || ageMonthsComponent > 0 || ageDaysComponent > 0) {
-            calDobFromAge();
-        }
+        calDobFromAge();
     }
 
     public String getAgeAsString() {
@@ -297,53 +295,106 @@ public class Person implements Serializable, RetirableEntity  {
         return ageInDays;
     }
 
-    public int getAgeMonthsComponent() {
+    public Integer getAgeMonthsComponent() {
         calAgeFromDob();
         return ageMonthsComponent;
     }
 
-    public int getAgeDaysComponent() {
+    public Integer getAgeDaysComponent() {
         calAgeFromDob();
         return ageDaysComponent;
     }
 
-    public int getAgeYearsComponent() {
+    public Integer getAgeYearsComponent() {
         calAgeFromDob();
         return ageYearsComponent;
     }
 
-    public void setAgeMonthsComponent(int ageMonthsComponent) {
-        boolean unchanged = dob != null && ageMonthsComponent == ageFromDob().getMonths();
-        this.ageMonthsComponent = ageMonthsComponent;
-        if (!unchanged) {
-            calDobFromAge();
+    // Age setters: null is an emptied box. It means no entry, so the value from
+    // before the typing comes back, and a stored date of birth stays.
+    public void setAgeMonthsComponent(Integer ageMonthsComponent) {
+        fillAgeComponentsFromDob();
+        int entered = ageMonthsComponent == null ? ageBeforeTyping().getMonths() : ageMonthsComponent;
+        if (dob != null && entered == this.ageMonthsComponent) {
+            return;
         }
+        startTypedAge();
+        this.ageMonthsComponent = entered;
+        changeDobToTypedAge();
     }
 
-    public void setAgeDaysComponent(int ageDaysComponent) {
-        boolean unchanged = dob != null && ageDaysComponent == ageFromDob().getDays();
-        this.ageDaysComponent = ageDaysComponent;
-        if (!unchanged) {
-            calDobFromAge();
+    public void setAgeDaysComponent(Integer ageDaysComponent) {
+        fillAgeComponentsFromDob();
+        int entered = ageDaysComponent == null ? ageBeforeTyping().getDays() : ageDaysComponent;
+        if (dob != null && entered == this.ageDaysComponent) {
+            return;
         }
+        startTypedAge();
+        this.ageDaysComponent = entered;
+        changeDobToTypedAge();
     }
 
-    public void setAgeYearsComponent(int ageYearsComponent) {
-        boolean unchanged = dob != null && ageYearsComponent == ageFromDob().getYears();
-        this.ageYearsComponent = ageYearsComponent;
-        if (!unchanged) {
-            calDobFromAge();
+    public void setAgeYearsComponent(Integer ageYearsComponent) {
+        fillAgeComponentsFromDob();
+        int entered = ageYearsComponent == null ? ageBeforeTyping().getYears() : ageYearsComponent;
+        if (dob != null && entered == this.ageYearsComponent) {
+            return;
         }
+        startTypedAge();
+        this.ageYearsComponent = entered;
+        changeDobToTypedAge();
     }
 
     /**
-     * The age that calAgeFromDob() would show, without overwriting the age
-     * components. The setters use it to leave the date of birth alone when the
-     * form sends an age back unchanged: birth date to age to birth date does not
-     * always give the same date.
+     * Makes the components the age of the date of birth. A typed age that still
+     * gives this date stays as it was typed (14 months does not become 1 year
+     * and 2 months), because the form does not draw the other age boxes again.
      */
-    private Period ageFromDob() {
-        return new Period(new LocalDate(dob), LocalDate.now(), PeriodType.yearMonthDay());
+    private void fillAgeComponentsFromDob() {
+        if (dob == null || (ageTyped && dobOfAgeComponents().equals(new LocalDate(dob)))) {
+            return;
+        }
+        Period age = ageOf(dob);
+        ageYearsComponent = age.getYears();
+        ageMonthsComponent = age.getMonths();
+        ageDaysComponent = age.getDays();
+        ageTyped = false;
+    }
+
+    private void startTypedAge() {
+        if (!ageTyped) {
+            dobBeforeTypedAge = dob;
+            ageTyped = true;
+        }
+    }
+
+    private void changeDobToTypedAge() {
+        Period before = ageBeforeTyping();
+        if (ageYearsComponent == before.getYears() && ageMonthsComponent == before.getMonths()
+                && ageDaysComponent == before.getDays()) {
+            // Birth date to age to birth date does not always give the same date
+            dob = dobBeforeTypedAge;
+            ageTyped = false;
+            return;
+        }
+        dob = dobOfAgeComponents().toDate();
+    }
+
+    private Period ageBeforeTyping() {
+        Date before = ageTyped ? dobBeforeTypedAge : dob;
+        return before == null ? new Period(0, PeriodType.yearMonthDay()) : ageOf(before);
+    }
+
+    private boolean hasAgeComponents() {
+        return ageYearsComponent > 0 || ageMonthsComponent > 0 || ageDaysComponent > 0;
+    }
+
+    private LocalDate dobOfAgeComponents() {
+        return LocalDate.now().minusYears(ageYearsComponent).minusMonths(ageMonthsComponent).minusDays(ageDaysComponent);
+    }
+
+    private static Period ageOf(Date birthDate) {
+        return new Period(new LocalDate(birthDate), LocalDate.now(), PeriodType.yearMonthDay());
     }
 
     public String getNameWithTitle() {

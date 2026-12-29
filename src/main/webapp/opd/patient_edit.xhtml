@@ -135,19 +135,23 @@
                                                 <div class="col-md-4">
                                                     <p:inputText autocomplete="off" id="year" placeholder="Years"
                                                                  value="#{patientController.current.person.ageYearsComponent}" class="form-control" >
-                                                        <p:ajax event="keyup" process="@this" update="calNewPtDob" />
+                                                        <!-- Save must not send the old date while the new one is on its way: the answer draws the box again -->
+                                                        <p:ajax event="keyup" process="@this" update="calNewPtDob"
+                                                                onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
                                                     </p:inputText>
                                                 </div>
                                                 <div class="col-md-4">
                                                     <p:inputText autocomplete="off" id="month" placeholder="months" class="form-control" 
                                                                  value="#{patientController.current.person.ageMonthsComponent}">
-                                                        <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                                        <p:ajax event="keyup" process="@this" update="calNewPtDob"
+                                                                onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
                                                     </p:inputText>
                                                 </div>
                                                 <div class="col-md-4">
                                                     <p:inputText autocomplete="off" id="day" placeholder="days"
                                                                  value="#{patientController.current.person.ageDaysComponent}" class="form-control" >
-                                                        <f:ajax event="blur" execute="@this" render="calNewPtDob" />
+                                                        <p:ajax event="keyup" process="@this" update="calNewPtDob"
+                                                                onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
                                                     </p:inputText> 
                                                 </div>
                                             </div>
@@ -158,6 +162,7 @@
                                                         pattern="#{sessionController.applicationPreference.longDateFormat}" style="border: none; padding: 0px;"
                                                         maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control" >
                                                 <p:ajax event="dateSelect" process="calNewPtDob" update="year month day" />
+                                                <p:ajax event="change" process="@this" update="year month day" />
                                                 <p:ajax event="dateSelect" process="@this" update="panDuplicateWarningInline" listener="#{patientController.checkForPossibleDuplicatePatients()}" />
                                             </p:calendar>
                                         </div>

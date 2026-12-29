@@ -53,19 +53,23 @@
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="year" placeholder="Years"
                                                      value="#{cc.attrs.patient.person.ageYearsComponent}" class="form-control" >
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                            <!-- Save must not send the old date while the new one is on its way: the answer draws the box again -->
+                                            <p:ajax event="keyup" process="@this" update="calNewPtDob"
+                                                    onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
                                         </p:inputText>
                                     </div>
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="month" placeholder="months" class="form-control"
                                                      value="#{cc.attrs.patient.person.ageMonthsComponent}">
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                            <p:ajax event="keyup" process="@this" update="calNewPtDob"
+                                                    onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
                                         </p:inputText>
                                     </div>
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="day" placeholder="days"
                                                      value="#{cc.attrs.patient.person.ageDaysComponent}" class="form-control" >
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                            <p:ajax event="keyup" process="@this" update="calNewPtDob"
+                                                    onstart="$(PrimeFaces.escapeClientId(cfg.source.replace(/[^:]+$/, 'calNewPtDob_input'))).prop('disabled', true)" />
                                         </p:inputText>
                                     </div>
                                 </div>
