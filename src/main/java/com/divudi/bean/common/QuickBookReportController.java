@@ -256,9 +256,23 @@ public class QuickBookReportController implements Serializable {
 
     }
 
+    /**
+     * Only the class names: exception messages can carry SQL and bound values.
+     */
+    private static String causeClassNames(Throwable t) {
+        StringBuilder sb = new StringBuilder(t.getClass().getName());
+        Throwable cause = t.getCause();
+        for (int depth = 1; cause != null && depth < 10; depth++) {
+            sb.append(" <- ").append(cause.getClass().getName());
+            cause = cause.getCause();
+        }
+        return sb.toString();
+    }
+
     private void handleDailyReturnQueryFailure(RuntimeException e) {
         java.util.logging.Logger.getLogger(QuickBookReportController.class.getName())
-                .log(java.util.logging.Level.SEVERE, "QuickBooks report query failed", e);
+                .log(java.util.logging.Level.SEVERE, "QuickBooks report query failed. Cause: {0}",
+                        causeClassNames(e));
         grantTot = 0.0;
         quickBookFormats = new ArrayList<>();
         if (javax.faces.context.FacesContext.getCurrentInstance() != null) {
