@@ -2971,7 +2971,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
      * Earns loyalty points for each settled bill. A failure here never blocks
      * the bill (issue #25848).
      */
-    private void earnLoyaltyPointsForSettledBills() {
+    void earnLoyaltyPointsForSettledBills() {
         try {
             if (!loyaltyPointService.isEnabled() || patientEncounter != null || getPatient() == null) {
                 return;
@@ -3075,139 +3075,165 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
     }
 
-    private boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
+    private boolean hasPersistedPayment(List<Payment> savedPayments) {
+        if (savedPayments == null) {
+            return false;
+        }
+        for (Payment p : savedPayments) {
+            if (p != null && p.getId() != null && !p.isRetired()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    boolean settleBillAfterDeposit(PatientDepositTake depositTake) {
         if (!savePatient()) {
             JsfUtil.addErrorMessage(PATIENT_RETIRED_MESSAGE);
             return false;
         }
         bills = new ArrayList<>();
-        boolean oneOpdBillForAllDepartments = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true);
-        boolean oneOpdBillForEachDepartment = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false);
-        boolean oneOpdBillForEachCategory = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Category", false);
-        boolean oneOpdBillForEachDepartmentAndCategoryCombination = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department and Category Combination", false);
+        boolean paymentsCreated = false;
+        try {
+            boolean oneOpdBillForAllDepartments = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For All Departments and Categories", true);
+            boolean oneOpdBillForEachDepartment = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department", false);
+            boolean oneOpdBillForEachCategory = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Category", false);
+            boolean oneOpdBillForEachDepartmentAndCategoryCombination = configOptionApplicationController.getBooleanValueByKey("One OPD Bill For Each Department and Category Combination", false);
 
-        BilledBill newBatchBill = new BilledBill();
+            BilledBill newBatchBill = new BilledBill();
 
-        if (oneOpdBillForAllDepartments) {
-            Bill newSingleBill = new BilledBill();
-            newSingleBill = saveBill(sessionController.getDepartment(), newSingleBill);
-            if (newSingleBill == null) {
-                return false;
-            }
-            List<BillItem> list = new ArrayList<>();
-            for (BillEntry billEntry : getLstBillEntries()) {
-                BillItem bi = getBillBean().saveBillItem(newSingleBill, billEntry, getSessionController().getLoggedUser());
-                if (!isPersistedBillItem(bi)) {
-                    retirePartialBillOnSettlementFailure(newSingleBill, list);
-                    JsfUtil.addErrorMessage("Failed to save bill items. Please retry the bill settlement.");
+            if (oneOpdBillForAllDepartments) {
+                Bill newSingleBill = new BilledBill();
+                newSingleBill = saveBill(sessionController.getDepartment(), newSingleBill);
+                if (newSingleBill == null) {
                     return false;
                 }
-                list.add(bi);
-            }
-            newSingleBill.setBillItems(list);
+                List<BillItem> list = new ArrayList<>();
+                newSingleBill.setBillItems(list);
+                getBills().add(newSingleBill);
+                for (BillEntry billEntry : getLstBillEntries()) {
+                    BillItem bi = getBillBean().saveBillItem(newSingleBill, billEntry, getSessionController().getLoggedUser());
+                    if (!isPersistedBillItem(bi)) {
+                        retirePartialBillOnSettlementFailure(newSingleBill, list);
+                        JsfUtil.addErrorMessage("Failed to save bill items. Please retry the bill settlement.");
+                        return false;
+                    }
+                    list.add(bi);
+                }
 
-            Priority highestPriority = Optional
-                    .ofNullable(list)
-                    .orElse(Collections.emptyList())
-                    .stream()
-                    .filter(bi -> bi.getPriority() != null)
-                    .map(BillItem::getPriority)
-                    .max(Comparator.comparingInt(Priority::getLevel))
-                    .orElse(Priority.NORMAL);
+                Priority highestPriority = Optional
+                        .ofNullable(list)
+                        .orElse(Collections.emptyList())
+                        .stream()
+                        .filter(bi -> bi.getPriority() != null)
+                        .map(BillItem::getPriority)
+                        .max(Comparator.comparingInt(Priority::getLevel))
+                        .orElse(Priority.NORMAL);
 
-            newSingleBill.setPriority(highestPriority);
+                newSingleBill.setPriority(highestPriority);
 
-            newSingleBill.setBillTotal(newSingleBill.getNetTotal());
-            if (patientEncounter != null) {
-                newSingleBill.setIpOpOrCc("IP");
-                newSingleBill.setPatientEncounter(patientEncounter);
-            } else {
-                newSingleBill.setIpOpOrCc("OP");
-            }
-            getBillFacade().edit(newSingleBill);
-            getBillBean().calculateBillItemsForOpdBill(newSingleBill, getLstBillEntries(), getBillFeeBundleEntrys());
-            if (getSessionController().getApplicationPreference().isPartialPaymentOfOpdBillsAllowed()) {
-                newSingleBill.setCashPaid(cashPaid);
-                if (cashPaid >= newSingleBill.getTransSaleBillTotalMinusDiscount()) {
-                    newSingleBill.setBalance(0.0);
-                    newSingleBill.setNetTotal(newSingleBill.getTransSaleBillTotalMinusDiscount());
+                newSingleBill.setBillTotal(newSingleBill.getNetTotal());
+                if (patientEncounter != null) {
+                    newSingleBill.setIpOpOrCc("IP");
+                    newSingleBill.setPatientEncounter(patientEncounter);
                 } else {
-                    newSingleBill.setBalance(newSingleBill.getTransSaleBillTotalMinusDiscount() - newSingleBill.getCashPaid());
-                    newSingleBill.setNetTotal(newSingleBill.getCashPaid());
+                    newSingleBill.setIpOpOrCc("OP");
+                }
+                getBillFacade().edit(newSingleBill);
+                getBillBean().calculateBillItemsForOpdBill(newSingleBill, getLstBillEntries(), getBillFeeBundleEntrys());
+                if (getSessionController().getApplicationPreference().isPartialPaymentOfOpdBillsAllowed()) {
+                    newSingleBill.setCashPaid(cashPaid);
+                    if (cashPaid >= newSingleBill.getTransSaleBillTotalMinusDiscount()) {
+                        newSingleBill.setBalance(0.0);
+                        newSingleBill.setNetTotal(newSingleBill.getTransSaleBillTotalMinusDiscount());
+                    } else {
+                        newSingleBill.setBalance(newSingleBill.getTransSaleBillTotalMinusDiscount() - newSingleBill.getCashPaid());
+                        newSingleBill.setNetTotal(newSingleBill.getCashPaid());
+                    }
+                }
+                newSingleBill.setVat(newSingleBill.getVat());
+                newSingleBill.setVatPlusNetTotal(newSingleBill.getNetTotal() + newSingleBill.getVat());
+
+                getBillFacade().edit(newSingleBill);
+                getBillBean().checkBillItemFeesInitiated(newSingleBill);
+            } else if (oneOpdBillForEachDepartmentAndCategoryCombination) {
+                if (!processBillsByDepartmentAndCategory()) {
+                    return false;
+                }
+            } else if (oneOpdBillForEachDepartment) {
+                if (!processBillsByDepartment()) {
+                    return false;
+                }
+            } else if (oneOpdBillForEachCategory) {
+                JsfUtil.addErrorMessage("Still Under Development");
+                return false;
+            } else {
+                JsfUtil.addErrorMessage("Still Under Development");
+                return false;
+            }
+
+            if (depositTake != null) {
+                setBatchBill(null);
+                depositTake.markBillSaved();
+            }
+            saveBatchBill();
+            if (patientEncounter != null) {
+                getBatchBill().setIpOpOrCc("IP");
+                getBatchBill().setPatientEncounter(patientEncounter);
+                getFacade().edit(getBatchBill());
+            }
+            createPaymentsForBills(getBatchBill(), getLstBillEntries());
+            paymentsCreated = true;
+
+            drawerController.updateDrawerForIns(payments);
+            saveBillItemSessions();
+            if (toStaff != null && getPaymentMethod() == PaymentMethod.Staff_Welfare) {
+                staffBean.updateStaffWelfare(toStaff, netPlusVat);
+                JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
+            } else if (toStaff != null && getPaymentMethod() == PaymentMethod.Staff) {
+                staffBean.updateStaffCredit(toStaff, netPlusVat);
+                JsfUtil.addSuccessMessage("Staff Credit Updated");
+            }
+
+            if (depositTake != null) {
+                finishDepositAfterSave(depositTake);
+            }
+            if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
+                paymentService.updateBalances(payments);
+            }
+
+            if (getToken() != null) {
+                getToken().setBill(getBatchBill());
+                tokenFacade.edit(getToken());
+                markToken(getBatchBill());
+            }
+
+            JsfUtil.addSuccessMessage("Bill Saved");
+            earnLoyaltyPointsForSettledBills();
+            setPrintigBill();
+            checkBillValues();
+
+            billService.calculateBillBreakdownAsHospitalCcAndStaffTotalsByBillFees(getBills());
+            billService.createBillItemFeeBreakdownFromBills(getBills());
+            boolean generateBarcodesForSampleTubesAtBilling = configOptionApplicationController.getBooleanValueByKey("Need to Generate Barcodes for Sample Tubes at OPD Billing Automatically", false);
+            if (generateBarcodesForSampleTubesAtBilling) {
+                for (Bill b : getBills()) {
+                    patientInvestigationController.generateBarcodesForSelectedBill(b);
                 }
             }
-            newSingleBill.setVat(newSingleBill.getVat());
-            newSingleBill.setVatPlusNetTotal(newSingleBill.getNetTotal() + newSingleBill.getVat());
-
-            getBillFacade().edit(newSingleBill);
-            getBillBean().checkBillItemFeesInitiated(newSingleBill);
-            getBills().add(newSingleBill);
-        } else if (oneOpdBillForEachDepartmentAndCategoryCombination) {
-            if (!processBillsByDepartmentAndCategory()) {
-                return false;
+            duplicatePrint = false;
+            return true;
+        } catch (RuntimeException ex) {
+            java.util.logging.Logger.getLogger(OpdBillController.class.getName())
+                    .log(java.util.logging.Level.SEVERE, "OPD bill settlement failed", ex);
+            if (!paymentsCreated && !hasPersistedPayment(payments)) {
+                retireAllPartialBillsOnSettlementFailure(getBatchBill(), Collections.emptyList());
+                JsfUtil.addErrorMessage("An error occurred while settling the bill. The bill was not saved; please try again.");
+            } else {
+                JsfUtil.addErrorMessage("The bill and payments were recorded, but a post-payment step failed. Please verify the bill before retrying.");
             }
-        } else if (oneOpdBillForEachDepartment) {
-            if (!processBillsByDepartment()) {
-                return false;
-            }
-        } else if (oneOpdBillForEachCategory) {
-            JsfUtil.addErrorMessage("Still Under Development");
-            return false;
-        } else {
-            JsfUtil.addErrorMessage("Still Under Development");
             return false;
         }
-
-        if (depositTake != null) {
-            setBatchBill(null);
-            depositTake.markBillSaved();
-        }
-        saveBatchBill();
-        if (patientEncounter != null) {
-            getBatchBill().setIpOpOrCc("IP");
-            getBatchBill().setPatientEncounter(patientEncounter);
-            getFacade().edit(getBatchBill());
-        }
-        createPaymentsForBills(getBatchBill(), getLstBillEntries());
-
-        drawerController.updateDrawerForIns(payments);
-        saveBillItemSessions();
-        if (toStaff != null && getPaymentMethod() == PaymentMethod.Staff_Welfare) {
-            staffBean.updateStaffWelfare(toStaff, netPlusVat);
-            JsfUtil.addSuccessMessage("Staff Welfare Balance Updated");
-        } else if (toStaff != null && getPaymentMethod() == PaymentMethod.Staff) {
-            staffBean.updateStaffCredit(toStaff, netPlusVat);
-            JsfUtil.addSuccessMessage("Staff Credit Updated");
-        }
-
-        if (depositTake != null) {
-            finishDepositAfterSave(depositTake);
-        }
-        if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
-            paymentService.updateBalances(payments);
-        }
-
-        if (getToken() != null) {
-            getToken().setBill(getBatchBill());
-            tokenFacade.edit(getToken());
-            markToken(getBatchBill());
-        }
-
-        JsfUtil.addSuccessMessage("Bill Saved");
-        earnLoyaltyPointsForSettledBills();
-        setPrintigBill();
-        checkBillValues();
-
-        billService.calculateBillBreakdownAsHospitalCcAndStaffTotalsByBillFees(getBills());
-        billService.createBillItemFeeBreakdownFromBills(getBills());
-        boolean generateBarcodesForSampleTubesAtBilling = configOptionApplicationController.getBooleanValueByKey("Need to Generate Barcodes for Sample Tubes at OPD Billing Automatically", false);
-        if (generateBarcodesForSampleTubesAtBilling) {
-            for (Bill b : getBills()) {
-                patientInvestigationController.generateBarcodesForSelectedBill(b);
-            }
-        }
-        duplicatePrint = false;
-        return true;
     }
 
     public void markToken(Bill b) {
@@ -3276,7 +3302,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
     }
 
-    private void saveBatchBill() {
+    void saveBatchBill() {
         Bill newBatchBill = new BilledBill();
         newBatchBill.setBillType(BillType.OpdBathcBill);
         newBatchBill.setBillTypeAtomic(BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT);
@@ -3428,7 +3454,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         getSessionController().setLoggedUser(wb);
     }
 
-    private Bill saveBill(Department bt, Bill newBill) {
+    Bill saveBill(Department bt, Bill newBill) {
         return saveBill(bt, newBill, false);
     }
 
