@@ -119,6 +119,11 @@ public class Person implements Serializable, RetirableEntity  {
     @ManyToOne
     private MembershipScheme membershipScheme;
 
+    // The highest age in each box: 150 years
+    private static final int MAX_AGE_YEARS = 150;
+    private static final int MAX_AGE_MONTHS = 150 * 12;
+    private static final int MAX_AGE_DAYS = 150 * 366;
+
     @Transient
     int ageMonthsComponent;
     @Transient
@@ -310,11 +315,12 @@ public class Person implements Serializable, RetirableEntity  {
         return ageYearsComponent;
     }
 
-    // Age setters: null is an emptied box. It means no entry, so the value from
+    // Age setters: null is an emptied box, and a number out of range is a typing
+    // error (a phone number in the wrong box). Both mean no entry, so the value from
     // before the typing comes back, and a stored date of birth stays.
     public void setAgeMonthsComponent(Integer ageMonthsComponent) {
         fillAgeComponentsFromDob();
-        int entered = ageMonthsComponent == null ? ageBeforeTyping().getMonths() : ageMonthsComponent;
+        int entered = usableAge(ageMonthsComponent, MAX_AGE_MONTHS, ageBeforeTyping().getMonths());
         if (dob != null && entered == this.ageMonthsComponent) {
             return;
         }
@@ -325,7 +331,7 @@ public class Person implements Serializable, RetirableEntity  {
 
     public void setAgeDaysComponent(Integer ageDaysComponent) {
         fillAgeComponentsFromDob();
-        int entered = ageDaysComponent == null ? ageBeforeTyping().getDays() : ageDaysComponent;
+        int entered = usableAge(ageDaysComponent, MAX_AGE_DAYS, ageBeforeTyping().getDays());
         if (dob != null && entered == this.ageDaysComponent) {
             return;
         }
@@ -336,13 +342,17 @@ public class Person implements Serializable, RetirableEntity  {
 
     public void setAgeYearsComponent(Integer ageYearsComponent) {
         fillAgeComponentsFromDob();
-        int entered = ageYearsComponent == null ? ageBeforeTyping().getYears() : ageYearsComponent;
+        int entered = usableAge(ageYearsComponent, MAX_AGE_YEARS, ageBeforeTyping().getYears());
         if (dob != null && entered == this.ageYearsComponent) {
             return;
         }
         startTypedAge();
         this.ageYearsComponent = entered;
         changeDobToTypedAge();
+    }
+
+    private static int usableAge(Integer typed, int max, int beforeTyping) {
+        return typed == null || typed < 0 || typed > max ? beforeTyping : typed;
     }
 
     /**

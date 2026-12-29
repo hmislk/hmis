@@ -316,4 +316,48 @@ class PersonAgeSettersKeepBirthDateTest {
         p.setAgeYearsComponent(null);
         assertEquals(new LocalDate(2001, 5, 15), new LocalDate(p.getDob()));
     }
+
+    @Test
+    void aPhoneNumberTypedInAnAgeBoxGivesBackTheBirthDate() {
+        fixToday(TODAYS[0]);
+        LocalDate born = new LocalDate(2000, 5, 15);
+        for (int box = 0; box < 3; box++) {
+            Person p = bornOn(born);
+            Person noDate = new Person();
+            // The box sends each digit
+            for (int typed : new int[]{0, 7, 71, 711, 7110, 71100, 711000, 7110000, 71100000, 711000005}) {
+                setBox(p, box, typed);
+                setBox(noDate, box, typed);
+            }
+            assertEquals(born, new LocalDate(p.getDob()), "box " + box);
+            assertEquals(26, p.getAgeYearsComponent());
+            assertNull(noDate.getDob(), "box " + box);
+        }
+    }
+
+    @Test
+    void anAgeBoxTakesNoNumberBelowZeroOrAboveTheHighestAge() {
+        fixToday(TODAYS[0]);
+        LocalDate born = new LocalDate(2000, 5, 15);
+        for (int box = 0; box < 3; box++) {
+            for (int typed : new int[]{-1, 54901, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+                Person p = bornOn(born);
+                setBox(p, box, typed);
+                assertEquals(born, new LocalDate(p.getDob()), "box " + box + " number " + typed);
+            }
+        }
+        Person oldest = new Person();
+        oldest.setAgeYearsComponent(150);
+        assertEquals(new LocalDate(1876, 12, 28).toDate(), oldest.getDob());
+    }
+
+    private static void setBox(Person p, int box, int typed) {
+        if (box == 0) {
+            p.setAgeYearsComponent(typed);
+        } else if (box == 1) {
+            p.setAgeMonthsComponent(typed);
+        } else {
+            p.setAgeDaysComponent(typed);
+        }
+    }
 }
