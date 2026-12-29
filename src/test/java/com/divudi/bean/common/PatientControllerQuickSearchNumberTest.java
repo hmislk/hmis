@@ -1,13 +1,16 @@
 package com.divudi.bean.common;
 
+import com.divudi.bean.RecordingFacesContext;
 import com.divudi.bean.clinic.ClinicController;
 import com.divudi.bean.inward.AdmissionController;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.facade.PatientFacade;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,9 +29,11 @@ class PatientControllerQuickSearchNumberTest {
     private PatientController controller;
     private OpdPreBillController page;
     private final List<Patient> found = new ArrayList<>();
+    private final RecordingFacesContext faces = new RecordingFacesContext();
 
     @BeforeEach
     void setUp() {
+        faces.install(); // the search adds messages
         controller = new PatientController() {
             @Override
             public boolean isPatientSearchRestrictedToOwnRegistrations() {
@@ -43,7 +48,7 @@ class PatientControllerQuickSearchNumberTest {
         };
         controller.configOptionApplicationController = new ConfigOptionApplicationController() {
             @Override
-            public boolean getBooleanValueByKey(String key, boolean defaultValue) {
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
                 return defaultValue;
             }
         };
@@ -57,8 +62,20 @@ class PatientControllerQuickSearchNumberTest {
         controller.setQuickSearchPhoneNumber(NUMBER);
     }
 
+    @AfterEach
+    void tearDown() {
+        faces.uninstall();
+    }
+
     private void search() throws Exception {
         controller.quickSearchPatientLongPhoneNumber(page);
+    }
+
+    // setCurrent() needs more beans, so the row click is set on the field.
+    private void select(Patient patient) throws Exception {
+        Field current = PatientController.class.getDeclaredField("current");
+        current.setAccessible(true);
+        current.set(controller, patient);
     }
 
     private static void assertNumber(String expected, Patient patient) {
@@ -85,8 +102,9 @@ class PatientControllerQuickSearchNumberTest {
     void patientSelectedFromTheList_newPatientGetsNoNumber() throws Exception {
         found.addAll(Arrays.asList(new Patient(), new Patient()));
         search();
-        controller.setCurrent(found.get(1));
+        select(found.get(1));
         controller.selectQuickOneFromQuickSearchPatient(page);
+        assertSame(found.get(1), page.getPatient());
         assertNull(controller.getQuickSearchPhoneNumber());
         assertNewPatientGets(null);
     }
