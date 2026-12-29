@@ -80,8 +80,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.annotation.PostConstruct;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -1532,12 +1535,28 @@ public class PatientEncounterController implements Serializable {
             return;
         }
 
+        Set<Long> visitMedicineItemIds = activeVisitMedicineItemIds();
+        Set<String> skippedMedicines = new LinkedHashSet<>();
+        int addedCount = 0;
+
         for (ClinicalFindingValue cli : tmpCli) {
             if (cli == null) {
                 continue;
             }
+            Prescription profilePrescription = cli.getPrescription();
+            // A PatientMedicine row without a prescription returns a new, empty one.
+            if (profilePrescription == null
+                    || (profilePrescription.getId() == null && profilePrescription.getItem() == null)) {
+                continue;
+            }
 
-            Prescription copiedPrescription = copyPrescriptionForVisit(cli.getPrescription());
+            Item item = profilePrescription.getItem();
+            if (item != null && item.getId() != null && !visitMedicineItemIds.add(item.getId())) {
+                skippedMedicines.add(item.getName());
+                continue;
+            }
+
+            Prescription copiedPrescription = copyPrescriptionForVisit(profilePrescription);
             prescriptionFacade.create(copiedPrescription);
 
             ClinicalFindingValue visitMedicine = new ClinicalFindingValue();
@@ -1549,9 +1568,37 @@ public class PatientEncounterController implements Serializable {
 
             getEncounterFindingValues().add(visitMedicine);
             encounterMedicines.add(visitMedicine);
+            addedCount++;
+        }
+        if (!skippedMedicines.isEmpty()) {
+            String skipped = String.join(", ", skippedMedicines);
+            if (addedCount == 0) {
+                JsfUtil.addWarningMessage("Nothing was added. Already in this visit: " + skipped);
+            } else {
+                JsfUtil.addWarningMessage("Already in this visit, so not added again: " + skipped);
+            }
+        }
+        if (addedCount == 0) {
+            return;
         }
         refreshIssuableSuggestions();
         updateOrGeneratePrescription();
+    }
+
+    private Set<Long> activeVisitMedicineItemIds() {
+        Set<Long> itemIds = new HashSet<>();
+        for (ClinicalFindingValue cfv : getEncounterFindingValues()) {
+            if (cfv == null || cfv.isRetired()
+                    || cfv.getClinicalFindingValueType() != ClinicalFindingValueType.VisitMedicine
+                    || cfv.getPrescription() == null) {
+                continue;
+            }
+            Item item = cfv.getPrescription().getItem();
+            if (item != null && item.getId() != null) {
+                itemIds.add(item.getId());
+            }
+        }
+        return itemIds;
     }
 
     private Prescription copyPrescriptionForVisit(Prescription source) {

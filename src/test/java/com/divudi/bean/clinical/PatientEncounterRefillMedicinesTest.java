@@ -1,5 +1,6 @@
 package com.divudi.bean.clinical;
 
+import com.divudi.bean.RecordingFacesContext;
 import com.divudi.core.data.clinical.ClinicalFindingValueType;
 import com.divudi.core.entity.Item;
 import com.divudi.core.entity.Patient;
@@ -31,6 +32,76 @@ public class PatientEncounterRefillMedicinesTest {
         Field f = PatientEncounterController.class.getDeclaredField(fieldName);
         f.setAccessible(true);
         f.set(target, value);
+    }
+
+    @Test
+    public void secondRefillClickAddsNothingAndNamesSkippedMedicine() throws Exception {
+        Patient patient = new Patient();
+        patient.setId(1L);
+        PatientEncounter encounter = new PatientEncounter();
+        encounter.setId(2L);
+        encounter.setPatient(patient);
+
+        Item drug = new Item();
+        drug.setId(10L);
+        drug.setName("Test Medicine");
+
+        Prescription profileRx = new Prescription();
+        profileRx.setItem(drug);
+        ClinicalFindingValue profileEntry = new ClinicalFindingValue();
+        profileEntry.setClinicalFindingValueType(ClinicalFindingValueType.PatientMedicine);
+        profileEntry.setPrescription(profileRx);
+
+        List<Prescription> createdRx = new ArrayList<>();
+        List<ClinicalFindingValue> createdCfv = new ArrayList<>();
+
+        PatientEncounterController controller = new PatientEncounterController() {
+            @Override
+            public List<ClinicalFindingValue> fillCurrentPatientClinicalFindingValues(
+                    Patient p, List<ClinicalFindingValueType> types) {
+                return Collections.singletonList(profileEntry);
+            }
+
+            @Override
+            public void refreshIssuableSuggestions() {
+            }
+
+            @Override
+            public void updateOrGeneratePrescription() {
+            }
+        };
+        controller.setCurrent(encounter);
+        controller.setEncounterFindingValues(new ArrayList<>());
+
+        inject(controller, "prescriptionFacade", new PrescriptionFacade() {
+            @Override
+            public void create(Prescription entity) {
+                createdRx.add(entity);
+            }
+        });
+        inject(controller, "clinicalFindingValueFacade", new ClinicalFindingValueFacade() {
+            @Override
+            public void create(ClinicalFindingValue entity) {
+                createdCfv.add(entity);
+            }
+        });
+
+        RecordingFacesContext faces = new RecordingFacesContext();
+        faces.install();
+        try {
+            controller.fillMedicines(patient);
+            assertTrue(faces.messages.isEmpty());
+
+            controller.fillMedicines(patient);
+        } finally {
+            faces.uninstall();
+        }
+
+        assertEquals(1, createdRx.size());
+        assertEquals(1, createdCfv.size());
+        assertEquals(1, controller.getEncounterMedicines().size());
+        assertEquals(1, faces.messages.size());
+        assertTrue(faces.messages.get(0).contains("Test Medicine"));
     }
 
     @Test
