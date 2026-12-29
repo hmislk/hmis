@@ -298,7 +298,7 @@ public class LabControlServiceTest {
         again.setActive(true);
         assertTrue(refused(() -> edit(again)).contains("active lot"));
 
-        service.retireLot(second.getId(), "Finished", user);
+        service.retireLot(second.getId(), service.stateOf(second), "Finished", user);
         assertTrue(edit(again).isActive());
     }
 
@@ -397,7 +397,7 @@ public class LabControlServiceTest {
         assertEquals("OTHER LAB", service.saveMaterial(form, service.stateOf(other), user).getManufacturer());
 
         // The name of a retired material is free.
-        service.retireMaterial(other.getId(), "Not used", user);
+        service.retireMaterial(other.getId(), service.stateOf(other), "Not used", user);
         saveMaterial("Multi Control", "Other Lab");
     }
 
@@ -413,9 +413,9 @@ public class LabControlServiceTest {
         LabControlMaterial form = materialForm(material.getName(), LabControlMaterialType.CALIBRATOR);
         form.setId(material.getId());
         assertTrue(refused(() -> service.saveMaterial(form, service.stateOf(material), user)).contains("has lots"));
-        assertTrue(refused(() -> service.retireMaterial(material.getId(), "Not used", user)).contains("lots"));
-        service.retireLot(lot.getId(), "Finished", user);
-        service.retireMaterial(material.getId(), "Not used", user);
+        assertTrue(refused(() -> service.retireMaterial(material.getId(), service.stateOf(material), "Not used", user)).contains("lots"));
+        service.retireLot(lot.getId(), service.stateOf(lot), "Finished", user);
+        service.retireMaterial(material.getId(), service.stateOf(material), "Not used", user);
         assertTrue(material.isRetired());
     }
 
@@ -423,7 +423,7 @@ public class LabControlServiceTest {
     public void retiredLotsWithTargetsKeepTheTypeOfTheMaterial() {
         LabControlLot lot = saveLot("L1", "1", "QCA");
         service.addTarget(targetForm(lot, analyzerA, "GLU", 5, 0.2, null), user);
-        service.retireLot(lot.getId(), "Finished", user);
+        service.retireLot(lot.getId(), service.stateOf(lot), "Finished", user);
         LabControlMaterial form = materialForm(material.getName(), LabControlMaterialType.CALIBRATOR);
         form.setId(material.getId());
         assertTrue(refused(() -> service.saveMaterial(form, service.stateOf(material), user)).contains("retired lots"));
@@ -441,9 +441,9 @@ public class LabControlServiceTest {
         locked = false;
         service.retireTarget(lot.getId(), t.getId(), opened, "Wrong", user);
         locked = false;
-        service.retireLot(lot.getId(), "Finished", user);
+        service.retireLot(lot.getId(), service.stateOf(lot), "Finished", user);
         locked = false;
-        service.retireMaterial(material.getId(), "Not used", user);
+        service.retireMaterial(material.getId(), service.stateOf(material), "Not used", user);
         assertTrue(locked);
     }
 
@@ -457,7 +457,7 @@ public class LabControlServiceTest {
         assertNull(service.findActiveControlLot("QC"));
         assertNull(service.findActiveControlLot(null));
         assertNull(service.findActiveControlLot(""));
-        service.retireLot(lot.getId(), "Finished", user);
+        service.retireLot(lot.getId(), service.stateOf(lot), "Finished", user);
         assertNull(service.findActiveControlLot("QCA"));
     }
 
@@ -630,6 +630,59 @@ public class LabControlServiceTest {
     }
 
     @Test
+    public void refusesARetireOfALotOrMaterialThatChangedAfterItWasOpened() {
+        LabControlLot lot = saveLot("L1", "1", "QCA");
+        String openedLot = service.stateOf(lot);
+        LabControlLot changed = editForm(lot);
+        changed.setOpenDate(new Date());
+        edit(changed);
+        assertTrue(refused(() -> service.retireLot(lot.getId(), openedLot, "Finished", user)).contains("open the lot again"));
+        assertFalse(lot.isRetired());
+        service.retireLot(lot.getId(), service.stateOf(lot), "Finished", user);
+        assertTrue(lot.isRetired());
+
+        String openedMaterial = service.stateOf(material);
+        LabControlMaterial form = materialForm(material.getName(), material.getMaterialType());
+        form.setId(material.getId());
+        form.setManufacturer("Other maker");
+        service.saveMaterial(form, openedMaterial, user);
+        assertTrue(refused(() -> service.retireMaterial(material.getId(), openedMaterial, "Not used", user))
+                .contains("open the material again"));
+        assertFalse(material.isRetired());
+        service.retireMaterial(material.getId(), service.stateOf(material), "Not used", user);
+        assertTrue(material.isRetired());
+    }
+
+    @Test
+    public void theOpenedStateDiffersWhenFreeTextMovesBetweenFields() {
+        LabControlMaterial one = new LabControlMaterial();
+        one.setId(1L);
+        one.setName("A");
+        one.setManufacturer("M, manufacturer=X");
+        one.setMaterialType(LabControlMaterialType.CONTROL);
+        LabControlMaterial two = new LabControlMaterial();
+        two.setId(1L);
+        two.setName("A, manufacturer=M");
+        two.setManufacturer("X");
+        two.setMaterialType(LabControlMaterialType.CONTROL);
+        assertNotEquals(service.stateOf(one), service.stateOf(two));
+        assertEquals(service.stateOf(one), service.stateOf(one));
+
+        LabControlLot lotOne = new LabControlLot();
+        lotOne.setId(5L);
+        lotOne.setMaterial(material);
+        lotOne.setLotNumber("A");
+        lotOne.setControlLevel("B, level=C");
+        LabControlLot lotTwo = new LabControlLot();
+        lotTwo.setId(5L);
+        lotTwo.setMaterial(material);
+        lotTwo.setLotNumber("A, level=B");
+        lotTwo.setControlLevel("C");
+        assertNotEquals(service.stateOf(lotOne), service.stateOf(lotTwo));
+        assertEquals(service.stateOf(lotOne), service.stateOf(lotOne));
+    }
+
+    @Test
     public void refusesATargetOfADifferentLotOrTest() {
         LabControlLot lot = saveLot("L1", "1", "QCA");
         LabControlLot other = saveLot("L1", "2", "QCB");
@@ -777,8 +830,8 @@ public class LabControlServiceTest {
         edit(changed);
         LabControlTarget old = service.addTarget(targetForm(lot, analyzerA, "GLU", 5.0, 0.2, fromNow(-DAY)), user);
         retire(change(old, 5.4, 0.1, null));
-        service.retireLot(lot.getId(), "Finished", user);
-        service.retireMaterial(material.getId(), "Not used", user);
+        service.retireLot(lot.getId(), service.stateOf(lot), "Finished", user);
+        service.retireMaterial(material.getId(), service.stateOf(material), "Not used", user);
         assertEquals(Arrays.asList("Create Control Material", "Create Control Lot", "Update Control Lot",
                 "Create Control Target", "Change Control Target", "Retire Control Target",
                 "Retire Control Lot", "Retire Control Material"), audits);
@@ -820,7 +873,7 @@ public class LabControlServiceTest {
         LabControlTarget longUnit = targetForm(lot, analyzerA, "GLU", 5, 0.2, null);
         longUnit.setUnit(longText);
         assertTrue(refused(() -> service.addTarget(longUnit, user)).contains("maximum of 255"));
-        assertTrue(refused(() -> service.retireLot(lot.getId(), longText, user)).contains("maximum of 255"));
+        assertTrue(refused(() -> service.retireLot(lot.getId(), service.stateOf(lot), longText, user)).contains("maximum of 255"));
         assertFalse(lot.isRetired());
     }
 

@@ -681,6 +681,9 @@ public class PatientInvestigationController implements Serializable {
         List<PatientReport> billReport = patientReportController.patientReports(current);
 
         if (billReport == null || billReport.isEmpty()) {
+            if (patientReportController.refuseWhenSexIsMissing(current)) {
+                return "";
+            }
             generateBarcodesForSelectedBill(selectedBill);
             List<PatientSample> investigationSmples = getPatientSamplesByInvestigation(current);
             recordSampleSendingProcess(selectedBill, current, investigationSmples);

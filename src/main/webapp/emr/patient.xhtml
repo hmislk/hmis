@@ -14,8 +14,10 @@
             <!-- This page shows its own messages (p:messages); skip the template growl so messages do not show twice -->
             <ui:param name="hideTemplateGrowl" value="true" />
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEmrEditPage}" />
                 <h:panelGroup rendered="#{patientController.current ne null}">
-                    <h:form>
+                    <h:form pt:autocomplete="off">
                         <p:panel >
                             <f:facet name="header" >
                                 <div class="d-flex justify-content-between align-items-center w-100">
@@ -250,7 +252,7 @@
                         </p:panel>
 
                     </h:form>
-                    <h:form>
+                    <h:form pt:autocomplete="off">
                         <common:patientInsurancePanel/>
                     </h:form>
                 </h:panelGroup>
