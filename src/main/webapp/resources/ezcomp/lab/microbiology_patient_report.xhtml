@@ -209,10 +209,11 @@
                                 <div class="micBlock micOrganismSection" style="display: flow-root; clear: left; width: 100%;">
                                 <div style="vertical-align: top; text-align: left;  padding-top: 0.1%; padding-bottom: 0%; clear: left;">
                                     <h:outputLabel 
-                                        value="#{group.groupName}" 
+                                        value="#{patientReportController.organismNameHtml(group.groupName)}"
+                                        escape="false"
                                         rendered="#{patientReportController.currentPatientReport.transHasAbst}"
                                         styleClass="micOrganismName"
-                                        style="font-size: 135%; margin-top: 2px; font-weight: bold;">
+                                        style="font-size: 135%; margin-top: 2px; font-weight: #{patientReportController.organismNameFontWeight(group.groupName)};">
                                     </h:outputLabel>
                                 </div>
                                 <div class="row">

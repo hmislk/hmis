@@ -5178,10 +5178,13 @@ public class ItemController implements Serializable {
 
         @Override
         public String getAsString(FacesContext context, UIComponent component, Object value) {
-            if (value instanceof ItemLight) {
-                return ((ItemLight) value).getId().toString(); // Assuming getId() returns the ID
+            // An item that is not saved yet (e.g. Add Investigation / Add Service)
+            // has no id. PrimeFaces also converts the old value of a select list,
+            // so this must not fail. No id means "nothing selected".
+            if (value instanceof ItemLight && ((ItemLight) value).getId() != null) {
+                return ((ItemLight) value).getId().toString();
             }
-            return null; // Or handle the error condition
+            return null;
         }
     }
 

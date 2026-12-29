@@ -195,11 +195,20 @@ public class LabControlService {
         return m;
     }
 
-    public void retireMaterial(Long id, String reason, WebUser user) {
+    /**
+     * @param openedState {@link #stateOf(LabControlMaterial)} when the user opened
+     * the material
+     * @throws LabControlException if the material has lots, or changed after the
+     * user opened it
+     */
+    public void retireMaterial(Long id, String openedState, String reason, WebUser user) {
         checkUser(user);
         String comments = required(reason, "the reason to retire");
         materialFacade.lockFirst();
         LabControlMaterial m = lockMaterial(id);
+        if (!stateOf(m).equals(openedState)) {
+            throw new LabControlException(changed("material"));
+        }
         if (!fetchLotsOfMaterial(m.getId()).isEmpty()) {
             throw new LabControlException("Retire the lots of this material first");
         }
@@ -361,11 +370,18 @@ public class LabControlService {
         return warnings;
     }
 
-    public void retireLot(Long id, String reason, WebUser user) {
+    /**
+     * @param openedState {@link #stateOf(LabControlLot)} when the user opened the lot
+     * @throws LabControlException if the lot changed after the user opened it
+     */
+    public void retireLot(Long id, String openedState, String reason, WebUser user) {
         checkUser(user);
         String comments = required(reason, "the reason to retire");
         materialFacade.lockFirst();
         LabControlLot lot = lockLot(id);
+        if (!stateOf(lot).equals(openedState)) {
+            throw new LabControlException(changed("lot"));
+        }
         Map<String, Object> before = snapshot(lot);
         lot.setActive(false);
         lot.setRetired(true);
@@ -603,8 +619,10 @@ public class LabControlService {
         checkUser(user);
         String comments = required(reason, "the reason to retire");
         materialFacade.lockFirst();
-        LabControlTarget t = lockTarget(lockLot(lotId), targetId, openedState);
-        retire(t, comments, wholeSeconds(new Date()), user);
+        // One reading of the clock: the check and the retire time agree.
+        Date now = new Date();
+        LabControlTarget t = lockTarget(lockLot(lotId), targetId, openedState, now);
+        retire(t, comments, wholeSeconds(now), user);
     }
 
     private void retire(LabControlTarget t, String comments, Date at, WebUser user) {
@@ -618,6 +636,10 @@ public class LabControlService {
     }
 
     private LabControlTarget lockTarget(LabControlLot lot, Long targetId, String openedState) {
+        return lockTarget(lot, targetId, openedState, new Date());
+    }
+
+    private LabControlTarget lockTarget(LabControlLot lot, Long targetId, String openedState, Date now) {
         LabControlTarget t = targetId == null ? null : targetFacade.findWithLock(targetId);
         if (t == null || t.isRetired() || !lot.equals(t.getControlLot())) {
             throw new LabControlException("This target is not available. It can be retired already.");
@@ -626,7 +648,7 @@ public class LabControlService {
         if (!stateOf(sameTest).equals(openedState)) {
             throw new LabControlException(changed("target"));
         }
-        if (LabControlRules.targetStatus(t, sameTest, new Date()) == LabControlTargetStatus.REPLACED) {
+        if (LabControlRules.targetStatus(t, sameTest, now) == LabControlTargetStatus.REPLACED) {
             throw new LabControlException("A newer target replaced this one. It stays in the list for the earlier results.");
         }
         return t;
@@ -768,13 +790,13 @@ public class LabControlService {
     // The page keeps the state of the record that the user opened. A save gives it
     // back, and is refused when the record is different now.
     public String stateOf(LabControlMaterial m) {
-        return snapshot(m).toString();
+        return token(snapshot(m));
     }
 
     public String stateOf(LabControlLot l) {
         Map<String, Object> s = snapshot(l);
         s.put("material", l.getMaterial() == null ? null : l.getMaterial().getId());
-        return s.toString();
+        return token(s);
     }
 
     /**
@@ -789,9 +811,28 @@ public class LabControlService {
         Date now = new Date();
         Map<Long, String> s = new TreeMap<>();
         for (LabControlTarget t : sameTest) {
-            s.put(t.getId(), LabControlRules.targetStatus(t, sameTest, now) + " " + snapshot(t));
+            s.put(t.getId(), LabControlRules.targetStatus(t, sameTest, now) + " " + token(snapshot(t)));
         }
         return s.toString();
+    }
+
+    /**
+     * The state as text. Each name and value has its length in front, so free
+     * text cannot look like the next field.
+     */
+    private static String token(Map<String, Object> fields) {
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, Object> e : fields.entrySet()) {
+            sb.append(e.getKey().length()).append(':').append(e.getKey()).append('=');
+            if (e.getValue() == null) {
+                sb.append('~');
+            } else {
+                String v = String.valueOf(e.getValue());
+                sb.append(v.length()).append(':').append(v);
+            }
+            sb.append(';');
+        }
+        return sb.toString();
     }
 
     private static String changed(String what) {

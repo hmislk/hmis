@@ -27,6 +27,15 @@
                             overflow-wrap: anywhere;
                             word-break: break-word;
                         }
+                        /* Organism name: one-line editor with Bold, Italic and Underline */
+                        .micOrganismNameEditor {
+                            min-width: 0;
+                        }
+                        .micOrganismNameEditor .ql-editor {
+                            min-height: 38px;
+                            padding: 8px 12px;
+                            overflow-wrap: anywhere;
+                        }
                         .mic-field-label {
                             display: block;
                             font-weight: 600;
@@ -39,7 +48,6 @@
                         }
                         /* A long name wraps inside the bar, so Edit / Delete keep their place at the right */
                         .mic-organism-name {
-                            font-style: italic;
                             flex: 1 1 auto;
                             min-width: 0;
                             white-space: normal;
@@ -648,12 +656,21 @@
                                             class="text-nowrap"
                                             value="Organism Name" >
                                         </p:outputLabel>
-                                        <p:inputText
+                                        <p:textEditor
                                             id="txtGroupName"
-                                            class="flex-grow-1"
+                                            class="flex-grow-1 micOrganismNameEditor"
+                                            secure="false"
+                                            allowFormatting="true"
                                             placeholder="e.g. Escherichia coli"
-                                            value="#{patientReportController.groupName}" >
-                                        </p:inputText>
+                                            value="#{patientReportController.groupName}">
+                                            <f:facet name="toolbar">
+                                                <span class="ql-formats">
+                                                    <button class="ql-bold" title="Bold"></button>
+                                                    <button class="ql-italic" title="Italic"></button>
+                                                    <button class="ql-underline" title="Underline"></button>
+                                                </span>
+                                            </f:facet>
+                                        </p:textEditor>
                                         <p:commandButton
                                             id="btnAddPatientReportGroupForMicrobiology"
                                             value="Add Organism"
@@ -691,7 +708,8 @@
                                                         <h:outputText
                                                             escape="false"
                                                             styleClass="mic-organism-name"
-                                                            value="#{group.groupName}" >
+                                                            style="font-weight: #{patientReportController.organismNameFontWeight(group.groupName)};"
+                                                            value="#{patientReportController.organismNameHtml(group.groupName)}" >
                                                         </h:outputText>
                                                         <p:commandButton
                                                             id="btnEditOrganism"
@@ -950,11 +968,20 @@
                                     width="420">
                                     <h:panelGroup id="pnlRenameOrganism" layout="block">
                                         <p:outputLabel for="txtRenameOrganism" value="Organism Name" class="mic-field-label"/>
-                                        <p:inputText
+                                        <p:textEditor
                                             id="txtRenameOrganism"
-                                            class="w-100 mt-1"
-                                            value="#{patientReportController.organismNewName}"
-                                            onkeydown="if (event.key === 'Enter') { event.preventDefault(); document.getElementById(this.id.replace(/txtRenameOrganism$/, 'btnSaveRenameOrganism')).click(); return false; }"/>
+                                            class="w-100 mt-1 micOrganismNameEditor"
+                                            secure="false"
+                                            allowFormatting="true"
+                                            value="#{patientReportController.organismNewName}">
+                                            <f:facet name="toolbar">
+                                                <span class="ql-formats">
+                                                    <button class="ql-bold" title="Bold"></button>
+                                                    <button class="ql-italic" title="Italic"></button>
+                                                    <button class="ql-underline" title="Underline"></button>
+                                                </span>
+                                            </f:facet>
+                                        </p:textEditor>
                                         <div class="d-flex justify-content-end gap-2 mt-3">
                                             <p:commandButton
                                                 value="Cancel"
@@ -1004,6 +1031,36 @@
                                 </p:dialog>
 
                                 <script>
+                                    // An organism name is one line: Enter never adds a line. In the
+                                    // Edit Organism Name box it saves. Capture phase, so it runs before Quill.
+                                    if (!window.micOrganismNameEnterBound) {
+                                        window.micOrganismNameEnterBound = true;
+                                        document.addEventListener('keydown', function (event) {
+                                            if (event.key !== 'Enter' || !event.target.closest) {
+                                                return;
+                                            }
+                                            // This Enter only confirms a word of an input method (e.g. Sinhala)
+                                            if (event.isComposing || event.keyCode === 229) {
+                                                return;
+                                            }
+                                            var box = event.target.closest('.micOrganismNameEditor .ql-editor');
+                                            if (!box) {
+                                                return;
+                                            }
+                                            event.preventDefault();
+                                            event.stopPropagation();
+                                            var id = box.closest('.micOrganismNameEditor').id;
+                                            if (/txtRenameOrganism$/.test(id)) {
+                                                // The editor fills its form field only when it loses focus
+                                                var w = PrimeFaces.getWidgetById(id);
+                                                if (w &amp;&amp; w.editor) {
+                                                    w.input.val(w.getEditorValue());
+                                                }
+                                                document.getElementById(id.replace(/txtRenameOrganism$/, 'btnSaveRenameOrganism')).click();
+                                            }
+                                        }, true);
+                                    }
+
                                     // Organism cards are toggleable p:panels (same as Report Details),
                                     // shown as an accordion: only one organism is open at a time.
                                     function micIsOrganismCollapsed(card) {

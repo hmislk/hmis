@@ -1,0 +1,345 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <h:body>
+        <ui:composition template="/inward/inward_reports.xhtml">
+            <ui:define name="subcontent">
+                <h:form id="frm">
+
+                    <!-- ===== Filters ===== -->
+                    <p:panel header="Inpatient Income Ledger" class="m-1">
+
+                        <style>
+                            /* Three filters on a line, fewer when the page is narrow or zoomed. */
+                            .ledger-filters { display: grid; gap: 6px 24px; margin-bottom: 6px;
+                                grid-template-columns: repeat(auto-fill, minmax(min(100%, max(360px, calc((100% - 50px) / 3))), 1fr)); }
+                            .ledger-filter { display: grid; grid-template-columns: 160px minmax(0, 1fr); align-items: center; }
+                            .ledger-filter-label { white-space: nowrap; }
+                            .ledger-filter-label label { margin: 0 0 0 8px; }
+                            .ledger-filter .ui-selectonemenu { min-width: 0 !important; }
+                        </style>
+                        <div class="ledger-filters">
+
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf073;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="From" for="fromDate" />
+                                </div>
+                                <p:calendar
+                                    styleClass="w-100"
+                                    inputStyleClass="w-100 form-control"
+                                    id="fromDate"
+                                    value="#{inwardIncomeLedgerController.fromDate}"
+                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf073;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="To" for="toDate" />
+                                </div>
+                                <p:calendar
+                                    styleClass="w-100"
+                                    inputStyleClass="w-100 form-control"
+                                    id="toDate"
+                                    value="#{inwardIncomeLedgerController.toDate}"
+                                    pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf017;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Date Basis" for="dateBasisMenu" />
+                                </div>
+                                <p:selectOneMenu
+                                    id="dateBasisMenu"
+                                    styleClass="w-100 form-control"
+                                    value="#{inwardIncomeLedgerController.dateBasis}">
+                                    <f:selectItem itemValue="dischargeDate" itemLabel="Discharge Date" />
+                                    <f:selectItem itemValue="admissionDate" itemLabel="Admission Date" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf05a;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Admission Status" for="admStatusMenu" />
+                                </div>
+                                <p:selectOneMenu
+                                    id="admStatusMenu"
+                                    styleClass="w-100 form-control"
+                                    value="#{inwardIncomeLedgerController.admissionStatus}">
+                                    <f:selectItems
+                                        value="#{enumController.admissionStatuses}"
+                                        var="s"
+                                        itemValue="#{s}"
+                                        itemLabel="#{s.label}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf0f0;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Admission Type" for="admTypeMenu" />
+                                </div>
+                                <p:selectOneMenu
+                                    id="admTypeMenu"
+                                    styleClass="w-100 form-control"
+                                    value="#{inwardIncomeLedgerController.admissionType}">
+                                    <f:selectItem itemLabel="All" itemValue="#{null}" />
+                                    <f:selectItems
+                                        value="#{admissionTypeController.items}"
+                                        var="at"
+                                        itemValue="#{at}"
+                                        itemLabel="#{at.name}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf09d;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Payment Method" for="pmMenu" />
+                                </div>
+                                <p:selectOneMenu id="pmMenu" styleClass="w-100 form-control"
+                                                 value="#{inwardIncomeLedgerController.paymentMethod}">
+                                    <f:selectItem itemLabel="All Methods" itemValue="#{null}" />
+                                    <f:selectItems value="#{enumController.paymentMethodsWithoutCredit}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf19c;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Institution" for="cmbIns" />
+                                </div>
+                                <p:selectOneMenu
+                                    id="cmbIns"
+                                    styleClass="w-100 form-control"
+                                    value="#{inwardIncomeLedgerController.institution}"
+                                    filter="true">
+                                    <f:selectItem itemLabel="All Institutions" />
+                                    <f:selectItems value="#{institutionController.companies}" var="ins"
+                                                   itemLabel="#{ins.name}" itemValue="#{ins}" />
+                                    <p:ajax process="cmbIns" update="cmbDept siteMenu"
+                                            listener="#{inwardIncomeLedgerController.onInstitutionChange}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf3c5;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Site" for="siteMenu" />
+                                </div>
+                                <p:selectOneMenu
+                                    id="siteMenu"
+                                    styleClass="w-100 form-control"
+                                    value="#{inwardIncomeLedgerController.site}"
+                                    filter="true">
+                                    <f:selectItem itemLabel="All Sites" />
+                                    <f:selectItems value="#{institutionController.sites}" var="site"
+                                                   itemLabel="#{site.name}" itemValue="#{site}" />
+                                    <p:ajax process="siteMenu" update="cmbDept"
+                                            listener="#{inwardIncomeLedgerController.onSiteChange}" />
+                                </p:selectOneMenu>
+                            </div>
+                            <div class="ledger-filter">
+                                <div class="ledger-filter-label">
+                                    <h:outputText value="&#xf0e8;" styleClass="fa fa-fw" />
+                                    <h:outputLabel value="Department" for="cmbDept" />
+                                </div>
+                                <h:panelGroup id="cmbDept">
+                                    <p:selectOneMenu
+                                        rendered="#{inwardIncomeLedgerController.institution eq null and inwardIncomeLedgerController.site eq null}"
+                                        styleClass="w-100 form-control"
+                                        value="#{inwardIncomeLedgerController.department}"
+                                        filterMatchMode="contains" filter="true">
+                                        <f:selectItem itemLabel="All Departments" />
+                                        <f:selectItems
+                                            value="#{departmentController.getDepartmentsOfInstitutionAndSite()}"
+                                            var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                                    </p:selectOneMenu>
+                                    <p:selectOneMenu
+                                        rendered="#{inwardIncomeLedgerController.institution eq null and inwardIncomeLedgerController.site ne null}"
+                                        styleClass="w-100 form-control"
+                                        value="#{inwardIncomeLedgerController.department}"
+                                        filterMatchMode="contains" filter="true">
+                                        <f:selectItem itemLabel="All Departments" />
+                                        <f:selectItems
+                                            value="#{departmentController.getDepartmentsOfInstitutionAndSite(inwardIncomeLedgerController.site)}"
+                                            var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                                    </p:selectOneMenu>
+                                    <p:selectOneMenu
+                                        rendered="#{inwardIncomeLedgerController.institution ne null and inwardIncomeLedgerController.site eq null}"
+                                        styleClass="w-100 form-control"
+                                        value="#{inwardIncomeLedgerController.department}"
+                                        filterMatchMode="contains" filter="true">
+                                        <f:selectItem itemLabel="All Departments" />
+                                        <f:selectItems
+                                            value="#{departmentController.getDepartmentsOfInstitutionAndSiteForInstitution(inwardIncomeLedgerController.institution)}"
+                                            var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                                    </p:selectOneMenu>
+                                    <p:selectOneMenu
+                                        rendered="#{inwardIncomeLedgerController.institution ne null and inwardIncomeLedgerController.site ne null}"
+                                        styleClass="w-100 form-control"
+                                        value="#{inwardIncomeLedgerController.department}"
+                                        filterMatchMode="contains" filter="true">
+                                        <f:selectItem itemLabel="All Departments" />
+                                        <f:selectItems
+                                            value="#{departmentController.getDepartmentsOfInstitutionAndSite(inwardIncomeLedgerController.institution, inwardIncomeLedgerController.site)}"
+                                            var="d" itemLabel="#{d.name}" itemValue="#{d}" />
+                                    </p:selectOneMenu>
+                                </h:panelGroup>
+                            </div>
+                        </div>
+
+                        <p:commandButton
+                            id="btnProcess"
+                            value="Process"
+                            icon="fas fa-cogs"
+                            action="#{inwardIncomeLedgerController.generateReport()}"
+                            ajax="false"
+                            title="Process the report for the selected filters"
+                            class="ui-button-success m-1" />
+                        <h:panelGroup rendered="#{not empty inwardIncomeLedgerController.lines}">
+                            <p:commandButton
+                                id="btnExcel"
+                                value="Excel"
+                                icon="fas fa-file-excel"
+                                action="#{inwardIncomeLedgerController.exportToExcel()}"
+                                ajax="false"
+                                title="Download as Excel"
+                                class="ui-button-info m-1" />
+                            <p:commandButton
+                                id="btnPrint"
+                                value="Print"
+                                icon="fas fa-print"
+                                type="button"
+                                title="Print on A4 portrait"
+                                class="ui-button-warning m-1">
+                                <p:printer target="ledgerPrint" />
+                            </p:commandButton>
+                            <p:commandButton
+                                id="btnPdf"
+                                value="PDF"
+                                icon="fas fa-file-pdf"
+                                action="#{inwardIncomeLedgerController.exportToPdf()}"
+                                ajax="false"
+                                title="Download as PDF, A4 portrait"
+                                class="ui-button-danger m-1" />
+                        </h:panelGroup>
+                        <p:defaultCommand target="btnProcess" />
+
+                    </p:panel>
+
+                    <!-- ===== Results ===== -->
+                    <p:panel id="pnlResults"
+                             class="m-1"
+                             rendered="#{inwardIncomeLedgerController.lines != null}">
+
+                        <h:outputText value="No records found"
+                                      rendered="#{empty inwardIncomeLedgerController.lines}" />
+
+                        <h:panelGroup id="ledgerPrint" layout="block" styleClass="ledger"
+                                      rendered="#{not empty inwardIncomeLedgerController.lines}">
+                            <!-- Inside the print target, so the print window gets these rules too. -->
+                            <style>
+                                .ledger table { width: 100%; border-collapse: collapse; font-size: 0.85rem; }
+                                .ledger th { background: #e3e9ef; border: 1px solid #cfd6dd; padding: 5px 10px; text-align: left; }
+                                .ledger td { border: 1px solid #e1e6ea; padding: 3px 10px; }
+                                .ledger .ledger-number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+                                .ledger .ledger-title { font-weight: 700; margin-bottom: 8px; }
+                                .ledger .ledger-filter-text { font-weight: 400; font-size: 0.8rem; }
+                                .ledger .ledger-item td:first-child { padding-left: 28px; }
+                                .ledger .ledger-section td { background: #dcebf7; color: #12456b; font-weight: 700; }
+                                .ledger .ledger-subtotal td { background: #f4f7f9; font-weight: 700; }
+                                .ledger .ledger-total td { background: #e9eef2; font-weight: 700; }
+                                .ledger .ledger-deduction .ledger-number { color: #b02a37; }
+                                .ledger .ledger-net td { background: #1f5f8b; color: #fff; font-weight: 700; font-size: 1rem; }
+                                .ledger .ledger-balances { width: 520px; max-width: 100%; margin-top: 14px; }
+                                @media screen { .ledger { overflow-x: auto; } }
+                                @page { size: A4 portrait; margin: 10mm; }
+                                @media print {
+                                    .ledger table { font-size: 8pt; }
+                                    .ledger th, .ledger td { padding: 1px 5px; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                                    .ledger .ledger-item td:first-child { padding-left: 14px; }
+                                    .ledger .ledger-net td { font-size: 9pt; }
+                                    .ledger thead { display: table-header-group; }
+                                    .ledger tr { page-break-inside: avoid; }
+                                    .ledger .ledger-balances { width: 55%; page-break-inside: avoid; }
+                                }
+                            </style>
+                            <div class="ledger-title">
+                                <h:outputText value="Inpatient Income Ledger: #{inwardIncomeLedgerController.periodText} &#160;·&#160; #{inwardIncomeLedgerController.inpatientCount} inpatients" />
+                                <div class="ledger-filter-text">
+                                    <h:outputText value="#{inwardIncomeLedgerController.dateBasisText} | Admission status: #{inwardIncomeLedgerController.admissionStatusText}" />
+                                </div>
+                                <div class="ledger-filter-text">
+                                    <h:outputText value="#{inwardIncomeLedgerController.filterText}" />
+                                </div>
+                            </div>
+                            <table id="tblLedger">
+                                <thead>
+                                    <tr>
+                                        <th style="width:44%;">Service</th>
+                                        <th class="ledger-number">Amount</th>
+                                        <th class="ledger-number">Service Charge</th>
+                                        <th class="ledger-number">Discount</th>
+                                        <th class="ledger-number">Net Amount</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    <ui:repeat value="#{inwardIncomeLedgerController.lines}" var="line">
+                                        <h:panelGroup rendered="#{line.type eq 'SECTION'}">
+                                            <tr class="#{line.styleClass}">
+                                                <td colspan="5"><h:outputText value="#{line.label}" /></td>
+                                            </tr>
+                                        </h:panelGroup>
+                                        <h:panelGroup rendered="#{line.type ne 'SECTION'}">
+                                            <tr class="#{line.styleClass}">
+                                                <td><h:outputText value="#{line.label}" /></td>
+                                                <td class="ledger-number">
+                                                    <h:outputText value="#{line.amount}">
+                                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                                    </h:outputText>
+                                                </td>
+                                                <td class="ledger-number">
+                                                    <h:outputText value="#{line.serviceCharge}">
+                                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                                    </h:outputText>
+                                                </td>
+                                                <td class="ledger-number">
+                                                    <h:outputText value="#{line.discount}">
+                                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                                    </h:outputText>
+                                                </td>
+                                                <td class="ledger-number">
+                                                    <h:outputText value="#{line.net}">
+                                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                                    </h:outputText>
+                                                </td>
+                                            </tr>
+                                        </h:panelGroup>
+                                    </ui:repeat>
+                                </tbody>
+                            </table>
+                            <table id="tblBalances" class="ledger-balances">
+                                <tbody>
+                                    <tr class="ledger-section"><td colspan="2">Balances</td></tr>
+                                    <ui:repeat value="#{inwardIncomeLedgerController.balanceLines}" var="line">
+                                        <tr class="#{line.styleClass}">
+                                            <td><h:outputText value="#{line.label}" /></td>
+                                            <td class="ledger-number">
+                                                <h:outputText value="#{line.net}">
+                                                    <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                                </h:outputText>
+                                            </td>
+                                        </tr>
+                                    </ui:repeat>
+                                </tbody>
+                            </table>
+                        </h:panelGroup>
+                    </p:panel>
+
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

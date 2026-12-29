@@ -9,6 +9,7 @@ import com.divudi.service.lab.LabControlException;
 import com.divudi.service.lab.LabControlService;
 import java.io.Serializable;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
@@ -51,8 +52,10 @@ public class LabControlMaterialController implements Serializable {
     // The open windows, with the state of the record when the user opened it. Each window
     // posts its key, so a window of an older tab cannot change the record of a newer one.
     // The state shows a change by another user.
-    private OpenMaterial openMaterial;
-    private OpenMaterial openRetire;
+    // An atomic reference: a save clears its own window only, also when another tab opens
+    // a window at the same moment.
+    private final AtomicReference<OpenMaterial> openMaterial = new AtomicReference<>();
+    private final AtomicReference<OpenMaterial> openRetire = new AtomicReference<>();
 
     private static final class OpenMaterial extends WindowRequest.Window {
 
@@ -76,8 +79,8 @@ public class LabControlMaterialController implements Serializable {
             JsfUtil.addErrorMessage("You do not have the privilege for this page");
             return "";
         }
-        openMaterial = null;
-        openRetire = null;
+        openMaterial.set(null);
+        openRetire.set(null);
         fillItems();
         return "/admin/lims/control_materials?faces-redirect=true";
     }
@@ -106,17 +109,17 @@ public class LabControlMaterialController implements Serializable {
     }
 
     private static WindowRequest<OpenMaterial> materialRequest() {
-        return WindowRequest.of(MATERIAL_WINDOW);
+        return WindowRequest.of(MATERIAL_WINDOW, "hidMaterialKey", () -> new OpenMaterial(new LabControlMaterial(), null));
     }
 
     private static WindowRequest<OpenMaterial> retireRequest() {
-        return WindowRequest.of(RETIRE_WINDOW);
+        return WindowRequest.of(RETIRE_WINDOW, "hidRetireKey", () -> null);
     }
 
     public void prepareAdd() {
         LabControlMaterial material = new LabControlMaterial();
         material.setMaterialType(LabControlMaterialType.CONTROL);
-        openMaterial = materialRequest().open(new OpenMaterial(material, null));
+        openMaterial.set(materialRequest().open(new OpenMaterial(material, null)));
         PrimeFaces.current().executeScript("PF('dlgMaterial').show()");
     }
 
@@ -131,7 +134,7 @@ public class LabControlMaterialController implements Serializable {
             fillItems();
             return;
         }
-        openMaterial = materialRequest().open(new OpenMaterial(material, labControlService.stateOf(material)));
+        openMaterial.set(materialRequest().open(new OpenMaterial(material, labControlService.stateOf(material))));
         PrimeFaces.current().executeScript("PF('dlgMaterial').show()");
     }
 
@@ -149,9 +152,7 @@ public class LabControlMaterialController implements Serializable {
         }
         try {
             LabControlMaterial saved = labControlService.saveMaterial(open.material, open.openedState, sessionController.getLoggedUser());
-            if (openMaterial == open) {
-                openMaterial = null;
-            }
+            openMaterial.compareAndSet(open, null);
             request.close();
             JsfUtil.addSuccessMessage("Saved " + saved.getName());
             PrimeFaces.current().executeScript("PF('dlgMaterial').hide()");
@@ -172,7 +173,7 @@ public class LabControlMaterialController implements Serializable {
             fillItems();
             return;
         }
-        openRetire = retireRequest().open(new OpenMaterial(material, null));
+        openRetire.set(retireRequest().open(new OpenMaterial(material, labControlService.stateOf(material))));
         PrimeFaces.current().executeScript("PF('dlgRetire').show()");
     }
 
@@ -189,10 +190,8 @@ public class LabControlMaterialController implements Serializable {
             return;
         }
         try {
-            labControlService.retireMaterial(open.material.getId(), request.getText(), sessionController.getLoggedUser());
-            if (openRetire == open) {
-                openRetire = null;
-            }
+            labControlService.retireMaterial(open.material.getId(), open.openedState, request.getText(), sessionController.getLoggedUser());
+            openRetire.compareAndSet(open, null);
             request.close();
             JsfUtil.addSuccessMessage("Retired");
             PrimeFaces.current().executeScript("PF('dlgRetire').hide()");
@@ -223,7 +222,7 @@ public class LabControlMaterialController implements Serializable {
     }
 
     public LabControlMaterial getDraft() {
-        OpenMaterial open = materialRequest().current(openMaterial);
+        OpenMaterial open = materialRequest().current(openMaterial.get());
         return open == null ? null : open.material;
     }
 
@@ -231,11 +230,11 @@ public class LabControlMaterialController implements Serializable {
      * The window posts this before its other values.
      */
     public String getDraftKey() {
-        return materialRequest().keyOf(openMaterial);
+        return materialRequest().keyOf(openMaterial.get());
     }
 
     public void setDraftKey(String draftKey) {
-        materialRequest().post(draftKey, openMaterial, new OpenMaterial(new LabControlMaterial(), null));
+        materialRequest().post(draftKey, openMaterial.get());
     }
 
     public String getDraftError() {
@@ -243,7 +242,7 @@ public class LabControlMaterialController implements Serializable {
     }
 
     public LabControlMaterial getRetiring() {
-        OpenMaterial open = retireRequest().current(openRetire);
+        OpenMaterial open = retireRequest().current(openRetire.get());
         return open == null ? null : open.material;
     }
 
@@ -251,11 +250,11 @@ public class LabControlMaterialController implements Serializable {
      * The window posts this before the reason.
      */
     public String getRetireKey() {
-        return retireRequest().keyOf(openRetire);
+        return retireRequest().keyOf(openRetire.get());
     }
 
     public void setRetireKey(String retireKey) {
-        retireRequest().post(retireKey, openRetire, null);
+        retireRequest().post(retireKey, openRetire.get());
     }
 
     public String getRetireReason() {

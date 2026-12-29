@@ -25,7 +25,9 @@ public class RecordingFacesContext extends FacesContext {
     public final List<String> messages = new ArrayList<>();
     public final Map<String, String> requestParameters = new HashMap<>();
     public final Map<String, Object> requestMap = new HashMap<>();
+    public final Map<String, Object> applicationMap = new HashMap<>();
     public final List<String> redirects = new ArrayList<>();
+    public boolean responseCompleteCalled;
 
     private final ExternalContext externalContext = new ExternalContextWrapper() {
         @Override
@@ -39,8 +41,23 @@ public class RecordingFacesContext extends FacesContext {
         }
 
         @Override
+        public Map<String, Object> getApplicationMap() {
+            return applicationMap;
+        }
+
+        @Override
         public Map<String, Object> getRequestMap() {
             return requestMap;
+        }
+
+        @Override
+        public Object getContext() {
+            return RecordingFacesContext.class;
+        }
+
+        @Override
+        public String getInitParameter(String name) {
+            return null;
         }
 
         @Override
@@ -57,6 +74,8 @@ public class RecordingFacesContext extends FacesContext {
     public boolean validationFailed;
     public boolean postback;
     public PartialViewContext partialViewContext;
+    /** The page of the click under test. */
+    public UIViewRoot viewRoot;
 
     @Override
     public boolean isPostback() {
@@ -133,7 +152,7 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public boolean getResponseComplete() {
-        return false;
+        return responseCompleteCalled;
     }
 
     @Override
@@ -156,7 +175,7 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public UIViewRoot getViewRoot() {
-        return null;
+        return viewRoot;
     }
 
     @Override
@@ -176,5 +195,6 @@ public class RecordingFacesContext extends FacesContext {
 
     @Override
     public void responseComplete() {
+        responseCompleteCalled = true;
     }
 }
