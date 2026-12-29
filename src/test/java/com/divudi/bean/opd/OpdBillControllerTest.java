@@ -3,12 +3,21 @@ package com.divudi.bean.opd;
 import com.divudi.core.entity.BillEntry;
 import com.divudi.bean.collectingCentre.CollectingCentreBillController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.bean.common.PatientController;
+import com.divudi.bean.common.SessionController;
+import com.divudi.bean.common.ViewScopeDataTransferController;
 import com.divudi.core.data.PaymentMethod;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillItem;
+import com.divudi.core.entity.BillSession;
+import com.divudi.core.entity.Family;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Patient;
 import com.divudi.core.entity.PatientEncounter;
+import com.divudi.core.entity.Token;
+import com.divudi.core.entity.UserPreference;
+import com.divudi.core.entity.channel.SessionInstance;
+import com.divudi.core.facade.FamilyFacade;
 import com.divudi.core.facade.PatientFacade;
 import com.divudi.service.FlatRateDiscountService;
 import java.lang.reflect.Field;
@@ -134,6 +143,7 @@ class OpdBillControllerTest {
     private static BillEntry newEntry() {
         BillEntry be = new BillEntry();
         be.setBillItem(new BillItem());
+        be.setLstBillFees(new ArrayList<>());
         return be;
     }
 
@@ -197,6 +207,7 @@ class OpdBillControllerTest {
     private static class ProfileController extends OpdBillController {
         final List<String> warnings = new ArrayList<>();
         final CollectingCentreBillController centre = new CollectingCentreBillController();
+        final PatientController patients = new PatientController();
 
         @Override
         public PaymentMethod getPaymentMethod() {
@@ -220,6 +231,7 @@ class OpdBillControllerTest {
         set(c, "flatRateDiscountService", new FlatRateDiscountService());
         c.centre.setCollectingCentre(new Institution());
         set(c, "collectingCentreBillController", c.centre);
+        set(c, "patientController", c.patients);
         set(c, "configOptionApplicationController", new ConfigOptionApplicationController() {
             @Override
             public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
@@ -287,5 +299,114 @@ class OpdBillControllerTest {
         c.prepareOpdBillForPatient(patient(6L));
         assertCleared(c, 6L);
         assertTrue(c.warnings.isEmpty());
+    }
+
+    // A bill page that was used for another patient, with the details form open.
+    private static ProfileController openedForAnotherPatient() throws Exception {
+        ProfileController c = openBill(patient(5L));
+        SessionController session = new SessionController();
+        session.setOpdBillingAfterShiftStart(false);
+        session.setOpdBillItemSearchByAutocomplete(false);
+        session.setApplicationPreference(new UserPreference());
+        set(c, "sessionController", session);
+        set(c, "patientDetailsEditable", true);
+        return c;
+    }
+
+    // An old search result, empty or with patients, hides the patient on the bill page.
+    @Test
+    void aSavedPatientIsShownAfterAnOldQuickSearch() throws Exception {
+        for (List<Patient> oldResult : Arrays.<List<Patient>>asList(new ArrayList<Patient>(), Arrays.asList(patient(7L), patient(8L)))) {
+            ProfileController c = openedForAnotherPatient();
+            c.patients.setQuickSearchPatientList(oldResult);
+            c.navigateToNewOpdBill(patient(6L));
+            assertNull(c.patients.getQuickSearchPatientList());
+
+            c.patients.setQuickSearchPatientList(oldResult);
+            c.prepareOpdBillForPatient(patient(9L));
+            assertNull(c.patients.getQuickSearchPatientList());
+
+            c.setLstBillEntries(entries(newEntry()));
+            c.patients.setQuickSearchPatientList(oldResult);
+            c.prepareOpdBillForPatient(patient(9L));
+            assertEquals(1, c.getLstBillEntries().size());
+            assertNull(c.patients.getQuickSearchPatientList());
+        }
+    }
+
+    @Test
+    void navigateToNewOpdBill_closesTheDetailsOfASavedPatient() throws Exception {
+        ProfileController c = openedForAnotherPatient();
+        c.navigateToNewOpdBill(patient(6L));
+        assertEquals(6L, c.getPatient().getId());
+        assertFalse(c.isPatientDetailsEditable());
+    }
+
+    @Test
+    void navigateToNewOpdBill_opensTheDetailsOfANewPatient() throws Exception {
+        ProfileController c = openedForAnotherPatient();
+        c.navigateToNewOpdBill(new Patient());
+        assertNull(c.getPatient().getId());
+        assertTrue(c.isPatientDetailsEditable());
+
+        set(c, "patientDetailsEditable", false);
+        c.navigateToNewOpdBill();
+        assertNull(c.getPatient().getId());
+        assertTrue(c.isPatientDetailsEditable());
+    }
+
+    @Test
+    void navigateToNewOpdBillWithPaymentScheme_closesTheDetailsOfASavedPatient() throws Exception {
+        ProfileController c = openedForAnotherPatient();
+        c.navigateToNewOpdBillWithPaymentScheme(patient(6L), null);
+        assertEquals(6L, c.getPatient().getId());
+        assertFalse(c.isPatientDetailsEditable());
+    }
+
+    @Test
+    void navigateToNewOpdBillWithPaymentScheme_closesTheDetailsOfAFamilyMember() throws Exception {
+        ProfileController c = openedForAnotherPatient();
+        set(c, "patientFacade", new PatientFacade() {
+            @Override
+            public Patient findWithoutCache(Object id) {
+                return patient((Long) id);
+            }
+        });
+        set(c, "familyFacade", new FamilyFacade() {
+            @Override
+            public Family findWithoutCache(Object id) {
+                return new Family();
+            }
+        });
+        c.navigateToNewOpdBillWithPaymentScheme(patient(6L), null, new Family());
+        assertEquals(6L, c.getPatient().getId());
+        assertFalse(c.isPatientDetailsEditable());
+    }
+
+    @Test
+    void navigateToNewOpdBillFromToken_closesTheDetailsOfASavedPatient() throws Exception {
+        ProfileController c = openedForAnotherPatient();
+        Token token = new Token();
+        token.setPatient(patient(6L));
+        c.setToken(token);
+        c.navigateToNewOpdBillFromToken();
+        assertEquals(6L, c.getPatient().getId());
+        assertFalse(c.isPatientDetailsEditable());
+    }
+
+    @Test
+    void navigateToNewOpdBillFromChannelling_closesTheDetailsOfASavedPatient() throws Exception {
+        ProfileController c = openedForAnotherPatient();
+        Bill booking = new Bill();
+        booking.setPatient(patient(6L));
+        BillSession session = new BillSession();
+        session.setBill(booking);
+        session.setSessionInstance(new SessionInstance());
+        ViewScopeDataTransferController transfer = new ViewScopeDataTransferController();
+        transfer.setSelectedBillSession(session);
+        set(c, "viewScopeDataTransferController", transfer);
+        c.navigateToNewOpdBillFromChannelling();
+        assertEquals(6L, c.getPatient().getId());
+        assertFalse(c.isPatientDetailsEditable());
     }
 }
