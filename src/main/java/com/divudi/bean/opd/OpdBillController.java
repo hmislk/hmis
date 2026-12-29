@@ -3117,7 +3117,9 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             if (saveBillsAndPayments(depositTake)) {
                 return true;
             }
-            discardFailedSettle(depositTake);
+            if (!discardFailedSettle(depositTake)) {
+                JsfUtil.addErrorMessage(SETTLE_CHECK_BILL_MESSAGE);
+            }
         } catch (RuntimeException ex) {
             java.util.logging.Logger.getLogger(OpdBillController.class.getName()).log(java.util.logging.Level.SEVERE,
                     "OPD bill settle failed. Batch bill " + batchBillIdForLog(), ex);
@@ -3130,8 +3132,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     private void cleanUpAfterSettleError(PatientDepositTake depositTake) {
         try {
             if (!isPaymentSavedForBatchBill()) {
-                discardFailedSettle(depositTake);
-                JsfUtil.addErrorMessage(SETTLE_NOT_SAVED_MESSAGE);
+                JsfUtil.addErrorMessage(discardFailedSettle(depositTake) ? SETTLE_NOT_SAVED_MESSAGE : SETTLE_CHECK_BILL_MESSAGE);
                 return;
             }
         } catch (RuntimeException ex) {
@@ -3152,17 +3153,17 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return count != null && count > 0;
     }
 
-    private void discardFailedSettle(PatientDepositTake depositTake) {
+    // Call it only when no payment is saved. An error in one write does not stop the other writes, and it does not
+    // keep the deposit or the points. False: a row can still be active, and the user must check the bill.
+    private boolean discardFailedSettle(PatientDepositTake depositTake) {
+        Bill failedBatchBill = getBatchBill();
+        List<Bill> failedBills = new ArrayList<>(getBills());
         List<BillEntry> savedEntries = new ArrayList<>();
         for (BillEntry e : getLstBillEntries()) {
             if (isPersistedBillItem(e.getBillItem()) && isBillOfThisSettle(e.getBillItem().getBill())) {
                 savedEntries.add(e);
             }
         }
-        for (BillEntry e : savedEntries) {
-            retireSavedRows(e);
-        }
-        retireAllPartialBillsOnSettlementFailure(getBatchBill(), Collections.emptyList());
         // Without a batch bill, the caller gives the points and the deposit back.
         setBatchBill(null);
         bills = new ArrayList<>();
@@ -3170,8 +3171,29 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         if (depositTake != null) {
             depositTake.markBillNotSaved();
         }
+
+        boolean complete = true;
+        for (BillEntry e : savedEntries) {
+            complete &= retireSavedRows(e);
+        }
+        for (Bill b : failedBills) {
+            complete &= tryRetire(() -> retirePartialBillOnSettlementFailure(b, b.getBillItems()));
+        }
+        complete &= tryRetire(() -> retirePartialBillOnSettlementFailure(failedBatchBill, Collections.emptyList()));
         for (BillEntry e : savedEntries) {
             makeEntryNew(e);
+        }
+        return complete;
+    }
+
+    private boolean tryRetire(Runnable write) {
+        try {
+            write.run();
+            return true;
+        } catch (RuntimeException ex) {
+            java.util.logging.Logger.getLogger(OpdBillController.class.getName()).log(java.util.logging.Level.SEVERE,
+                    "OPD bill clean-up: a row is not retired.", ex);
+            return false;
         }
     }
 
@@ -3184,9 +3206,10 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return false;
     }
 
-    private void retireSavedRows(BillEntry e) {
+    private boolean retireSavedRows(BillEntry e) {
         Date now = new Date();
         BillItem bi = e.getBillItem();
+        boolean complete = true;
         // The edit of the item cascades to this list. Its rows are older copies and would undo the retire of the fees.
         bi.setBillFees(new ArrayList<>());
         if (e.getLstBillFees() != null) {
@@ -3194,7 +3217,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 if (bf.getId() != null) {
                     bf.setRetired(true);
                     bf.setRetiredAt(now);
-                    getBillFeeFacade().edit(bf);
+                    complete &= tryRetire(() -> getBillFeeFacade().edit(bf));
                 }
             }
         }
@@ -3203,24 +3226,32 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 if (bc.getId() != null) {
                     bc.setRetired(true);
                     bc.setRetiredAt(now);
-                    getBillComponentFacade().edit(bc);
+                    complete &= tryRetire(() -> getBillComponentFacade().edit(bc));
                 }
             }
         }
-        Map<String, Object> params = new HashMap<>();
-        params.put("bi", bi);
-        List<PatientInvestigation> investigations = patientInvestigationFacade.findByJpql(
-                "select pi from PatientInvestigation pi where pi.billItem=:bi and pi.retired=false", params);
-        if (investigations != null) {
-            for (PatientInvestigation pi : investigations) {
-                pi.setRetired(true);
-                pi.setRetiredAt(now);
-                patientInvestigationFacade.edit(pi);
-            }
-        }
+        complete &= tryRetire(() -> retireInvestigations(bi, now));
         bi.setRetired(true);
         bi.setRetiredAt(now);
-        getBillItemFacade().edit(bi);
+        complete &= tryRetire(() -> getBillItemFacade().edit(bi));
+        return complete;
+    }
+
+    private void retireInvestigations(BillItem bi, Date now) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("bi", bi);
+        String from = " from PatientInvestigation pi where pi.billItem=:bi and pi.retired=false";
+        // findByJpql gives an empty list on a query error. The count throws the error, or does not agree with the list.
+        Long expected = patientInvestigationFacade.countByJpql("select count(pi)" + from, params);
+        List<PatientInvestigation> investigations = patientInvestigationFacade.findByJpql("select pi" + from, params);
+        for (PatientInvestigation pi : investigations) {
+            pi.setRetired(true);
+            pi.setRetiredAt(now);
+            patientInvestigationFacade.edit(pi);
+        }
+        if (expected == null || expected != investigations.size()) {
+            throw new IllegalStateException("Investigations of the bill item not read.");
+        }
     }
 
     // The next settle saves these rows as new rows. The rows of the failed settle stay retired in the database.
@@ -3357,6 +3388,13 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
         if (paymentMethod == PaymentMethod.MultiplePaymentMethods) {
             paymentService.updateBalances(payments);
+            // The service changes its own copy of the patient. A later save of this copy must not write the old balance.
+            for (Payment p : payments) {
+                if (p.getPaymentMethod() == PaymentMethod.PatientDeposit) {
+                    double before = getPatient().getRunningBalance() == null ? 0.0 : getPatient().getRunningBalance();
+                    getPatient().setRunningBalance(before - p.getPaidValue());
+                }
+            }
         }
 
         if (getToken() != null) {
@@ -5518,15 +5556,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                         p.setComments(cd.getPaymentMethodData().getCredit().getComment());
                         break;
                     case PatientDeposit:
-                        if (getPatient().getRunningBalance() != null) {
-                            getPatient().setRunningBalance(getPatient().getRunningBalance() - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
-                        } else {
-                            getPatient().setRunningBalance(0.0 - cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
-                        }
-                        // Fail open: the bill is already saved, so the settle cannot be aborted here.
-                        if (!skipPatientWriteWhenRetiredInDb("multiple payment deposit balance")) {
-                            getPatientFacade().edit(getPatient());
-                        }
+                        // paymentService.updateBalances in settle takes the amount once, after the payments are saved.
                         p.setPaidValue(cd.getPaymentMethodData().getPatient_deposit().getTotalValue());
                         break;
                     case Slip:
@@ -5550,12 +5580,6 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     case OnCall:
                     case Staff:
                         p.setPaidValue(cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                        if (cd.getPaymentMethod() == PaymentMethod.OnCall
-                                && cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
-                            // OnCall is a no-op in paymentService.updateBalances, so
-                            // keep its old inline staff credit (#25339).
-                            staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
-                        }
                         if (cd.getPaymentMethodData().getStaffCredit().getToStaff() != null
                                 && cd.getPaymentMethod() == PaymentMethod.Staff) {
                             // Record the staff on the payment row (#20549). The
@@ -5575,6 +5599,12 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 }
 
                 paymentFacade.create(p);
+                if (cd.getPaymentMethod() == PaymentMethod.OnCall
+                        && cd.getPaymentMethodData().getStaffCredit().getToStaff() != null) {
+                    // OnCall is a no-op in paymentService.updateBalances, so keep its own staff credit (#25339).
+                    // After the payment is saved, so that a failed payment does not change the credit (#27473).
+                    staffBean.updateStaffCredit(cd.getPaymentMethodData().getStaffCredit().getToStaff(), cd.getPaymentMethodData().getStaffCredit().getTotalValue());
+                }
                 cashBookEntryController.writeCashBookEntryAtPaymentCreation(p);
                 ps.add(p);
             }

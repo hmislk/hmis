@@ -5,6 +5,11 @@ import com.divudi.bean.common.BillBeanController;
 import com.divudi.bean.common.ConfigOptionApplicationController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.BillFeeBundleEntry;
+import com.divudi.core.data.PaymentMethod;
+import com.divudi.core.data.dataStructure.ComponentDetail;
+import com.divudi.core.data.dataStructure.PaymentMethodData;
+import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillComponent;
 import com.divudi.core.entity.BillEntry;
@@ -26,6 +31,7 @@ import com.divudi.core.facade.PatientInvestigationFacade;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.service.DepartmentResolver;
 import com.divudi.service.PatientDepositTake;
+import com.divudi.service.StaffService;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -41,6 +47,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -49,13 +56,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  */
 public class OpdBillSettleFailureTest {
 
-    private enum Step { NONE, ITEM_FEES, CALCULATION, BATCH_BILL, PAYMENT, AFTER_PAYMENT }
+    private enum Step { NONE, ITEM_FEES, CALCULATION, BATCH_BILL, PAYMENT, AFTER_PAYMENT, SPLIT_PAYMENT }
 
     private static final String ONE_BILL = "One OPD Bill For All Departments and Categories";
     private static final String PER_DEPARTMENT = "One OPD Bill For Each Department";
 
     private Step failAt = Step.NONE;
     private String billMode = ONE_BILL;
+    private String failingWrite = "";
+    private boolean investigationQueryFails = false;
+    private final List<Payment> createdPayments = new ArrayList<>();
+    private double staffCredit = 0;
     /** Payments in the database; -1 makes the query fail. */
     private long savedPayments = 0;
     private int calculations = 0;
@@ -80,6 +91,9 @@ public class OpdBillSettleFailureTest {
 
     private void written(String type, Long id, boolean retired) {
         assertNotNull(id, type + " written without an id");
+        if (type.equals(failingWrite)) {
+            throw new IllegalStateException("test error at the write of " + type);
+        }
         if (retired) {
             retiredRows.add(type + id);
         }
@@ -110,6 +124,9 @@ public class OpdBillSettleFailureTest {
         @Override
         public void createPaymentsForBills(Bill b, List<BillEntry> billEntrys) {
             failOn(Step.PAYMENT);
+            if (failAt == Step.SPLIT_PAYMENT) {
+                super.createPayment(b, PaymentMethod.MultiplePaymentMethods);
+            }
             savedPayments = 1;
             setPayments(new ArrayList<>(Collections.singletonList(new Payment())));
             failOn(Step.AFTER_PAYMENT);
@@ -224,6 +241,14 @@ public class OpdBillSettleFailureTest {
         });
         inject(c, "patientInvestigationFacade", new PatientInvestigationFacade() {
             @Override
+            public Long countByJpql(String jpql, Map params) {
+                if (investigationQueryFails) {
+                    throw new IllegalStateException("test error in the investigation query");
+                }
+                return 1L;
+            }
+
+            @Override
             public List<PatientInvestigation> findByJpql(String jpql, Map<String, Object> params) {
                 PatientInvestigation pi = new PatientInvestigation();
                 pi.setId(((BillItem) params.get("bi")).getId());
@@ -241,7 +266,18 @@ public class OpdBillSettleFailureTest {
                 if (savedPayments < 0) {
                     throw new IllegalStateException("test error in the payment query");
                 }
+                assertTrue(jpql.contains("p.bill=:b"), jpql);
+                assertTrue(jpql.contains("p.retired=false"), jpql);
+                assertSame(c.getBatchBill(), params.get("b"));
                 return savedPayments;
+            }
+
+            @Override
+            public void create(Payment p) {
+                if (failAt == Step.SPLIT_PAYMENT) {
+                    throw new IllegalStateException("test error at the split payment");
+                }
+                createdPayments.add(p);
             }
         });
     }
@@ -379,5 +415,64 @@ public class OpdBillSettleFailureTest {
         savedPayments = -1;
         failAt = Step.PAYMENT;
         assertBillKept(new PatientDepositTake(null, 100, 500, 400, 0));
+    }
+
+    @Test
+    public void errorInOneRetireStillGivesTheDepositBackAndRetiresTheOtherRows() {
+        for (String type : Arrays.asList("fee", "item", "bill")) {
+            retiredRows.clear();
+            failingWrite = type;
+            PatientDepositTake take = new PatientDepositTake(null, 100, 500, 400, 0);
+            failAt = Step.PAYMENT;
+            assertTrue(settleWithError(take).contains(OpdBillController.SETTLE_CHECK_BILL_MESSAGE), type);
+            assertTrue(take.canGiveBack(), type);
+            assertNull(c.getBatchBill(), type);
+            assertEquals(2, retired("component"), type);
+            assertEquals(2, retired("investigation"), type);
+            assertEquals("item".equals(type) ? 0 : 2, retired("item"), type);
+            assertNull(c.getLstBillEntries().get(0).getBillItem().getId(), type);
+        }
+    }
+
+    @Test
+    public void errorInTheInvestigationQueryAsksTheUserToCheckTheBill() {
+        investigationQueryFails = true;
+        failAt = Step.PAYMENT;
+        assertTrue(settleWithError(null).contains(OpdBillController.SETTLE_CHECK_BILL_MESSAGE));
+        assertEquals(0, retired("investigation"));
+        assertEquals(2, retired("item"));
+        assertEquals(2, retired("bill"));
+    }
+
+    private void splitPayment(PaymentMethod method, double value) throws Exception {
+        inject(c, "staffBean", new StaffService() {
+            @Override
+            public void updateStaffCredit(Staff staff, double v) {
+                staffCredit += v;
+            }
+        });
+        Patient p = new Patient();
+        p.setRunningBalance(500.0);
+        inject(c, "patient", p);
+        c.setPaymentMethod(PaymentMethod.MultiplePaymentMethods);
+        ComponentDetail cd = new ComponentDetail();
+        cd.setPaymentMethod(method);
+        cd.setPaymentMethodData(new PaymentMethodData());
+        cd.getPaymentMethodData().getPatient_deposit().setTotalValue(value);
+        cd.getPaymentMethodData().getStaffCredit().setTotalValue(value);
+        cd.getPaymentMethodData().getStaffCredit().setToStaff(new Staff());
+        c.getPaymentMethodData().getPaymentMethodMultiple().setMultiplePaymentMethodComponentDetails(
+                new ArrayList<>(Collections.singletonList(cd)));
+    }
+
+    @Test
+    public void splitPaymentThatIsNotSavedChangesNoBalance() throws Exception {
+        failAt = Step.SPLIT_PAYMENT;
+        for (PaymentMethod m : Arrays.asList(PaymentMethod.PatientDeposit, PaymentMethod.OnCall)) {
+            splitPayment(m, 100);
+            assertTrue(settleWithError(null).contains(OpdBillController.SETTLE_NOT_SAVED_MESSAGE));
+            assertEquals(500.0, c.getPatient().getRunningBalance());
+            assertEquals(0, staffCredit);
+        }
     }
 }
