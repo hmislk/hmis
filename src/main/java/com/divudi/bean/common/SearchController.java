@@ -19041,9 +19041,11 @@ public class SearchController implements Serializable {
             collectionForTheDay += getSafeTotal(channelDoctorPaymentsBundle);
 
 // Generate Channel Doctor Payments - Cancel and add to the main bundle
+            // An agency payment has no Payment row, so its cancellation is left out too
             List<BillTypeAtomic> channelDoctorPaymentsCancel = new ArrayList<>();
             channelDoctorPaymentsCancel.add(BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_RETURN);
-            ReportTemplateRowBundle channelDoctorPaymentsCancelBundle = generatePaymentMethodColumnsByBills(channelDoctorPaymentsCancel);
+            ReportTemplateRowBundle channelDoctorPaymentsCancelBundle = generatePaymentMethodColumnsByBills(channelDoctorPaymentsCancel, null,
+                    BillTypeAtomic.PROFESSIONAL_PAYMENT_FOR_STAFF_FOR_CHANNELING_SERVICE_FOR_AGENCIES);
             fillDoctorOfChannelDoctorPaymentRows(channelDoctorPaymentsCancelBundle);
             channelDoctorPaymentsCancelBundle.setBundleType("CashierSummaryChannelDoctorPaymentsCancel");
             channelDoctorPaymentsCancelBundle.setName("Channel Doctor Payments - Cancel");
@@ -19923,6 +19925,14 @@ public class SearchController implements Serializable {
     }
 
     public ReportTemplateRowBundle generatePaymentMethodColumnsByBills(List<BillTypeAtomic> bts, List<PaymentMethod> billPaymentMethods) {
+        return generatePaymentMethodColumnsByBills(bts, billPaymentMethods, null);
+    }
+
+    /**
+     * As above, but leaves out bills whose original bill (billedBill) has the
+     * given type. Bills with no original bill stay in the result.
+     */
+    private ReportTemplateRowBundle generatePaymentMethodColumnsByBills(List<BillTypeAtomic> bts, List<PaymentMethod> billPaymentMethods, BillTypeAtomic excludedBilledBillType) {
         Map<String, Object> parameters = new HashMap<>();
         String jpql = "SELECT new com.divudi.core.data.ReportTemplateRow("
                 + "bill, "
@@ -19943,6 +19953,7 @@ public class SearchController implements Serializable {
                 + "SUM(CASE WHEN p.paymentMethod = com.divudi.core.data.PaymentMethod.OnlineSettlement THEN p.paidValue ELSE 0 END)) "
                 + "FROM Payment p "
                 + "JOIN p.bill bill "
+                + (excludedBilledBillType == null ? "" : "LEFT JOIN bill.billedBill bb ")
                 + "WHERE p.retired <> :bfr AND bill.retired <> :br ";
 
         parameters.put("bfr", true);
@@ -19950,6 +19961,11 @@ public class SearchController implements Serializable {
 
         jpql += "AND bill.billTypeAtomic in :bts ";
         parameters.put("bts", bts);
+
+        if (excludedBilledBillType != null) {
+            jpql += "AND (bb.billTypeAtomic IS NULL OR bb.billTypeAtomic <> :xbt) ";
+            parameters.put("xbt", excludedBilledBillType);
+        }
 
         if (institution != null) {
             jpql += "AND bill.department.institution = :ins ";
