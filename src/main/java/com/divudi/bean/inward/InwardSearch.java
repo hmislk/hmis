@@ -120,6 +120,8 @@ public class InwardSearch implements Serializable {
     @EJB
     PaymentService paymentService;
     @EJB
+    private com.divudi.service.inward.InwardPaymentService inwardPaymentService;
+    @EJB
     private com.divudi.service.AuditService auditService;
     @EJB
     private PatientItemFacade patientItemFacade;
@@ -2589,9 +2591,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().create(cb);
             cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit((BilledBill) getBill());
+            inwardPaymentService.markBillCancelled(getBill(), cb);
 
             BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
             if (!link.isLinked()) {
@@ -2654,9 +2654,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().create(cb);
             cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit((BilledBill) getBill());
+            inwardPaymentService.markBillCancelled(getBill(), cb);
 
             BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
             if (!link.isLinked()) {
@@ -2717,9 +2715,7 @@ public class InwardSearch implements Serializable {
 
             getBillFacade().create(cb);
             cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit((BilledBill) getBill());
+            inwardPaymentService.markBillCancelled(getBill(), cb);
 
             BillBeanController.FinalBillLinkResult link = getBillBean().linkToFreshFinalBillAndRefresh(getBill().getPatientEncounter(), cb);
             if (!link.isLinked()) {
@@ -2778,9 +2774,7 @@ public class InwardSearch implements Serializable {
             //Copy & paste
             getBillFacade().create(cb);
             cancelBillItems(cb);
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(cb);
-            getBillFacade().edit(getBill());
+            inwardPaymentService.markBillCancelled(getBill(), cb);
             clearOriginalRefundedFlagIfNoActiveRefunds(getBill());
 
             List<Payment> payments = createReversalPayments(cb, getBill(), cb.getPaymentMethod());

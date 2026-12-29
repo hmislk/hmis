@@ -19,6 +19,8 @@ import java.util.List;
 import com.divudi.core.facade.BilledBillFacade;
 import com.divudi.service.PaymentService;
 import java.util.Date;
+import java.util.HashMap;
+import java.util.Map;
 import javax.ejb.EJB;
 import javax.ejb.Stateless;
 
@@ -107,6 +109,15 @@ public class InwardPaymentService {
         if (bill.getId() != null) {
             throw new InwardPaymentException("This refund bill is already saved.");
         }
+        // Lock the original before the refund bill is inserted: the insert takes
+        // a shared lock on the referenced row, so the other order can deadlock.
+        Bill freshOriginal = lockStoredBill(originalBill);
+        if (freshOriginal.isCancelled()) {
+            throw new InwardPaymentException("This bill has been cancelled and cannot be refunded.");
+        }
+        if (Math.abs(bill.getTotal()) - remainingRefundableAmount(freshOriginal) > 0.1) {
+            throw new InwardPaymentException("Check Refuning Amount");
+        }
         billFacade.createAndFlush(bill);
 
         BillItem item = new BillItem();
@@ -126,16 +137,70 @@ public class InwardPaymentService {
         fee.setFeeValue(0 - bill.getTotal());
         billFeeFacade.create(fee);
 
-        originalBill.setRefunded(true);
-        originalBill.setRefundedBill(bill);
-        billFacade.edit(originalBill);
+        freshOriginal.setRefunded(true);
+        freshOriginal.setRefundedBill(bill);
+        billFacade.edit(freshOriginal);
 
         List<Payment> payments = paymentService.createPayment(bill, paymentMethodData);
         if (payments == null || payments.isEmpty()) {
             throw new InwardPaymentException("No payment was recorded. Please check the payment details.");
         }
         paymentService.updateBalances(payments);
+        originalBill.setRefunded(true);
+        originalBill.setRefundedBill(bill);
         return bill;
+    }
+
+    /**
+     * Marks a saved bill as cancelled on a fresh, locked copy. The caller's copy
+     * can be older than the stored bill, so it is not saved. It only gets the
+     * same flags.
+     */
+    public void markBillCancelled(Bill originalBill, Bill cancelBill) {
+        Bill fresh = lockStoredBill(originalBill);
+        fresh.setCancelled(true);
+        fresh.setCancelledBill(storedBill(cancelBill));
+        billFacade.edit(fresh);
+        originalBill.setCancelled(true);
+        originalBill.setCancelledBill(cancelBill);
+    }
+
+    /**
+     * Same rule as {@link #markBillCancelled(Bill, Bill)}, for the refunded mark.
+     */
+    public void markBillRefunded(Bill originalBill, Bill refundBill) {
+        Bill fresh = lockStoredBill(originalBill);
+        fresh.setRefunded(true);
+        fresh.setRefundedBill(storedBill(refundBill));
+        billFacade.edit(fresh);
+        originalBill.setRefunded(true);
+        originalBill.setRefundedBill(refundBill);
+    }
+
+    private Bill lockStoredBill(Bill bill) {
+        Bill fresh = bill == null || bill.getId() == null ? null : billFacade.findWithLock(bill.getId());
+        if (fresh == null) {
+            throw new InwardPaymentException("The original bill was not found.");
+        }
+        return fresh;
+    }
+
+    /** The managed copy, so that the page's copy is not linked to a managed bill. */
+    private Bill storedBill(Bill bill) {
+        Bill stored = bill == null || bill.getId() == null ? null : billFacade.find(bill.getId());
+        if (stored == null) {
+            throw new InwardPaymentException("The cancellation or refund bill was not found.");
+        }
+        return stored;
+    }
+
+    private double remainingRefundableAmount(Bill originalBill) {
+        Map<String, Object> params = new HashMap<>();
+        params.put("origId", originalBill.getId());
+        double refundedSoFar = billFacade.findDoubleByJpql(
+                "select sum(b.netTotal) from Bill b where b.referenceBill.id=:origId "
+                + "and b.retired=false and b.cancelled=false", params, true);
+        return originalBill.getNetTotal() + refundedSoFar;
     }
 
     /**
