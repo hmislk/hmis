@@ -122,6 +122,8 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
     @Inject
     private OpdPreBillController opdPreBillController;
     @Inject
+    private PatientController patientController;
+    @Inject
     ItemMappingController itemMappingController;
     @Inject
     ItemController itemController;
@@ -1198,6 +1200,8 @@ public class OpdPreBillController implements Serializable, ControllerWithPatient
         patient = pt;
         paymentScheme = ps;
         opdPreBillController.setPatient(getPatient());
+        opdPreBillController.setPatientDetailsEditable(pt.getId() == null);
+        patientController.setQuickSearchPatientList(null);
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
 
