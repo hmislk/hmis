@@ -651,32 +651,16 @@ public class PatientReportBean {
     }
 
     /**
-     * Returns the investigation's organism comment item, creating it on first
-     * use (in the same way antibiotic items are created on demand).
+     * Returns the item that holds an organism comment on a report. Uses the
+     * investigation's own item when its format has one, otherwise a shared
+     * item. The investigation is never changed.
      */
     public InvestigationItem investigationItemForOrganismComment(Investigation i) {
         if (i == null) {
             return null;
         }
-        Map m = new HashMap();
-        String jpql = "select ii from InvestigationItem ii where ii.item=:i "
-                + " and ii.retired=false "
-                + " and ii.ixItemType=:iit ";
-        m.put("i", i);
-        m.put("iit", InvestigationItemType.OrganismComment);
-        InvestigationItem ii = getIiFacade().findFirstByJpql(jpql, m);
-        if (ii == null) {
-            ii = new InvestigationItem();
-            ii.setName("Comment");
-            ii.setItem(i);
-            ii.setIxItemType(InvestigationItemType.OrganismComment);
-            ii.setIxItemValueType(InvestigationItemValueType.Memo);
-            getIiFacade().create(ii);
-            if (i.getReportItems() != null) {
-                i.getReportItems().add(ii);
-            }
-        }
-        return ii;
+        return findOrCreateReportOnlyItem(i, "Comment", InvestigationItemType.OrganismComment,
+                InvestigationItemValueType.Memo, null);
     }
 
     @EJB
@@ -685,33 +669,57 @@ public class PatientReportBean {
     InvestigationItemFacade iiFacade;
 
     /**
-     * Looks up an existing {@link InvestigationItem} for an antibiotic under the given investigation,
-     * or creates a new one without mutating the shared investigation format (#25331).
+     * Returns the item that holds the result of an antibiotic on a report. Uses
+     * the investigation's own item when its format has one, otherwise a shared
+     * item. The investigation is never changed (#25331).
      *
      * @param a the antibiotic to find or create an item for
-     * @param i the investigation that the antibiotic belongs to
-     * @return the existing or newly created investigation item
+     * @param i the investigation of the report
+     * @return the existing or newly created item
      */
     public InvestigationItem investigationItemForAntibiotic(Antibiotic a, Investigation i) {
-        Map m = new HashMap();
-        String sql;
-        sql = "select ii from InvestigationItem ii where ii.item=:i "
-                + " and ii.name=:a "
-                + " and ii.retired=false "
-                + " and ii.ixItemType=:iit ";
-        m.put("i", i);
-        m.put("a", a.getName());
-        m.put("iit", InvestigationItemType.Antibiotic);
-        InvestigationItem ii = getIiFacade().findFirstByJpql(sql, m);
-        //// // System.out.println("-------");
+        return findOrCreateReportOnlyItem(i, a.getName(), InvestigationItemType.Antibiotic,
+                InvestigationItemValueType.Varchar, "90%");
+    }
 
+    /**
+     * Finds an item in the investigation's format, then a shared item, and
+     * creates the shared item on first use.
+     *
+     * A shared item has no investigation. Do not set one on a new item here:
+     * ReportItem.item cascades persist, so create() can then insert a copy of
+     * the investigation.
+     */
+    private InvestigationItem findOrCreateReportOnlyItem(Investigation i, String name,
+            InvestigationItemType type, InvestigationItemValueType valueType, String cssTop) {
+        boolean matchName = type == InvestigationItemType.Antibiotic;
+        String conditions = " and ii.retired=false "
+                + " and ii.ixItemType=:iit "
+                + (matchName ? " and ii.name=:n " : "")
+                + " order by ii.id";
+        Map<String, Object> m = new HashMap<>();
+        m.put("iit", type);
+        if (matchName) {
+            m.put("n", name);
+        }
+
+        if (i != null) {
+            Map<String, Object> ownItem = new HashMap<>(m);
+            ownItem.put("i", i);
+            InvestigationItem own = getIiFacade().findFirstByJpql(
+                    "select ii from InvestigationItem ii where ii.item=:i " + conditions, ownItem);
+            if (own != null) {
+                return own;
+            }
+        }
+        InvestigationItem ii = getIiFacade().findFirstByJpql(
+                "select ii from InvestigationItem ii where ii.item is null " + conditions, m);
         if (ii == null) {
             ii = new InvestigationItem();
-            ii.setName(a.getName());
-            ii.setItem(i);
-            ii.setIxItemType(InvestigationItemType.Antibiotic);
-            ii.setIxItemValueType(InvestigationItemValueType.Varchar);
-            ii.setCssTop("90%");
+            ii.setName(name);
+            ii.setIxItemType(type);
+            ii.setIxItemValueType(valueType);
+            ii.setCssTop(cssTop);
             getIiFacade().create(ii);
         }
         return ii;

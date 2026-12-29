@@ -640,34 +640,34 @@
                                     </div>
                                 </div>
 
-                                <p:dataTable id="tbl3" value="#{pharmacyController.departmentWiseBillList}"
+                                <p:dataTable id="tbl3" value="#{pharmacyController.stockTransferBillRows}"
                                              var="b"
                                              rowIndexVar="n"
                                              styleClass="table">
                                     <p:column headerText="Issue/Receive Department">
-                                        <h:outputText value="#{b.bill.toDepartment.name}"/>
+                                        <h:outputText value="#{b.toDepartmentName}"/>
                                     </p:column>
                                     <p:column headerText="Bill No" width="35mm">
-                                        <h:outputText value="#{b.billId}"/>
+                                        <h:outputText value="#{b.billDeptId}"/>
                                     </p:column>
                                     <p:column headerText="Date"  width="20mm">
-                                        <h:outputText value="#{b.createdDate}">
+                                        <h:outputText value="#{b.billCreatedAt}">
                                             <f:convertDateTime
                                                 pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
                                         </h:outputText>
                                     </p:column>
                                     <p:column headerText="Ref Bill No" width="35mm">
-                                        <h:outputText value="#{b.backwardReferenceBillId}"/>
+                                        <h:outputText value="#{b.refBillDeptId}"/>
                                     </p:column>
                                     <p:column headerText="Ref Bill Approved Date" width="20mm">
-                                        <h:outputText value="#{b.backwardReferenceBill.createdAt}">
+                                        <h:outputText value="#{b.refBillCreatedAt}">
                                             <f:convertDateTime
                                                 pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
                                         </h:outputText>
                                     </p:column>
                                     <p:column id="colBillTableCostValue" headerText="Cost Value" style="text-align: right;" width="25mm">
                                         <h:outputText
-                                            value="#{b.bill.billFinanceDetails.totalCostValue}">
+                                            value="#{b.totalCostValue}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                         <f:facet name="footer">
@@ -678,7 +678,7 @@
                                     </p:column>
                                     <p:column id="colBillTablePurchaseValue" headerText="Purchase Value" style="text-align: right;" width="25mm">
                                         <h:outputText
-                                            value="#{b.bill.billFinanceDetails.totalPurchaseValue}">
+                                            value="#{b.totalPurchaseValue}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                         <f:facet name="footer">
@@ -689,7 +689,7 @@
                                     </p:column>
                                     <p:column id="colBillTableRetailValue" headerText="Retail Value" style="text-align: right;" width="25mm">
                                         <h:outputText
-                                            value="#{b.bill.billFinanceDetails.totalRetailSaleValue}">
+                                            value="#{b.totalRetailSaleValue}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                         <f:facet name="footer">
@@ -700,10 +700,7 @@
                                     </p:column>
                                     <p:column headerText="Transaction Value" style="text-align: right;" width="25mm">
                                         <h:outputText
-                                            value="#{(b.bill.netTotal lt 0 and b.bill.billFinanceDetails.totalCostValue gt 0)
-                                                     or (b.bill.netTotal gt 0 and b.bill.billFinanceDetails.totalCostValue lt 0)
-                                                     ? (0 - b.bill.billFinanceDetails.totalCostValue)
-                                                     : b.bill.billFinanceDetails.totalCostValue}">
+                                            value="#{b.transactionValue}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                         <f:facet name="footer">
@@ -713,7 +710,7 @@
                                         </f:facet>
                                     </p:column>
                                     <p:column headerText="Net Total" style="text-align: right;" width="25mm">
-                                        <h:outputText value="#{b.bill.netTotal}">
+                                        <h:outputText value="#{b.netTotal}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputText>
                                         <f:facet name="footer">
