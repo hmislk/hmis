@@ -11,13 +11,11 @@ import java.io.Serializable;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.Map;
-import javax.persistence.Basic;
 import javax.persistence.CascadeType;
 import javax.persistence.Column;
 import javax.persistence.Entity;
 import javax.persistence.EnumType;
 import javax.persistence.Enumerated;
-import javax.persistence.FetchType;
 import javax.persistence.GeneratedValue;
 import javax.persistence.GenerationType;
 import javax.persistence.Id;
@@ -37,6 +35,7 @@ import org.joda.time.PeriodType;
  *
  * @author buddhika
  */
+// All simple fields of this class are loaded together with the patient. Do not set one to FetchType.LAZY.
 @Entity
 public class Patient implements Serializable, RetirableEntity {
 
@@ -74,7 +73,6 @@ public class Patient implements Serializable, RetirableEntity {
     
     private boolean blacklisted;
     @Lob
-    @Basic(fetch = FetchType.LAZY)
     private String reasonForBlacklist;
 
     @ManyToOne
@@ -98,7 +96,6 @@ public class Patient implements Serializable, RetirableEntity {
     private boolean editingMode;
     @Lob
     @Column(columnDefinition = "LONGBLOB")
-    @Basic(fetch = FetchType.LAZY)
     byte[] baImage;
     String fileName;
     String fileType;
