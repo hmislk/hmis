@@ -6826,13 +6826,39 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     /**
+     * Fixed part of the transfer request search query, without the optional
+     * filters and the ORDER BY clause.
+     * <p>
+     * The cancellation time and canceller come from the cancel bill through
+     * LEFT JOINs. A literal NULL as a constructor argument makes EclipseLink
+     * fail when it prepares the query, so none is used.
+     */
+    static String buildTransferRequestSearchJpql() {
+        // 8-param constructor: (billId, deptId, createdAt, fromDepartmentName,
+        // creatorName, cancelled, cancelledAt, cancellerName).
+        return "SELECT new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
+                + "b.id, b.deptId, b.createdAt, "
+                + "COALESCE(b.toDepartment.name, ''), "
+                + "COALESCE(creatorPerson.name, ''), "
+                + "b.cancelled, "
+                + "canBill.createdAt, COALESCE(canCreatorPerson.name, '')) "
+                + "FROM Bill b "
+                + "LEFT JOIN b.creater creater "
+                + "LEFT JOIN creater.webUserPerson creatorPerson "
+                + "LEFT JOIN b.cancelledBill canBill "
+                + "LEFT JOIN canBill.creater canCreator "
+                + "LEFT JOIN canCreator.webUserPerson canCreatorPerson "
+                + "WHERE b.billType = :bt "
+                + "AND b.createdAt BETWEEN :fd AND :td "
+                + "AND b.department = :dep "
+                + "AND b.retired = false";
+    }
+
+    /**
      * Fetches PharmacyTransferRequest bills as lightweight DTOs.
      * <p>
-     * Uses COALESCE on the creator name (nullable LEFT JOIN) so that bills
-     * whose creator has no linked Person record are still included.
-     * Cancellation date and canceller details are intentionally omitted from
-     * the list view to avoid multi-hop nullable LEFT JOINs; users can open the
-     * bill via the View action to see full cancellation information.
+     * Uses COALESCE on the creator and canceller names (nullable LEFT JOINs) so
+     * that bills without a linked Person record are still included.
      *
      * @param maxResult maximum rows to return; 0 or negative means unlimited
      */
@@ -6844,22 +6870,7 @@ public class PharmacyBillSearch implements Serializable {
         m.put("td", searchController.getToDate());
         m.put("dep", sessionController.getLoggedUser().getDepartment());
 
-        // 8-param constructor: (billId, deptId, createdAt, fromDepartmentName,
-        // creatorName, cancelled, cancelledAt, cancellerName).
-        // NULL literal for cancelledAt; '' for cancellerName — list view shows
-        // only the cancelled badge; full details available via View action.
-        String sql = "SELECT new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
-                + "b.id, b.deptId, b.createdAt, "
-                + "COALESCE(b.toDepartment.name, ''), "
-                + "COALESCE(creatorPerson.name, ''), "
-                + "b.cancelled, NULL, '') "
-                + "FROM Bill b "
-                + "LEFT JOIN b.creater creater "
-                + "LEFT JOIN creater.webUserPerson creatorPerson "
-                + "WHERE b.billType = :bt "
-                + "AND b.createdAt BETWEEN :fd AND :td "
-                + "AND b.department = :dep "
-                + "AND b.retired = false";
+        String sql = buildTransferRequestSearchJpql();
 
         if (searchController.getSearchKeyword().getBillNo() != null
                 && !searchController.getSearchKeyword().getBillNo().trim().isEmpty()) {
