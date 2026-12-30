@@ -20,6 +20,7 @@ import com.divudi.core.entity.cashTransaction.Drawer;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.core.facade.DrawerFacade;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.ejb.BillNumberGenerator;
 import org.junit.jupiter.api.AfterEach;
@@ -45,34 +46,47 @@ class ChannelAgentPaymentRecordTest {
     /** What was saved or changed, in order. */
     private final List<String> steps = new ArrayList<>();
     private final List<Payment> payments = new ArrayList<>();
+    /** The copy of the drawer which the session keeps. */
     private final Drawer drawer = new Drawer();
+    /** The drawer as the database has it. */
+    private final Drawer storedDrawer = new Drawer();
+    private Drawer sessionDrawer = drawer;
+    private boolean drawerManagement = true;
     private ChannelStaffPaymentBillController controller;
 
     @BeforeEach
     void oneUnpaidAgencyFee() throws Exception {
         faces.install();
-        BillFee fee = new BillFee();
-        fee.setFeeValue(500.0);
+        drawer.setId(1L);
+        storedDrawer.setId(1L);
 
         controller = new ChannelStaffPaymentBillController();
-        controller.setPayingBillFees(new ArrayList<>(Collections.singletonList(fee)));
-        controller.setDueBillFees(new ArrayList<>(Collections.singletonList(fee)));
+        selectUnpaidFee();
+        controller.drawerFacade = new DrawerFacade() {
+            @Override
+            public Drawer findWithoutCache(Object id) {
+                return storedDrawer;
+            }
+        };
         controller.configOptionApplicationController = new ConfigOptionApplicationController() {
             @Override
             public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
-                return defaultValue;
+                return drawerManagement;
             }
         };
         controller.financialTransactionController = new FinancialTransactionController() {
             @Override
             public Drawer getLoggedUserDrawer() {
-                return drawer;
+                return sessionDrawer;
             }
         };
         controller.drawerController = new DrawerController() {
             @Override
             public void updateDrawerForOuts(Payment payment) {
                 steps.add("drawer");
+                if (payment.getPaymentMethod() == PaymentMethod.Cash && storedDrawer.getCashInHandValue() != null) {
+                    storedDrawer.setCashInHandValue(storedDrawer.getCashInHandValue() + payment.getPaidValue());
+                }
             }
         };
         controller.setSessionController(new SessionController() {
@@ -147,7 +161,7 @@ class ChannelAgentPaymentRecordTest {
 
     @Test
     void cashPaymentRecordsOnePaymentAndUpdatesTheDrawer() {
-        drawer.setCashInHandValue(500.0);
+        cashInDrawer(500.0);
 
         pay(PaymentMethod.Cash);
 
@@ -157,22 +171,78 @@ class ChannelAgentPaymentRecordTest {
 
     @Test
     void shortDrawerSavesNothing() {
-        drawer.setCashInHandValue(499.0);
+        cashInDrawer(499.0);
 
         pay(PaymentMethod.Cash);
 
-        assertEquals(Collections.emptyList(), steps);
-        assertTrue(faces.messages.contains("Not enough cash in your drawer to make this payment"));
+        assertRefused();
     }
 
     @Test
     void cardPaymentIsRecordedWithoutTheCashCheck() {
-        drawer.setCashInHandValue(0.0);
+        cashInDrawer(0.0);
 
         pay(PaymentMethod.Card);
 
         assertEquals(Arrays.asList("bill", "payment", "drawer", "item"), steps);
         assertPayment(PaymentMethod.Card);
+    }
+
+    @Test
+    void secondCashPaymentSeesTheFirst() {
+        cashInDrawer(500.0);
+        pay(PaymentMethod.Cash);
+        steps.clear();
+
+        selectUnpaidFee();
+        pay(PaymentMethod.Cash);
+
+        assertEquals(500.0, drawer.getCashInHandValue().doubleValue(), "The session copy is still the old one");
+        assertRefused();
+    }
+
+    @Test
+    void drawerWithNoCashValueHasNoCash() {
+        pay(PaymentMethod.Cash);
+
+        assertRefused();
+    }
+
+    @Test
+    void noDrawerHasNoCash() {
+        sessionDrawer = null;
+
+        pay(PaymentMethod.Cash);
+
+        assertRefused();
+    }
+
+    @Test
+    void noDrawerIsNotReadWhenDrawerManagementIsOff() {
+        sessionDrawer = null;
+        drawerManagement = false;
+
+        pay(PaymentMethod.Cash);
+
+        assertEquals(Arrays.asList("bill", "payment", "drawer", "item"), steps);
+        assertPayment(PaymentMethod.Cash);
+    }
+
+    private void selectUnpaidFee() {
+        BillFee fee = new BillFee();
+        fee.setFeeValue(500.0);
+        controller.setPayingBillFees(new ArrayList<>(Collections.singletonList(fee)));
+        controller.setDueBillFees(new ArrayList<>(Collections.singletonList(fee)));
+    }
+
+    private void cashInDrawer(double value) {
+        drawer.setCashInHandValue(value);
+        storedDrawer.setCashInHandValue(value);
+    }
+
+    private void assertRefused() {
+        assertEquals(Collections.emptyList(), steps);
+        assertTrue(faces.messages.contains("Not enough cash in your drawer to make this payment"));
     }
 
     private void pay(PaymentMethod method) {
