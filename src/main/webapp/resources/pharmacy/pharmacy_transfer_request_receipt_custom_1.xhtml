@@ -53,13 +53,13 @@
                     <tr style="line-height: 10px">
                         <td>Req By</td>
                         <td>:</td>
-                        <td><h:outputText value="#{cc.attrs.bill.creater.name}" /></td>
+                        <td><h:outputText value="#{transferRequestController.findRequestOriginBill(cc.attrs.bill).creater.name}" /></td>
                     </tr>
                     <tr style="line-height: 10px">
                         <td>Req Date/Time</td>
                         <td>:</td>
                         <td>
-                            <h:outputText value="#{cc.attrs.bill.createdAt}">
+                            <h:outputText value="#{transferRequestController.findRequestOriginBill(cc.attrs.bill).createdAt}">
                                 <f:convertDateTime pattern="dd/MMM/yyyy HH:mm" />
                             </h:outputText>
                         </td>

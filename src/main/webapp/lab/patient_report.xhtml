@@ -820,7 +820,7 @@
                                         <p:autoComplete 
                                             id="refIns" 
                                             forceSelection="true" 
-                                            readonly="#{patientReportController.currentPatientReport.approved}"
+                                            readonly="#{patientReportController.currentPatientReport.approved or patientReportController.currentPatientReport.patientInvestigation.billItem.bill eq null}"
                                             value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.referenceInstitution}"
                                             completeMethod="#{institutionController.completeIns}"
                                             var="ri" 
@@ -839,7 +839,7 @@
                                             <p:autoComplete 
                                                 forceSelection="true" 
                                                 id="cmbDoc" 
-                                                readonly="#{patientReportController.currentPatientReport.approved}"
+                                                readonly="#{patientReportController.currentPatientReport.approved or patientReportController.currentPatientReport.patientInvestigation.billItem.bill eq null}"
                                                 value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.referredBy}" 
                                                 completeMethod="#{doctorController.completeDoctor}" var="ix" 
                                                 itemLabel="#{ix.person.nameWithTitle}" 
@@ -859,8 +859,9 @@
                                                 id="btnAddNewDoc" 
                                                 rendered="#{webUserController.hasPrivilege('OpdAddNewRefferalDoctor')}"
                                                 value="Add" 
-                                                class="ui-button-warning"
-                                                icon="fa fa-user-md"
+                                                styleClass="ui-button-success"
+                                                icon="fas fa-user-md"
+                                                title="Add a new referring doctor"
                                                 oncomplete="PF('dlg').show();" 
                                                 actionListener="#{doctorController.prepareAdd}" 
                                                 process="btnAddNewDoc" 
@@ -897,7 +898,11 @@
                                                         value="Add New"
                                                         ajax="false"
                                                         process="btnDocSave panDoc" 
-                                                        update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}" styleClass="buttons" oncomplete="dlg.hide();">
+                                                        update="msg panDoc cmbDoc :#{p:resolveFirstComponentWithId('cmbDoc',view).clientId}" actionListener="#{doctorController.saveSelected()}"
+                                                        styleClass="ui-button-success"
+                                                        icon="fas fa-save"
+                                                        title="Save the new doctor"
+                                                        oncomplete="dlg.hide();">
                                                     </p:commandButton>
                                                 </div>
                                             </p:dialog>
@@ -907,7 +912,7 @@
                                         <p:calendar 
                                             value="#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.createdAt}" 
                                             class="w-100" 
-                                            readonly="#{patientReportController.currentPatientReport.approved}"
+                                            readonly="#{patientReportController.currentPatientReport.approved or patientReportController.currentPatientReport.patientInvestigation.billItem.bill eq null}"
                                             inputStyleClass="form-control"
                                             pattern="#{sessionController.applicationPreference.longDateTimeFormat}" >
                                         </p:calendar>

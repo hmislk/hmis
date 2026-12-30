@@ -48,4 +48,20 @@ class CashTenderCheckTest {
         assertFalse(CashTenderCheck.isTenderEnough(Double.NaN, 124.80));
         assertTrue(CashTenderCheck.isTenderEnough(Double.POSITIVE_INFINITY, 124.80));
     }
+
+    @Test
+    public void floatingPointNoiseIsZeroAmount() {
+        double net = 41.60 + 41.60 + 41.60;
+        assertTrue(CashTenderCheck.isZeroAmount(124.80 - net));
+        assertTrue(CashTenderCheck.isZeroAmount(net - 124.80));
+        assertTrue(CashTenderCheck.isZeroAmount(0.0));
+        assertTrue(CashTenderCheck.isZeroAmount(-0.0));
+    }
+
+    @Test
+    public void oneCentEitherSideIsNotZeroAmount() {
+        assertFalse(CashTenderCheck.isZeroAmount(124.81 - 124.80));
+        assertFalse(CashTenderCheck.isZeroAmount(124.79 - 124.80));
+        assertFalse(CashTenderCheck.isZeroAmount(Double.NaN));
+    }
 }

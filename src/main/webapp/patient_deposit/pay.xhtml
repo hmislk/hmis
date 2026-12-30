@@ -4,6 +4,7 @@
                 template="/patient_deposit/index.xhtml"
                 xmlns:h="http://xmlns.jcp.org/jsf/html"
                 xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns:pt="http://xmlns.jcp.org/jsf/passthrough"
                 xmlns="http://www.w3.org/1999/xhtml"
                 xmlns:c="http://java.sun.com/jsp/jstl/core"
                 xmlns:p="http://primefaces.org/ui"
@@ -13,10 +14,12 @@
                 xmlns:prints="http://xmlns.jcp.org/jsf/composite/ezcomp/prints">
 
     <ui:define name="subcontent">
+        <!-- The page checks its patient. -->
+        <f:view beforePhase="#{patientDepositController.checkPatientOfDepositPage}" />
 
 
         <h:panelGroup rendered="#{!patientController.printPreview}" >
-            <h:form  >
+            <h:form pt:autocomplete="off">
                 <p:growl ></p:growl>
                 <p:panel>
                     <f:facet name="header">
@@ -41,7 +44,7 @@
                                     icon="fas fa-plus" 
                                     class="mx-2"
                                     value="Clear for New Deposit"
-                                    ajax="false"
+                                    process="@this"
                                     immediate="true"
                                     action="/patient_deposit/pay?faces-redirect=true"
                                     actionListener="#{patientDepositController.clearDataForPatientDeposit()}" >
@@ -121,9 +124,9 @@
                                                     id="btnAddNewPatient"
                                                     icon="fa fa-plus-circle"
                                                     title="Add New Patient"
-                                                    action="#{patientController.quickSearchNewPatient(patientDepositController)}"
+                                                    action="#{patientDepositController.addNewPatient()}"
                                                     process="btnAddNewPatient"
-                                                    update="ptImp selectPatient editPatient viewPatient"
+                                                    update="ptImp selectPatient editPatient viewPatient details"
                                                     styleClass="btn-sm mx-1"/>
                                             </h:panelGroup>
                                         </h:panelGroup>
@@ -507,7 +510,7 @@
         </h:panelGroup>
 
         <h:panelGroup rendered="#{patientController.printPreview}">
-            <h:form >
+            <h:form pt:autocomplete="off">
                 <p:panel>
 
                     <f:facet name="header">

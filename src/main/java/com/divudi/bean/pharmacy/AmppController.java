@@ -75,6 +75,8 @@ public class AmppController implements Serializable {
     // Audit-related injections
     @Inject
     private AuditService auditService;
+    @Inject
+    private AmpController ampController;
     @EJB
     private AuditEventFacade auditEventFacade;
     @Inject
@@ -324,41 +326,86 @@ public class AmppController implements Serializable {
     }
 
     // Toggle Status Methods
-    public void toggleAmppStatus() {
-        if (current == null || current.getId() == null) {
-            JsfUtil.addErrorMessage("Please select an AMPP to change status");
+    /**
+     * The Activate / Deactivate button. Activation happens at once. For
+     * deactivation the stock of the AMP (stock is held per AMP, not per pack) is read
+     * now and the page opens a dialog that shows it (#27357).
+     *
+     * @param shownItemId the item that the page shows
+     * @param shownInactive the status that the page shows. An old page must not
+     * do the opposite of its button.
+     */
+    public void onToggleStatusClick(String shownItemId, String shownInactive) {
+        Ampp item = current;
+        if (!mayChangeStatus(item, shownItemId, shownInactive)) {
             return;
         }
-
-        // Capture before state for audit
-        Map<String, Object> beforeData = createAuditMap(current);
-
-        boolean wasInactive = current.isInactive();
-
-        if (wasInactive) {
-            // Reactivate AMPP
-            current.setInactive(false);
-            JsfUtil.addSuccessMessage("AMPP Activated Successfully");
-        } else {
-            // Deactivate AMPP
-            current.setInactive(true);
-            JsfUtil.addSuccessMessage("AMPP Deactivated Successfully");
+        if (item.isInactive()) {
+            saveStatus(item, false);
+            return;
         }
+        openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(),
+                item.getAmp() == null ? Double.valueOf(0) : ampController.stockForDialog(item.getAmp())));
+    }
 
-        getFacade().edit(current);
+    /** Refuses an old page or dialog, a retired item, and an item that is open for editing. */
+    private boolean mayChangeStatus(Ampp item, String shownItemId, String shownInactive) {
+        if (item == null || item.isRetired()
+                || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, shownInactive)) {
+            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+            return false;
+        }
+        if (editable) {
+            JsfUtil.addErrorMessage("The item is open for editing. Save or cancel first. Nothing was done.");
+            return false;
+        }
+        return true;
+    }
+
+    void openDeactivationDialog(DeactivationQuestion question) {
+        FacesContext.getCurrentInstance().getExternalContext().getRequestMap()
+                .put(DeactivationQuestion.REQUEST_KEY, question);
+        org.primefaces.PrimeFaces.current().ajax().addCallbackParam("confirmDeactivate", true);
+    }
+
+    /**
+     * Yes on the deactivation dialog. Only ever deactivates, and only the item
+     * that this dialog shows, so a second click cannot activate it again.
+     */
+    public void confirmDeactivate(String shownItemId) {
+        Ampp item = current;
+        if (!mayChangeStatus(item, shownItemId, "false")) {
+            return;
+        }
+        saveStatus(item, true);
+    }
+
+    /**
+     * Saves the status of this item, with audit logging. It does not read
+     * {@link #current}: another tab can change that at any time.
+     */
+    void saveStatus(Ampp item, boolean inactive) {
+        // Capture before state for audit
+        Map<String, Object> beforeData = createAuditMap(item);
+
+        item.setInactive(inactive);
+        JsfUtil.addSuccessMessage(inactive ? "AMPP Deactivated Successfully" : "AMPP Activated Successfully");
+
+        getFacade().edit(item);
 
         // Capture after state for audit
-        Map<String, Object> afterData = createAuditMap(current);
-        String action = wasInactive ? "Activate AMPP" : "Deactivate AMPP";
+        Map<String, Object> afterData = createAuditMap(item);
+        String action = inactive ? "Deactivate AMPP" : "Activate AMPP";
 
         // Log audit event
         auditService.logAudit(beforeData, afterData,
                 getSessionController().getLoggedUser(),
-                "Ampp", action, current.getId());
+                "Ampp", action, item.getId());
 
         // Update DTO to reflect new status
-        if (selectedAmppDto != null) {
-            selectedAmppDto.setInactive(current.isInactive());
+        AmppDto dto = selectedAmppDto;
+        if (dto != null && item.getId().equals(dto.getId())) {
+            dto.setInactive(item.isInactive());
         }
 
         // Refresh data to reflect changes
