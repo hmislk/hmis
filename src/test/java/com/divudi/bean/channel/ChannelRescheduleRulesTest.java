@@ -306,4 +306,28 @@ class ChannelRescheduleRulesTest {
         bill.setSingleBillSession(ofAnotherItem);
         org.junit.jupiter.api.Assertions.assertSame(own, item.getBillSession());
     }
+
+    /** The receipts read the start time, the room and the doctor from the service session (#27095). */
+    @Test
+    void aMovedBookingBelongsToTheServiceSessionOfTheNewSession() {
+        com.divudi.core.entity.ServiceSession oldService = new com.divudi.core.entity.ServiceSession();
+        com.divudi.core.entity.ServiceSession newService = new com.divudi.core.entity.ServiceSession();
+        com.divudi.core.entity.channel.SessionInstance target = new com.divudi.core.entity.channel.SessionInstance();
+        BillSession oldBs = new BillSession();
+        oldBs.setServiceSession(oldService);
+        BillSession moved = new BillSession();
+        moved.copy(oldBs);
+        assertSame(oldService, moved.getServiceSession());
+
+        ChannelRescheduleRules.useServiceSessionOf(moved, target);
+        assertSame(oldService, moved.getServiceSession());
+
+        target.setOriginatingSession(newService);
+        ChannelRescheduleRules.useServiceSessionOf(moved, target);
+        assertSame(newService, moved.getServiceSession());
+        assertSame(oldService, oldBs.getServiceSession());
+        ChannelRescheduleRules.useServiceSessionOf(null, target);
+        ChannelRescheduleRules.useServiceSessionOf(moved, null);
+        assertSame(newService, moved.getServiceSession());
+    }
 }

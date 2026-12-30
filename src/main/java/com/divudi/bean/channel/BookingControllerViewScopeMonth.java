@@ -3181,12 +3181,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 break; // No need to continue checking if alreadyExists is true
             }
 
-            for (BillItem bi : bs.getBill().getBillItems()) {
-                if (bi != null && bi.getBillSession() != null && serealNo == bi.getBillSession().getSerialNo()) {
-                    alreadyExists = true;
-                    JsfUtil.addErrorMessage("This Number Is Already Exist");
-                    break; // No need to continue checking if alreadyExists is true
-                }
+            // the number of this row, not of the bill item: a moved booking has its item in another session (#27095)
+            if (serealNo == bs.getSerialNo()) {
+                JsfUtil.addErrorMessage("This Number Is Already Exist");
+                return true;
             }
         }
 
@@ -3229,25 +3227,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     }
 
     public boolean billSessionErrorPresent() {
-        boolean flag = false;
         if (billSessions != null && getSelectedBillSession() != null) {
             for (BillSession bs : billSessions) {
-                if (!bs.equals(selectedBillSession)) {
-                    List<BillItem> billItems = bs.getBill().getBillItems();
-                    if (billItems != null) {
-                        for (BillItem bi : billItems) {
-                            BillSession selectedBillSession = bi.getBillSession();
-                            if (selectedBillSession != null && serealNo == selectedBillSession.getSerialNo()) {
-                                JsfUtil.addErrorMessage("This Number Is Already Exist");
-                                flag = true;
-                                break; // No need to continue checking if flag is already true
-                            }
-                        }
-                    }
+                if (!bs.equals(selectedBillSession) && serealNo == bs.getSerialNo()) {
+                    JsfUtil.addErrorMessage("This Number Is Already Exist");
+                    return true;
                 }
             }
         }
-        return flag;
+        return false;
     }
 
     public double getAbsentCount() {

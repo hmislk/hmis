@@ -15,6 +15,7 @@ import com.divudi.core.entity.BillSession;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.OnlineBooking;
 import com.divudi.core.entity.PaymentScheme;
+import com.divudi.core.entity.channel.SessionInstance;
 
 /**
  * Pure rules for a staff reschedule of a channel booking. An eChannelling (agent API)
@@ -258,5 +259,16 @@ public final class ChannelRescheduleRules {
             return;
         }
         bill.setSingleBillSession(newSession);
+    }
+
+    /**
+     * A moved booking belongs to the service session of its new session instance. An instance
+     * without one does not remove the value that the booking has. (#27095)
+     */
+    public static void useServiceSessionOf(BillSession movedSession, SessionInstance target) {
+        if (movedSession == null || target == null || target.getOriginatingSession() == null) {
+            return;
+        }
+        movedSession.setServiceSession(target.getOriginatingSession());
     }
 }

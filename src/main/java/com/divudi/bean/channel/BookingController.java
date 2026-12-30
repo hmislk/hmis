@@ -870,6 +870,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         newBillSession.setSessionDate(getSelectedSessionInstanceForRechedule().getSessionDate());
         newBillSession.setSessionTime(getSelectedSessionInstanceForRechedule().getSessionTime());
         newBillSession.setStaff(getSelectedSessionInstanceForRechedule().getStaff());
+        // the receipts read the start time, the room and the doctor from here (#27095)
+        ChannelRescheduleRules.useServiceSessionOf(newBillSession, getSelectedSessionInstanceForRechedule());
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
