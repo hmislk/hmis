@@ -1398,8 +1398,15 @@ public class PharmacyBillSearch implements Serializable {
         getBillFacade().edit(bill);
 
         // Last step: a cancellation that failed above must not look completed.
+        // Here the stock is back and the bill is linked to its cancellation, so a failure
+        // of this save must not tell the user that the cancellation failed. The reports
+        // use the link, not this flag.
         c.setCompleted(true);
-        getBillFacade().edit(c);
+        try {
+            getBillFacade().edit(c);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "The completed flag of cancellation bill " + c.getId() + " was not saved", e);
+        }
     }
 
     private CancelledBill createCancelledBillInstance(Bill b) {
