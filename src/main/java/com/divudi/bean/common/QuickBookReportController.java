@@ -2127,11 +2127,15 @@ public class QuickBookReportController implements Serializable {
                 + " and bi.bill.retired = false "
                 + " and bi.retired = false "
                 + " and bf.retired = false "
-                + " and bf.fee.feeType = :ft "
-                + " and bi.bill.paymentMethod != :pmCredit ";
+                + " and bf.fee.feeType = :ft ";
 
         temMap.put("ft", FeeType.Staff);
-        temMap.put("pmCredit", PaymentMethod.Credit);
+
+        // Same payment method filter as the item lines, for every bill class
+        if (paymentMethods != null && !paymentMethods.isEmpty()) {
+            jpql += " and bi.bill.paymentMethod in :pms ";
+            temMap.put("pms", paymentMethods);
+        }
 
         if (institution != null) {
             jpql += " and bi.bill.department.institution = :ins ";
@@ -2339,7 +2343,7 @@ public class QuickBookReportController implements Serializable {
     public List<QuickBookFormat> createInwardCollection(Date fd, Date td) {
 
         List<QuickBookFormat> qbfs = new ArrayList<>();
-        List<Object[]> list = getBillBeanController().calInwardPaymentTotal(fd, td, getInstitution());
+        List<Object[]> list = fetchInwardCollectionTotals(fd, td);
 
         for (Object[] obj : list) {
             AdmissionType admissionType = (AdmissionType) obj[0];
@@ -2374,6 +2378,58 @@ public class QuickBookReportController implements Serializable {
             }
         }
         return qbfs;
+    }
+
+    /**
+     * Inward collection by admission type and payment method. Inward deposits
+     * are left out because {@link #createPatientDepositSection} reports them.
+     * The excluded bills are exactly those that section sums: the same bill
+     * types and, when an institution is selected, the same institution of the
+     * bill's department. Bills with no atomic bill type stay here.
+     */
+    private List<Object[]> fetchInwardCollectionTotals(Date fd, Date td) {
+        Map<String, Object> m = new HashMap<>();
+        String jpql = "select b.patientEncounter.admissionType,"
+                + " b.patientEncounter.paymentMethod,"
+                + " sum(b.netTotal)"
+                + " from Bill b"
+                + " left join b.department d"
+                + " left join d.institution di"
+                + " where b.retired = false"
+                + " and b.billType = :bTp"
+                + " and b.institution = :ins"
+                + " and b.createdAt between :fd and :td"
+                + " and (b.billTypeAtomic is null"
+                + " or b.billTypeAtomic not in :btas"
+                + " or di.id is null"
+                + " or di.id <> :insId)";
+        if (department != null) {
+            jpql += " and b.department = :dep";
+            m.put("dep", department);
+        }
+        if (site != null) {
+            jpql += " and d.site = :site";
+            m.put("site", site);
+        }
+        jpql += " group by b.patientEncounter.admissionType,"
+                + " b.patientEncounter.paymentMethod"
+                + " order by b.patientEncounter.admissionType.name,"
+                + " b.patientEncounter.paymentMethod";
+        m.put("bTp", BillType.InwardPaymentBill);
+        m.put("ins", institution);
+        m.put("insId", institution == null ? null : institution.getId());
+        m.put("btas", inwardDepositBillTypes());
+        m.put("fd", fd);
+        m.put("td", td);
+        return getBillFacade().findAggregates(jpql, m, TemporalType.TIMESTAMP);
+    }
+
+    private static List<BillTypeAtomic> inwardDepositBillTypes() {
+        return new ArrayList<>(Arrays.asList(
+                BillTypeAtomic.INWARD_DEPOSIT,
+                BillTypeAtomic.INWARD_DEPOSIT_CANCELLATION,
+                BillTypeAtomic.INWARD_DEPOSIT_REFUND,
+                BillTypeAtomic.INWARD_DEPOSIT_REFUND_CANCELLATION));
     }
 
     public List<QuickBookFormat> createAgencyAndCollectionCenterTotal(Date fd, Date td) {
@@ -2432,11 +2488,7 @@ public class QuickBookReportController implements Serializable {
         List<QuickBookFormat> qbfs = new ArrayList<>();
 
         // --- Inward Deposit Collection: sum netTotal of INWARD_DEPOSIT and related bills ---
-        List<BillTypeAtomic> inwardDepositCollectionBtas = new ArrayList<>();
-        inwardDepositCollectionBtas.add(BillTypeAtomic.INWARD_DEPOSIT);
-        inwardDepositCollectionBtas.add(BillTypeAtomic.INWARD_DEPOSIT_CANCELLATION);
-        inwardDepositCollectionBtas.add(BillTypeAtomic.INWARD_DEPOSIT_REFUND);
-        inwardDepositCollectionBtas.add(BillTypeAtomic.INWARD_DEPOSIT_REFUND_CANCELLATION);
+        List<BillTypeAtomic> inwardDepositCollectionBtas = inwardDepositBillTypes();
 
         Map<String, Object> inwardDepositCollectionMap = new HashMap<>();
         String inwardDepositCollectionJpql = "select sum(b.netTotal) from Bill b"
