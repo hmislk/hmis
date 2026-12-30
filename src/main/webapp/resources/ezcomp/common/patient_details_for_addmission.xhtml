@@ -174,29 +174,43 @@
                                                     autocomplete="off" 
                                                     id="year" 
                                                     placeholder="Years"
-
+                                                    maxlength="3"
+                                                    converterMessage="Years must be 0 to 130"
+                                                    validatorMessage="Years must be 0 to 130"
                                                     value="#{cc.attrs.controller.patient.person.ageYearsComponent}"
                                                     class="form-control">
-                                                    <f:ajax event="blur" execute="@this" render="dpDob" />
+                                                    <f:validateLongRange minimum="0" maximum="130" />
+                                                    <f:ajax event="blur" execute="@this" render="@this dpDob" />
                                                 </p:inputText>
+                                                <p:keyFilter for="year" mask="pint" />
                                             </div>
                                             <div class="col-md-2">
                                                 <p:inputText
 
                                                     autocomplete="off" id="month" placeholder="Months"
+                                                    maxlength="2"
+                                                    converterMessage="Months must be 0 to 11"
+                                                    validatorMessage="Months must be 0 to 11"
                                                     value="#{cc.attrs.controller.patient.person.ageMonthsComponent}"
                                                     class="form-control">
-                                                    <f:ajax event="blur" execute="@this"  render="dpDob"  />
+                                                    <f:validateLongRange minimum="0" maximum="11" />
+                                                    <f:ajax event="blur" execute="@this"  render="@this dpDob"  />
                                                 </p:inputText>
+                                                <p:keyFilter for="month" mask="pint" />
                                             </div>
                                             <div class="col-md-2">
                                                 <p:inputText 
 
                                                     autocomplete="off" id="day" placeholder="Days"
+                                                    maxlength="2"
+                                                    converterMessage="Days must be 0 to 30"
+                                                    validatorMessage="Days must be 0 to 30"
                                                     value="#{cc.attrs.controller.patient.person.ageDaysComponent}"
                                                     class="form-control">
-                                                    <f:ajax event="blur" execute="@this"  render="dpDob" />
+                                                    <f:validateLongRange minimum="0" maximum="30" />
+                                                    <f:ajax event="blur" execute="@this"  render="@this dpDob" />
                                                 </p:inputText>
+                                                <p:keyFilter for="day" mask="pint" />
                                             </div>
                                             <div class="col-md-6">
                                                 <p:datePicker 
