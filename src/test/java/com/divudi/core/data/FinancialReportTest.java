@@ -225,7 +225,7 @@ class FinancialReportTest {
                     assertEquals(0, r.getNetCashTotal(), label);
                     assertEquals(0, r.getNetCreditCardTotal(), label);
                     assertEquals(0, r.getNetOtherNonCreditTotal(), label);
-                    assertEquals(r.getShiftStartFunds() + r.getFloatReceived() - r.getFloatHandover(),
+                    assertEquals(r.getShiftStartFunds() + r.getFloatReceived() + r.getFloatHandover(),
                             r.getTotal(), label);
                 }
             }
@@ -261,6 +261,65 @@ class FinancialReportTest {
 
                 assertTrue(counting <= 1, method + " " + type);
             }
+        }
+    }
+
+    private static double total(PaymentMethod method, Object... typesAndValues) {
+        AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+        for (int i = 0; i < typesAndValues.length; i += 2) {
+            one.addOrUpdateAtomicRecord((BillTypeAtomic) typesAndValues[i], method, (Integer) typesAndValues[i + 1]);
+        }
+        return new FinancialReport(one).getTotal();
+    }
+
+    @Test
+    void totalAddsTheSignedFloatAndBankRows() {
+        Object[][] typesWithStoredSign = {
+            {BillTypeAtomic.FUND_SHIFT_START_BILL, 500},
+            {BillTypeAtomic.FUND_TRANSFER_BILL, -500},
+            {BillTypeAtomic.FUND_TRANSFER_BILL_CANCELLED, 500},
+            {BillTypeAtomic.FUND_TRANSFER_BILL_DECLINED, 500},
+            {BillTypeAtomic.FUND_TRANSFER_RECEIVED_BILL, 500},
+            {BillTypeAtomic.FUND_TRANSFER_RECEIVED_BILL, -500},
+            {BillTypeAtomic.FUND_SHIFT_SHORTAGE_BILL, -500},
+            {BillTypeAtomic.FUND_SHIFT_SHORTAGE_BILL_CANCELLED, 500},
+            {BillTypeAtomic.FUND_SHIFT_SHORTAGE_SETTLEMENT_BILL, 500},
+            {BillTypeAtomic.FUND_DEPOSIT_BILL, -500},
+            {BillTypeAtomic.FUND_WITHDRAWAL_BILL, 500}};
+
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            for (Object[] row : typesWithStoredSign) {
+                assertEquals((double) (Integer) row[1], total(method, row), method + " " + row[0] + " " + row[1]);
+            }
+        }
+    }
+
+    @Test
+    void theShiftEndRowIsTakenOff() {
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            assertEquals(-500, total(method, BillTypeAtomic.FUND_SHIFT_END_BILL, 500), method.name());
+        }
+    }
+
+    @Test
+    void aFloatEntryAndItsReversalLeaveTotalUnchanged() {
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            assertEquals(0, total(method, BillTypeAtomic.FUND_TRANSFER_BILL, -500,
+                    BillTypeAtomic.FUND_TRANSFER_BILL_CANCELLED, 500), method.name());
+            assertEquals(0, total(method, BillTypeAtomic.FUND_TRANSFER_BILL, -500,
+                    BillTypeAtomic.FUND_TRANSFER_BILL_DECLINED, 500), method.name());
+            assertEquals(0, total(method, BillTypeAtomic.FUND_SHIFT_SHORTAGE_BILL, -500,
+                    BillTypeAtomic.FUND_SHIFT_SHORTAGE_BILL_CANCELLED, 500), method.name());
+            assertEquals(0, total(method, BillTypeAtomic.FUND_SHIFT_SHORTAGE_BILL, -500,
+                    BillTypeAtomic.FUND_SHIFT_SHORTAGE_SETTLEMENT_BILL, 500), method.name());
+        }
+    }
+
+    @Test
+    void aSaleAndATransferOut() {
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            assertEquals(700, total(method, BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, 1000,
+                    BillTypeAtomic.FUND_TRANSFER_BILL, -300), method.name());
         }
     }
 

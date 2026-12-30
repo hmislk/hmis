@@ -228,15 +228,14 @@ public class FinancialReport {
 
         total += netVoucherTotal;
 
-        // Adjust float and handover transactions
+        // Float and bank rows are signed; Total adds them
         total += floatReceived;
 
-        total -= floatHandover;
+        total += floatHandover;
 
         total -= shiftEndFunds;
 
-        // Adjust bank transactions
-        total += bankWithdrawals - bankDeposits;
+        total += bankWithdrawals + bankDeposits;
 
     }
 
