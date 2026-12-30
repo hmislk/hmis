@@ -77,7 +77,7 @@ class FinancialReportTest {
 
     @Test
     void aSaleAndARefund() {
-        cash(BillTypeAtomic.OPD_BILL_WITH_PAYMENT, 1000);
+        cash(BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, 1000);
         cash(BillTypeAtomic.OPD_BILL_REFUND, -200);
 
         assertEquals(1000, report.getCollectedCash());
