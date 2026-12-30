@@ -1117,15 +1117,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
         if (errorCheck()) {
             return;
         }
-        if (paymentMethod == PaymentMethod.Cash) {
-            double drawerBalance = financialTransactionController.getLoggedUserDrawer().getCashInHandValue();
-            double paymentAmount = totalPaying;
-            if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
-                if (drawerBalance < paymentAmount) {
-                    JsfUtil.addErrorMessage("Not enough cash in your drawer to make this payment");
-                    return;
-                }
-            }
+        if (isDrawerCashShort()) {
+            return;
         }
         calculateTotalPay();
         Bill b = createPaymentBillForSession();
@@ -1140,6 +1133,20 @@ public class ChannelStaffPaymentBillController implements Serializable {
         printPreview = true;
         currentStaff = null;
         JsfUtil.addSuccessMessage("Successfully Paid");
+    }
+
+    private boolean isDrawerCashShort() {
+        if (paymentMethod == PaymentMethod.Cash) {
+            double drawerBalance = financialTransactionController.getLoggedUserDrawer().getCashInHandValue();
+            double paymentAmount = totalPaying;
+            if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
+                if (drawerBalance < paymentAmount) {
+                    JsfUtil.addErrorMessage("Not enough cash in your drawer to make this payment");
+                    return true;
+                }
+            }
+        }
+        return false;
     }
 
     public void settleSessionPaymentBill() {
@@ -1393,10 +1400,15 @@ public class ChannelStaffPaymentBillController implements Serializable {
         if (errorCheckForAgency()) {
             return;
         }
+        if (isDrawerCashShort()) {
+            return;
+        }
         calculateTotalPay();
         Bill b = createPaymentBillAgent();
         current = b;
         getBillFacade().create(b);
+        Payment payment = createPaymentProPayment(b, paymentMethod);
+        drawerController.updateDrawerForOuts(payment);
         saveBillItemsAndFees(b);
         printPreview = true;
         JsfUtil.addSuccessMessage("Successfully Paid");
