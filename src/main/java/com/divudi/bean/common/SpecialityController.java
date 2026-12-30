@@ -20,9 +20,11 @@ import java.util.List;
 import java.util.Map;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.application.FacesMessage;
 import javax.faces.component.UIComponent;
 import javax.faces.context.FacesContext;
 import javax.faces.convert.Converter;
+import javax.faces.convert.ConverterException;
 import javax.faces.convert.FacesConverter;
 import javax.inject.Inject;
 import javax.inject.Named;
@@ -386,15 +388,19 @@ public class SpecialityController implements Serializable {
     @FacesConverter(forClass = Speciality.class)
     public static class SpecialityControllerConverter implements Converter {
 
+        static final String NOT_SELECTED_MESSAGE = "Please select a speciality from the list.";
+
         @Override
         public Object getAsObject(FacesContext facesContext, UIComponent component, String value) {
             if (value == null || value.length() == 0) {
                 return null;
             }
 
-            // Check if the value is a valid Long
+            // A speciality typed in an autocomplete but not picked from the list arrives
+            // here as the typed text, not as an id. Report it as a conversion error, so
+            // the page shows a message and the action does not run.
             if (!isNumeric(value)) {
-                throw new IllegalArgumentException("The provided value '" + value + "' is not a valid ID.");
+                throw new ConverterException(new FacesMessage(FacesMessage.SEVERITY_ERROR, NOT_SELECTED_MESSAGE, null));
             }
 
             SpecialityController controller = (SpecialityController) facesContext.getApplication().getELResolver()
