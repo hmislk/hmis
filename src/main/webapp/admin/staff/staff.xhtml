@@ -232,7 +232,8 @@
 
                                     <p:outputLabel value="Bank"></p:outputLabel>
                                     <p:selectOneMenu  class="form-control"  id="lstSelect" value="#{staffController.current.bankBranch}" style="min-width: 223px">
-                                        <f:selectItems  value="#{bankController.items}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
+                                        <f:selectItem itemLabel="Please select a Bank"/>
+                                        <f:selectItems  value="#{bankController.itemsIncluding(staffController.current.bankBranch)}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
                                     </p:selectOneMenu>
 
                                     <p:outputLabel value="AC No"></p:outputLabel>
