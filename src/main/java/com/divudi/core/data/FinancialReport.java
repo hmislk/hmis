@@ -41,6 +41,21 @@ public class FinancialReport {
             BillTypeAtomic.CC_PAYMENT_MADE_CANCELLATION_BILL,
             BillTypeAtomic.INWARD_SERVICE_PROFESSIONAL_PAYMENT_BILL));
 
+    /**
+     * Float and bank types are not part of the cash, card or other net totals.
+     * The float and bank rows count them, and calculateTotal adds those rows. A
+     * float or bank type that no row counts is a change that has an original
+     * outside the net totals, so its reversal stays outside them too.
+     */
+    private static final Set<BillFinanceType> FLOAT_AND_BANK = Collections.unmodifiableSet(EnumSet.of(
+            BillFinanceType.FLOAT_CHANGE,
+            BillFinanceType.FLOAT_INCREASE,
+            BillFinanceType.FLOAT_DECREASE,
+            BillFinanceType.FLOAT_STARTING_BALANCE,
+            BillFinanceType.FLOAT_CLOSING_BALANCE,
+            BillFinanceType.BANK_IN,
+            BillFinanceType.BANK_OUT));
+
     private AtomicBillTypeTotals atomicBillTypeTotals;
 
     // Payment types with collected, refunded, and net total
@@ -435,6 +450,7 @@ public class FinancialReport {
             billTypesForRefundedCash.addAll(BillTypeAtomic.findByCategory(BillCategory.CANCELLATION));
             billTypesForRefundedCash.addAll(BillTypeAtomic.findByCategory(BillCategory.PAYMENTS));
             billTypesForRefundedCash.removeAll(NOT_IN_NET_TOTAL);
+            billTypesForRefundedCash.removeIf(type -> FLOAT_AND_BANK.contains(type.getBillFinanceType()));
         }
         return billTypesForRefundedCash;
     }
@@ -561,6 +577,7 @@ public class FinancialReport {
             billTypesForRefundedCreditCard.addAll(BillTypeAtomic.findByCategory(BillCategory.PAYMENTS));
             // Add other BillTypeAtomic entries if they are refunded via credit card
             billTypesForRefundedCreditCard.removeAll(NOT_IN_NET_TOTAL);
+            billTypesForRefundedCreditCard.removeIf(type -> FLOAT_AND_BANK.contains(type.getBillFinanceType()));
         }
         return billTypesForRefundedCreditCard;
     }
@@ -650,6 +667,7 @@ public class FinancialReport {
             billTypesForRefundedDebitCard.addAll(BillTypeAtomic.findByCategory(BillCategory.PAYMENTS));
             // Include any other applicable BillTypeAtomic entries for debit card refunds
             billTypesForRefundedDebitCard.removeAll(NOT_IN_NET_TOTAL);
+            billTypesForRefundedDebitCard.removeIf(type -> FLOAT_AND_BANK.contains(type.getBillFinanceType()));
         }
         return billTypesForRefundedDebitCard;
     }
