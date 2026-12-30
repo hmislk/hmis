@@ -1140,11 +1140,12 @@ public class ChannelStaffPaymentBillController implements Serializable {
     }
 
     private boolean isDrawerCashShort() {
-        if (paymentMethod != PaymentMethod.Cash
-                || !configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
+        if (paymentMethod != PaymentMethod.Cash) {
             return false;
         }
-        if (findStoredCashInHand() < totalPaying) {
+        // The drawer is read only when drawer management is on
+        if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)
+                && findStoredCashInHand() < totalPaying) {
             JsfUtil.addErrorMessage("Not enough cash in your drawer to make this payment");
             return true;
         }
