@@ -208,7 +208,8 @@ public class FinancialReport {
     }
 
     public double getNetCashTotal() {
-        netCashTotal = getCollectedCash() - Math.abs(getRefundedCash()) ;
+        // Stored values are signed and no bill type is in both lists.
+        netCashTotal = getCollectedCash() + getRefundedCash();
         return netCashTotal;
     }
 
@@ -238,7 +239,7 @@ public class FinancialReport {
     }
 
     public double getNetCreditCardTotal() {
-        netCreditCardTotal = getCollectedCreditCard() - Math.abs(getRefundedCreditCard());
+        netCreditCardTotal = getCollectedCreditCard() + getRefundedCreditCard();
         return netCreditCardTotal;
     }
 
@@ -253,7 +254,7 @@ public class FinancialReport {
     }
 
     public double getNetOtherNonCreditTotal() {
-        netOtherNonCreditTotal = getCollectedOtherNonCredit() - Math.abs(getRefundedOtherNonCredit());
+        netOtherNonCreditTotal = getCollectedOtherNonCredit() + getRefundedOtherNonCredit();
         return netOtherNonCreditTotal;
     }
 
@@ -360,18 +361,14 @@ public class FinancialReport {
         if (billTypesForCollectedCash == null) {
             billTypesForCollectedCash = new ArrayList<>();
             billTypesForCollectedCash = BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN);
+            // A type counts one time: the refunded list takes it
+            billTypesForCollectedCash.removeAll(getBillTypesForRefundedCash());
         }
         return billTypesForCollectedCash;
     }
 
     public List<BillTypeAtomic> getBillTypesForChannelCollected() {
-        List<BillTypeAtomic> cc = new ArrayList<>();
-        BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN);
-        if (billTypesForCollectedCash == null) {
-            billTypesForCollectedCash = new ArrayList<>();
-            billTypesForCollectedCash = BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN);
-        }
-        return billTypesForCollectedCash;
+        return getBillTypesForCollectedCash();
     }
 
     public List<PaymentMethod> getPaymentMethodsForRefundedCash() {
@@ -489,6 +486,7 @@ public class FinancialReport {
             billTypesForCollectedCreditCard.add(BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
             billTypesForCollectedCreditCard.addAll(BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN));
             // Add other BillTypeAtomic entries if they are collected via credit card
+            billTypesForCollectedCreditCard.removeAll(getBillTypesForRefundedCreditCard());
         }
         return billTypesForCollectedCreditCard;
     }
@@ -559,6 +557,7 @@ public class FinancialReport {
             billTypesForCollectedDebitCard = new ArrayList<>();
             billTypesForCollectedDebitCard.addAll(BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN));
             billTypesForCollectedDebitCard.addAll(BillTypeAtomic.findByFinanceType(BillFinanceType.CREDIT_IN));
+            billTypesForCollectedDebitCard.removeAll(getBillTypesForRefundedDebitCard());
             // Add BillTypeAtomic entries that represent debit card collections
             // Assuming specific services like CHANNEL_BOOKING_WITH_PAYMENT are paid for with debit cards
             //billTypesForCollectedDebitCard.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
