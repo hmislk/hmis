@@ -272,6 +272,64 @@ class FinancialReportTest {
     }
 
     @Test
+    void aFloatOrBankReversalIsNotInTheNetTotals() {
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            for (BillTypeAtomic type : BillTypeAtomic.values()) {
+                BillFinanceType finance = type.getBillFinanceType();
+                boolean floatOrBank = finance != null
+                        && (finance.name().startsWith("FLOAT_") || finance.name().startsWith("BANK_"));
+                if (!floatOrBank || type.getBillCategory() != BillCategory.CANCELLATION) {
+                    continue;
+                }
+                for (double stored : new double[]{500, -500}) {
+                    AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+                    one.addOrUpdateAtomicRecord(type, method, stored);
+                    FinancialReport r = new FinancialReport(one);
+                    String label = method + " " + type + " " + stored;
+
+                    assertEquals(0, r.getNetCashTotal(), label);
+                    assertEquals(0, r.getNetCreditCardTotal(), label);
+                    assertEquals(0, r.getNetOtherNonCreditTotal(), label);
+                    assertEquals(r.getShiftStartFunds() + r.getFloatReceived() - r.getFloatHandover(),
+                            r.getTotal(), label);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aCancelledFundTransferIsInTheTotalOneTime() {
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            for (BillTypeAtomic type : new BillTypeAtomic[]{
+                BillTypeAtomic.FUND_TRANSFER_BILL_CANCELLED, BillTypeAtomic.FUND_TRANSFER_BILL_DECLINED}) {
+                AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+                one.addOrUpdateAtomicRecord(type, method, 500);
+
+                assertEquals(500, new FinancialReport(one).getTotal(), method + " " + type);
+            }
+        }
+    }
+
+    @Test
+    void noTypeIsInMoreThanOneRowOfTheTotal() {
+        for (PaymentMethod method : CASH_CARD_AND_OTHER) {
+            for (BillTypeAtomic type : BillTypeAtomic.values()) {
+                AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+                one.addOrUpdateAtomicRecord(type, method, 1);
+                FinancialReport r = new FinancialReport(one);
+                double[] rows = {
+                    r.getNetCashTotal(), r.getNetCreditTotal(), r.getNetCreditCardTotal(),
+                    r.getNetOtherNonCreditTotal(), r.getNetVoucherTotal(), r.getShiftStartFunds(),
+                    r.getFloatReceived(), r.getFloatHandover(), r.getShiftEndFunds(),
+                    r.getBankWithdrawals(), r.getBankDeposits()};
+                long counting = Arrays.stream(rows).filter(value -> value != 0).count();
+
+                assertTrue(counting <= 1, method + " " + type);
+            }
+        }
+    }
+
+    @Test
     void theCollectedAndRefundedListsHaveNoCommonType() {
         assertNoCommonType(report.getBillTypesForCollectedCash(), report.getBillTypesForRefundedCash());
         assertNoCommonType(report.getBillTypesForCollectedCreditCard(), report.getBillTypesForRefundedCreditCard());
