@@ -5,6 +5,7 @@
 package com.divudi.core.data;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 
 /**
@@ -197,13 +198,32 @@ public class FinancialReport {
 
     }
 
+    /**
+     * The petty cash payment writer stores an issue as money in and its
+     * cancellation as money out. For these two types the sign comes from the
+     * type, so that the stored rows and rows with a corrected sign are right.
+     */
+    private double getSignedRefundedTotal(List<BillTypeAtomic> billTypes, List<PaymentMethod> paymentMethods) {
+        List<BillTypeAtomic> signedTypes = new ArrayList<>(billTypes);
+        double total = 0;
+        if (signedTypes.remove(BillTypeAtomic.PETTY_CASH_ISSUE)) {
+            total -= Math.abs(atomicBillTypeTotals.getTotal(
+                    Collections.singletonList(BillTypeAtomic.PETTY_CASH_ISSUE), paymentMethods));
+        }
+        if (signedTypes.remove(BillTypeAtomic.PETTY_CASH_BILL_CANCELLATION)) {
+            total += Math.abs(atomicBillTypeTotals.getTotal(
+                    Collections.singletonList(BillTypeAtomic.PETTY_CASH_BILL_CANCELLATION), paymentMethods));
+        }
+        return total + atomicBillTypeTotals.getTotal(signedTypes, paymentMethods);
+    }
+
     public double getCollectedCash() {
         collectedCash = atomicBillTypeTotals.getTotal(getBillTypesForCollectedCash(), getPaymentMethodsForCollectedCash());
         return collectedCash;
     }
 
     public double getRefundedCash() {
-        refundedCash = atomicBillTypeTotals.getTotal(getBillTypesForRefundedCash(), getPaymentMethodsForRefundedCash());
+        refundedCash = getSignedRefundedTotal(getBillTypesForRefundedCash(), getPaymentMethodsForRefundedCash());
         return refundedCash;
     }
 
@@ -234,7 +254,7 @@ public class FinancialReport {
     }
 
     public double getRefundedCreditCard() {
-        refundedCreditCard = atomicBillTypeTotals.getTotal(getBillTypesForRefundedCreditCard(), getPaymentMethodsForRefundedCreditCard());
+        refundedCreditCard = getSignedRefundedTotal(getBillTypesForRefundedCreditCard(), getPaymentMethodsForRefundedCreditCard());
         return refundedCreditCard;
     }
 
@@ -249,7 +269,7 @@ public class FinancialReport {
     }
 
     public double getRefundedOtherNonCredit() {
-        refundedOtherNonCredit = atomicBillTypeTotals.getTotal(getBillTypesForRefundedDebitCard(), getPaymentMethodsForRefundedDebitCard());
+        refundedOtherNonCredit = getSignedRefundedTotal(getBillTypesForRefundedDebitCard(), getPaymentMethodsForRefundedDebitCard());
         return refundedOtherNonCredit;
     }
 

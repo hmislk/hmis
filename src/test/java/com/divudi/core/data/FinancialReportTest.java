@@ -86,6 +86,29 @@ class FinancialReportTest {
     }
 
     @Test
+    void aPettyCashIssueIsMoneyOutForBothStoredSigns() {
+        for (double stored : new double[]{500, -500}) {
+            AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+            one.addOrUpdateAtomicRecord(BillTypeAtomic.PETTY_CASH_ISSUE, PaymentMethod.Cash, stored);
+
+            assertEquals(-500, new FinancialReport(one).getNetCashTotal(), "stored " + stored);
+        }
+    }
+
+    @Test
+    void aPettyCashIssueAndItsCancellationGiveNoChange() {
+        for (double issue : new double[]{500, -500}) {
+            for (double cancellation : new double[]{500, -500}) {
+                AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+                one.addOrUpdateAtomicRecord(BillTypeAtomic.PETTY_CASH_ISSUE, PaymentMethod.Cash, issue);
+                one.addOrUpdateAtomicRecord(BillTypeAtomic.PETTY_CASH_BILL_CANCELLATION, PaymentMethod.Cash, cancellation);
+
+                assertEquals(0, new FinancialReport(one).getNetCashTotal(), issue + " and " + cancellation);
+            }
+        }
+    }
+
+    @Test
     void cardAndOtherNonCreditCountOneTime() {
         totals.addOrUpdateAtomicRecord(BillTypeAtomic.SUPPLIER_PAYMENT_CANCELLED, PaymentMethod.Card, 500);
         totals.addOrUpdateAtomicRecord(BillTypeAtomic.SUPPLIER_PAYMENT_CANCELLED, PaymentMethod.Cheque, 300);
