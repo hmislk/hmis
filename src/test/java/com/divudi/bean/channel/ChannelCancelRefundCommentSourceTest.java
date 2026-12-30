@@ -34,8 +34,8 @@ public class ChannelCancelRefundCommentSourceTest {
     @Test
     public void custom5BillShowsTheCommentOnlyWhenThereIsOne() throws Exception {
         String src = source("src/main/webapp/resources/ezcomp/channelFiveFiveCustom5.xhtml");
-        assertEquals(1, count(src, "rendered=\"#{not empty c5RefBill.comments}\""));
-        assertEquals(1, count(src, "value=\"#{c5RefBill.comments}\""));
+        assertEquals(1, count(src, "rendered=\"#{not empty c5RefBill.discountCommentText}\""));
+        assertEquals(1, count(src, "value=\"#{c5RefBill.discountCommentText}\""));
     }
 
     @Test
@@ -50,7 +50,28 @@ public class ChannelCancelRefundCommentSourceTest {
     @Test
     public void custom5BillShowsTheCancelCommentOnlyWhenThereIsOne() throws Exception {
         String src = source("src/main/webapp/resources/ezcomp/channelFiveFiveCustom5.xhtml");
-        assertEquals(1, count(src, "rendered=\"#{cc.attrs.bill.cancelled eq true and not empty cc.attrs.bill.cancelledBill.comments}\""));
-        assertEquals(1, count(src, "value=\"#{cc.attrs.bill.cancelledBill.comments}\""));
+        assertEquals(1, count(src, "rendered=\"#{cc.attrs.bill.cancelled eq true and not empty cc.attrs.bill.cancelledBill.discountCommentText}\""));
+        assertEquals(1, count(src, "value=\"#{cc.attrs.bill.cancelledBill.discountCommentText}\""));
+    }
+
+    /** The raw comments field can hold an internal "[Bill Data Correction]" note. */
+    @Test
+    public void billAndBookingDetailsNeverShowTheRawCommentsField() throws Exception {
+        for (String page : new String[]{"channel/manage_booking", "channel/manage_booking_by_date",
+            "channel/manage_booking_by_month", "resources/ezcomp/channelFiveFiveCustom5"}) {
+            String src = source("src/main/webapp/" + page + ".xhtml");
+            for (String bill : new String[]{"cancelledBill", "refundedBill", "c5RefBill"}) {
+                assertEquals(0, count(src, bill + ".comments"), page + " " + bill);
+            }
+        }
+    }
+
+    @Test
+    public void separatelySettledBookingShowsTheComment() throws Exception {
+        String src = source("src/main/webapp/channel/manage_booking.xhtml");
+        int panel = src.indexOf("<p:panel header=\"Booking\" rendered=\"#{(bookingController.selectedBillSession.bill.paidBill ne");
+        assertTrue(panel > 0);
+        String booking = src.substring(panel, src.indexOf("</p:panel>", panel));
+        assertEquals(1, count(booking, "value=\"Cancel/Refund Comment\""));
     }
 }
