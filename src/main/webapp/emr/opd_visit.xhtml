@@ -29,57 +29,88 @@
                     <div class="row" >
                         <div class="col-12 px-4" >
 
-                            <p:commandButton 
-                                action="#{patientEncounterController.saveSelected()}"
-                                ajax="false"
-                                class="ui-button-warning p-0 m-1"
-                                icon="pi pi-save"
-                                title="Save"/>
+                            <!-- Save stays the first button of the form, so that Enter still saves. The order classes put it on the right. -->
+                            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 my-2">
 
-                            <p:commandButton 
-                                class="p-0 m-1 ui-button-success" 
-                                action="#{patientEncounterController.issueItems()}"
-                                ajax="false"
-                                icon="fas fa-medkit" 
-                                title="Pharmacy">
-                            </p:commandButton>
+                            <!-- RIGHT: actions of this page -->
+                            <div class="d-flex flex-wrap align-items-center gap-2 order-3">
+                                <p:commandButton
+                                    value="Save"
+                                    icon="fas fa-save"
+                                    class="ui-button-success order-2"
+                                    style="min-width:120px"
+                                    ajax="false"
+                                    action="#{patientEncounterController.saveSelected()}"/>
+                                <p:commandButton
+                                    id="btnCommentPrint"
+                                    value="Print"
+                                    icon="fas fa-print"
+                                    class="ui-button-secondary order-1"
+                                    ajax="false">
+                                    <p:printer target=":formImage:tblView:txeLetterPreview"/>
+                                </p:commandButton>
+                            </div>
 
-                            <p:commandButton class="p-0 m-1 ui-button-secondary" action="#{patientEncounterController.issueServices()}" icon="pi pi-shopping-cart" title="Order"></p:commandButton>
-                            <p:commandButton class="p-0 m-1" action="clinical_letter_index" icon="pi pi-envelope" title="Letters">
-                                <f:setPropertyActionListener target="#{letterController.patientEncounter}" value="${patientEncounterController.current}" />
-                            </p:commandButton>
-                            <p:commandButton class="p-0 m-1 ui-button-warning" action="clinical_patient_for_receptionist" icon="pi pi-search" title="Search"></p:commandButton>
-                            <p:commandButton class="p-0 m-1 ui-button-secondary" action="clinical_queue" icon="pi pi-list" title="Queue"></p:commandButton>
+                            <!-- CENTER: other pages -->
+                            <div class="d-flex flex-wrap align-items-center gap-2 order-2">
+                                <p:commandButton
+                                    value="Pharmacy"
+                                    title="Issue medicines"
+                                    icon="fas fa-medkit"
+                                    class="ui-button-info ui-button-outlined"
+                                    action="#{patientEncounterController.issueItems()}"
+                                    ajax="false"/>
+                                <p:commandButton
+                                    value="Order"
+                                    title="Order services"
+                                    icon="fas fa-shopping-cart"
+                                    class="ui-button-info ui-button-outlined"
+                                    action="#{patientEncounterController.issueServices()}"/>
+                                <p:commandButton
+                                    value="Letters"
+                                    icon="fas fa-envelope"
+                                    class="ui-button-info ui-button-outlined"
+                                    action="clinical_letter_index">
+                                    <f:setPropertyActionListener target="#{letterController.patientEncounter}" value="${patientEncounterController.current}" />
+                                </p:commandButton>
+                                <p:commandButton
+                                    value="Search"
+                                    title="Patient Search"
+                                    icon="fas fa-search"
+                                    class="ui-button-info ui-button-outlined"
+                                    process="@this"
+                                    action="#{patientController.toSearchPatient()}"/>
+                                <p:commandButton
+                                    value="Queue"
+                                    title="Clinical Queue"
+                                    icon="fas fa-list"
+                                    class="ui-button-info ui-button-outlined"
+                                    process="@this"
+                                    action="#{emrController.navigateToClinicalQueue()}"/>
+                                <p:commandButton
+                                    value="Patient Profile"
+                                    icon="fas fa-address-card"
+                                    class="ui-button-info ui-button-outlined"
+                                    ajax="false"
+                                    action="#{patientController.toEmrPatientProfile()}"
+                                    process="panelPt"
+                                    update="panelPt">
+                                    <f:setPropertyActionListener value="#{patientEncounterController.current.patient}" target="#{patientController.current}" />
+                                </p:commandButton>
+                            </div>
 
-                            <p:commandButton 
-                                id="btnCommentPrint"
-                                ajax="false"
-                                icon="pi pi-print"
-                                class="p-0 m-1 ui-button-info" 
-                                title="Print">
-                                <p:printer target=":formImage:tblView:txeLetterPreview"/>
-                            </p:commandButton>
-                            <p:commandButton 
-                                class="ui-button-warning"
-                                icon="fas fa-address-card"
-                                ajax="false" value="Patient Profile"
-                                action="#{patientController.toEmrPatientProfile()}"
-                                process="panelPt" update="panelPt" >
-                                <f:setPropertyActionListener value="#{patientEncounterController.current.patient}" target="#{patientController.current}" />
-                            </p:commandButton>
-
-
-                            <h:panelGroup rendered="#{webUserController.hasPrivilege('Admin')}">
+                            <!-- LEFT: page settings -->
+                            <h:panelGroup layout="block" styleClass="order-1" rendered="#{webUserController.hasPrivilege('Admin')}">
                                 <p:commandButton
                                     icon="fa fa-cog"
                                     title="Page Settings"
                                     oncomplete="PF('dlgOpdVisitSettings').show()"
                                     process="@this"
                                     update="pnlSettingsDialog"
-                                    styleClass="ui-button-secondary p-0 m-1">
-                                </p:commandButton>
+                                    styleClass="ui-button-secondary ui-button-outlined"/>
                             </h:panelGroup>
 
+                            </div>
                         </div>
                     </div>
 
