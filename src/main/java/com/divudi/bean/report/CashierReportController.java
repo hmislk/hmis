@@ -946,7 +946,8 @@ public class CashierReportController implements Serializable {
 
                 }
                 //channel agent bill cash cancel refund
-                BillsTotals newC = createRowAgent(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+                BillsTotals newC = createRow(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+                addPaymentSplit(newC, BillType.ChannelAgent, new CancelledBill(), webUser, getSessionController().getDepartment());
 
                 if (newC.getCard() != 0 || newC.getCash() != 0 || newC.getCheque() != 0 || newC.getCredit() != 0 || newC.getSlip() != 0) {
                     billls.add(newC);
@@ -1140,7 +1141,8 @@ public class CashierReportController implements Serializable {
 
                 }
                 //channel agent bill cash cancel refund
-                BillsTotals newC = createRowAgent(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+                BillsTotals newC = createRow(BillType.ChannelAgent, "Cancelled", new CancelledBill(), webUser);
+                addPaymentSplit(newC, BillType.ChannelAgent, new CancelledBill(), webUser, getSessionController().getDepartment());
 
                 if (newC.getCard() != 0 || newC.getCash() != 0 || newC.getCheque() != 0 || newC.getCredit() != 0 || newC.getSlip() != 0) {
                     billls.add(newC);
@@ -1992,7 +1994,7 @@ public class CashierReportController implements Serializable {
     private List<Object> userBillTotalsWithPaymentMethods(WebUser w, Bill billClass, BillType billType) {
         String sql;
         Map temMap = new HashMap();
-        sql = "select new com.divudi.core.data.PaymentMethodValue(b.paymentMethod, sum(b.netTotal+b.vat))"
+        sql = "select new com.divudi.core.data.PaymentMethodValue(b.paymentMethod, sum(b.netTotal+coalesce(b.vat,0.0)))"
                 + " from Bill b "
                 + " where type(b)=:bill "
                 + " and b.creater=:cret "
