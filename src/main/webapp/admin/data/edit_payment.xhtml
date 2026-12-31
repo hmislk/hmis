@@ -180,7 +180,7 @@
                                     </p:selectOneMenu>
                                     <p:calendar 
                                         placeholder="Cheque Date" 
-                                        value="#{billSearch.payment.chequeDate}" 
+                                        value="#{billSearch.payment.chequeDate}" converter="paymentDateConverter" 
                                         pattern="#{sessionController.applicationPreference.longDateFormat}" 
                                         id="ChequeDate" class="w-50">                            
                                         <p:ajax process="@this" ></p:ajax>
@@ -201,7 +201,7 @@
                                             <h:outputText value="#{billSearch.payment.paymentDate}" rendered="#{not webUserController.hasPrivilege('Developers')}">
                                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
                                             </h:outputText>
-                                            <p:calendar value="#{billSearch.payment.paymentDate}"
+                                            <p:calendar value="#{billSearch.payment.paymentDate}" converter="paymentDateConverter"
                                                       pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                       rendered="#{webUserController.hasPrivilege('Developers')}"/>
                                         </h:panelGroup>
@@ -211,7 +211,7 @@
                                             <h:outputText value="#{billSearch.payment.writtenAt}" rendered="#{not webUserController.hasPrivilege('Developers')}">
                                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
                                             </h:outputText>
-                                            <p:calendar value="#{billSearch.payment.writtenAt}"
+                                            <p:calendar value="#{billSearch.payment.writtenAt}" converter="paymentDateConverter"
                                                       pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                       rendered="#{webUserController.hasPrivilege('Developers')}"/>
                                         </h:panelGroup>
@@ -221,7 +221,7 @@
                                             <h:outputText value="#{billSearch.payment.toRealizeAt}" rendered="#{not webUserController.hasPrivilege('Developers')}">
                                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
                                             </h:outputText>
-                                            <p:calendar value="#{billSearch.payment.toRealizeAt}"
+                                            <p:calendar value="#{billSearch.payment.toRealizeAt}" converter="paymentDateConverter"
                                                       pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                       rendered="#{webUserController.hasPrivilege('Developers')}"/>
                                         </h:panelGroup>
@@ -231,7 +231,7 @@
                                             <h:outputText value="#{billSearch.payment.realizedAt}" rendered="#{not webUserController.hasPrivilege('Developers')}">
                                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateFormat}"/>
                                             </h:outputText>
-                                            <p:calendar value="#{billSearch.payment.realizedAt}"
+                                            <p:calendar value="#{billSearch.payment.realizedAt}" converter="paymentDateConverter"
                                                       pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                       rendered="#{webUserController.hasPrivilege('Developers')}"/>
                                         </h:panelGroup>

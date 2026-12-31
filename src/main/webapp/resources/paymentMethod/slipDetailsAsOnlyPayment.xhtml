@@ -35,7 +35,7 @@
                     id="date"
                     styleClass="w-100"
                     inputStyleClass="w-100"
-                    value="#{cc.attrs.paymentMethodData.slip.date}"
+                    value="#{cc.attrs.paymentMethodData.slip.date}" converter="paymentDateConverter"
                     placeholder="Select date"
                     pattern="#{sessionController.applicationPreference.longDateFormat}"
                     showButtonPanel="true">

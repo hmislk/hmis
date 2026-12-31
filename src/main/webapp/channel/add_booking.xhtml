@@ -309,7 +309,7 @@
                                                 id="ChequeDate" 
                                                 style="width: 100px;"
                                                 placeholder="Select Cheque Date"
-                                                value="#{bookingController.paymentMethodData.cheque.date}" 
+                                                value="#{bookingController.paymentMethodData.cheque.date}" converter="paymentDateConverter" 
                                                 pattern="dd MMMM yyyy"
                                                 />
                                         </div>
@@ -343,7 +343,7 @@
                                                 style="width: 150px;"
                                                 placeholder="Select Slip Date"
                                                 id="date" 
-                                                value="#{bookingController.paymentMethodData.slip.date}" pattern="dd MMMM yyyy"
+                                                value="#{bookingController.paymentMethodData.slip.date}" converter="paymentDateConverter" pattern="dd MMMM yyyy"
                                                 />      
                                         </div>
                                     </div>
