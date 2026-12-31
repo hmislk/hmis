@@ -34,8 +34,8 @@
                                     class="w-100"
                                     pattern="#{sessionController.applicationPreference.longDateTimeFormat}" >
                                 </p:calendar>
-                                <p:commandButton class="w-100 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearch" ajax="false" value="Search" action="#{searchController.createPharmacyRetailBills}"/>
-                                <p:commandButton class="w-100 mb-4 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearchAll" ajax="false" value="Search All" action="#{searchController.createPharmacyRetailAllBills()}"/>
+                                <p:commandButton class="w-100 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearch" ajax="false" value="Search" title="Search bills of this date range" action="#{searchController.createPharmacyRetailBills}"/>
+                                <p:commandButton class="w-100 mb-4 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearchAll" ajax="false" value="Search All" title="Search all bills of this date range" action="#{searchController.createPharmacyRetailAllBills()}"/>
 
                                 <h:outputLabel value="Bill No"/>
                                 <p:inputText autocomplete="off"  value="#{searchController.searchKeyword.billNo}" class="w-100"/>
@@ -62,6 +62,7 @@
                                 <p:dataTable
                                     rowIndexVar="i"
                                     id="tblBills"
+                                    styleClass="p-datatable-sm"
                                     value="#{pharmacyBillSearch.saleBillDtos}"
                                     var="bill"
                                     paginator="true"
@@ -166,7 +167,7 @@
                                             ajax="false"
                                             action="#{billSearch.navigateToViewBillByAtomicBillTypeByBillId(bill.id)}"
                                             icon="fa fa-eye"
-                                            styleClass="ui-button-info ui-button-sm mx-1"
+                                            styleClass="ui-button-info ui-button-outlined ui-button-sm mx-1"
                                             title="View Bill">
                                         </p:commandButton>
                                         <p:commandButton
