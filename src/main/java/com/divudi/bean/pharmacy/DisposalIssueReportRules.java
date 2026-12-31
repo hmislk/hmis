@@ -59,6 +59,22 @@ public final class DisposalIssueReportRules {
                 + " AND disposal.billTypeAtomic = :disposalIssueType)))";
     }
 
+    /**
+     * JPQL condition for the department type filter. Cancellations saved before
+     * the type was copied to them have none, so they use the type of the issue
+     * that points to them. Use it together with {@link #settledCondition(String)}
+     * and its parameters.
+     *
+     * @param bill alias or path of the bill in the query
+     */
+    public static String departmentTypeCondition(String bill) {
+        return "(" + bill + ".departmentType IN :departmentTypes"
+                + " OR (" + bill + ".departmentType IS NULL"
+                + " AND " + bill + ".billTypeAtomic IN :disposalCancelTypes"
+                + " AND EXISTS (SELECT typedIssue.id FROM Bill typedIssue WHERE typedIssue.cancelledBill = " + bill
+                + " AND typedIssue.departmentType IN :departmentTypes)))";
+    }
+
     public static void addSettledParameters(Map<String, Object> parameters) {
         parameters.put("disposalCancelTypes", Arrays.asList(
                 BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED,

@@ -3906,7 +3906,7 @@ public class PharmacyController implements Serializable {
                 params.put("toDept2", toDepartment);
             }
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND b.departmentType IN :departmentTypes ");
+                jpql.append("AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " ");
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
             if (itemLevelFilter) {
@@ -4029,7 +4029,7 @@ public class PharmacyController implements Serializable {
                 params.put("toDepartment", toDepartment);
             }
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND b.departmentType IN :departmentTypes ");
+                jpql.append("AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " ");
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
             jpql.append("ORDER BY b.createdAt ASC");
@@ -4158,7 +4158,7 @@ public class PharmacyController implements Serializable {
                 parameters.put("toDepartment", toDepartment);
             }
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql += "AND b.departmentType IN :departmentTypes ";
+                jpql += "AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " ";
                 parameters.put("departmentTypes", selectedDepartmentTypes);
             }
 
@@ -4444,7 +4444,7 @@ public class PharmacyController implements Serializable {
             }
 
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql += " AND b.departmentType IN :departmentTypes";
+                jpql += " AND " + DisposalIssueReportRules.departmentTypeCondition("b");
                 tmp.put("departmentTypes", selectedDepartmentTypes);
             }
 
@@ -4631,7 +4631,7 @@ public class PharmacyController implements Serializable {
             }
 
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND bi.bill.departmentType IN :departmentTypes ");
+                jpql.append("AND " + DisposalIssueReportRules.departmentTypeCondition("bi.bill") + " ");
                 parameters.put("departmentTypes", selectedDepartmentTypes);
             }
 
@@ -5065,7 +5065,7 @@ public class PharmacyController implements Serializable {
             }
 
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql += "AND bi.bill.departmentType IN :departmentTypes ";
+                jpql += "AND " + DisposalIssueReportRules.departmentTypeCondition("bi.bill") + " ";
                 parameters.put("departmentTypes", selectedDepartmentTypes);
             }
 

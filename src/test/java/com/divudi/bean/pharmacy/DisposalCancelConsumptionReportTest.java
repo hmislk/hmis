@@ -1,16 +1,28 @@
 package com.divudi.bean.pharmacy;
 
+import com.divudi.bean.common.ConfigOptionApplicationController;
+import com.divudi.bean.common.SessionController;
 import com.divudi.bean.report.PharmacyReportController;
+import com.divudi.core.data.BillClassType;
+import com.divudi.core.data.BillNumberSuffix;
+import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.DepartmentType;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillFinanceDetails;
+import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.CancelledBill;
+import com.divudi.core.entity.Department;
+import com.divudi.core.entity.PreBill;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillItemFacade;
+import com.divudi.ejb.BillNumberGenerator;
 import org.junit.jupiter.api.Test;
 
 import javax.persistence.TemporalType;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -234,5 +246,139 @@ class DisposalCancelConsumptionReportTest {
         row[14] = 8.0;
         row[19] = type;
         return row;
+    }
+
+    /** Cancellations saved before the type was copied to them use the type of their issue. */
+    @Test
+    void departmentTypeFilterKeepsTheCancellationOfAnIssue() throws Exception {
+        assertEquals("(b.departmentType IN :departmentTypes"
+                + " OR (b.departmentType IS NULL"
+                + " AND b.billTypeAtomic IN :disposalCancelTypes"
+                + " AND EXISTS (SELECT typedIssue.id FROM Bill typedIssue WHERE typedIssue.cancelledBill = b"
+                + " AND typedIssue.departmentType IN :departmentTypes)))",
+                DisposalIssueReportRules.departmentTypeCondition("b"));
+
+        List<String> capturedJpql = new ArrayList<>();
+        List<Map<String, Object>> capturedParams = new ArrayList<>();
+        BillFacade bills = new BillFacade() {
+            @Override
+            public List<Bill> findByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                capturedJpql.add(jpql);
+                capturedParams.add(parameters);
+                return Collections.emptyList();
+            }
+
+            @Override
+            public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                capturedJpql.add(jpql);
+                capturedParams.add(parameters);
+                return Collections.emptyList();
+            }
+        };
+        BillItemFacade items = new BillItemFacade() {
+            @Override
+            public List<BillItem> findByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                capturedJpql.add(jpql);
+                capturedParams.add(parameters);
+                return new ArrayList<>();
+            }
+
+            @Override
+            public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                capturedJpql.add(jpql);
+                capturedParams.add(parameters);
+                return Collections.emptyList();
+            }
+        };
+        List<DepartmentType> selected = Collections.singletonList(DepartmentType.Store);
+
+        PharmacyController consumption = new PharmacyController();
+        setField(consumption, "billFacade", bills);
+        setField(consumption, "billItemFacade", items);
+        consumption.setSelectedDepartmentTypes(selected);
+        consumption.setFromDate(new Date(0));
+        consumption.setToDate(new Date(1000));
+        consumption.generateConsumptionReportTableByBill(DisposalIssueReportRules.billTypes());
+        consumption.generateConsumptionByBillDto(DisposalIssueReportRules.billTypes());
+        consumption.generateConsumptionByBillItemDto(DisposalIssueReportRules.billTypes());
+        consumption.generateConsumptionSummaryAndCategoryDto(DisposalIssueReportRules.billTypes());
+
+        PharmacyReportController stock = new PharmacyReportController();
+        setField(stock, "billItemFacade", items);
+        stock.setSelectedDepartmentTypes(selected);
+        stock.setFromDate(new Date(0));
+        stock.setToDate(new Date(1000));
+        stock.processStockConsumptionDto();
+        stock.processStockConsumption();
+
+        assertEquals(9, capturedJpql.size());
+        for (int i = 0; i < capturedJpql.size(); i++) {
+            assertTrue(capturedJpql.get(i).contains(
+                    "AND " + DisposalIssueReportRules.departmentTypeCondition("b")), capturedJpql.get(i));
+            assertEquals(selected, capturedParams.get(i).get("departmentTypes"));
+            assertTrue(capturedParams.get(i).containsKey("disposalCancelTypes"));
+        }
+    }
+
+    /** A second save of the new cancellation adds a second stock bill row, so the flag goes on the saved one. */
+    @Test
+    void aCancellationIsSavedOnceAndHasTheDepartmentTypeOfItsIssue() throws Exception {
+        Department department = new Department();
+        WebUser user = new WebUser();
+        user.setDepartment(department);
+        Bill issue = new PreBill();
+        issue.setId(1L);
+        issue.setBillTypeAtomic(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+        issue.setDepartmentType(DepartmentType.Store);
+        CancelledBill saved = new CancelledBill();
+        saved.setId(2L);
+        List<Bill> edited = new ArrayList<>();
+
+        PharmacyBillSearch page = new PharmacyBillSearch();
+        setField(page, "bill", issue);
+        setField(page, "sessionController", new SessionController() {
+            @Override
+            public WebUser getLoggedUser() {
+                return user;
+            }
+        });
+        setField(page, "configOptionApplicationController", new ConfigOptionApplicationController() {
+            @Override
+            public Boolean getBooleanValueByKey(String key, boolean defaultValue) {
+                return defaultValue;
+            }
+        });
+        setField(page, "billNumberBean", new BillNumberGenerator() {
+            @Override
+            public String institutionBillNumberGenerator(Department dep, BillType billType, BillClassType billClassType, BillNumberSuffix billNumberSuffix) {
+                return "C1";
+            }
+        });
+        setField(page, "billFacade", new BillFacade() {
+            @Override
+            public void create(Bill b) {
+                b.setId(2L);
+            }
+
+            @Override
+            public void edit(Bill b) {
+                edited.add(b);
+            }
+
+            @Override
+            public Bill find(Object id) {
+                return Long.valueOf(2L).equals(id) ? saved : null;
+            }
+        });
+
+        Method cancel = PharmacyBillSearch.class.getDeclaredMethod("createCancellationBill");
+        cancel.setAccessible(true);
+        cancel.invoke(page);
+
+        Bill cancellation = issue.getCancelledBill();
+        assertEquals(DepartmentType.Store, cancellation.getDepartmentType());
+        assertEquals(1, edited.stream().filter(b -> b == cancellation).count());
+        assertTrue(edited.stream().anyMatch(b -> b == saved));
+        assertTrue(saved.isCompleted());
     }
 }

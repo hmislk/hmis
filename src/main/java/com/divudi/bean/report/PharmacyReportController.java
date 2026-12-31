@@ -3346,8 +3346,10 @@ public class PharmacyReportController implements Serializable {
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
+            boolean disposalRules = completed != null && billTypeValue != null
+                    && billTypeValue.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
             if (completed != null) {
-                if (billTypeValue != null && billTypeValue.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED)) {
+                if (disposalRules) {
                     jpql.append("AND ").append(DisposalIssueReportRules.settledCondition("b")).append(" ");
                     DisposalIssueReportRules.addSettledParameters(params);
                 } else {
@@ -3360,7 +3362,8 @@ public class PharmacyReportController implements Serializable {
             addFilter(jpql, params, "b.department", "dep", department);
 
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND b.departmentType IN :departmentTypes ");
+                jpql.append(disposalRules ? "AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " "
+                        : "AND b.departmentType IN :departmentTypes ");
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
 
@@ -6704,7 +6707,7 @@ public class PharmacyReportController implements Serializable {
                 params.put("department", department);
             }
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND b.departmentType IN :departmentTypes ");
+                jpql.append("AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " ");
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
             jpql.append("ORDER BY b.createdAt ASC");

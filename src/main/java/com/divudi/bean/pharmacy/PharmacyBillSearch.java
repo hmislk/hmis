@@ -1425,6 +1425,7 @@ public class PharmacyBillSearch implements Serializable {
             invertStockTotalsForCancellation(c.getBillFinanceDetails());
         }
         c.setBilledBill(getBill());
+        c.setDepartmentType(b.getDepartmentType()); // copy() does not copy it; the reports filter by it
         // Handle Department ID generation (independent)
         String deptId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Issue Cancelled - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
