@@ -990,6 +990,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void runSqlToCreateFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Adjust the split pattern based on your actual SQL string format
         // Assuming statements end with semicolons
         String[] sqlStatements = suggestedSql.split(";");
