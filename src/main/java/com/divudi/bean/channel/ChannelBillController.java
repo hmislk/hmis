@@ -660,8 +660,21 @@ public class ChannelBillController implements Serializable {
         }
     }
 
+    /** Stops a refund of a booking that is moved to another session. Nothing is saved. (#27542) */
+    private boolean movedSincePageOpened() {
+        String error = ChannelRescheduleRules.refundError(getBillSessionFacade().findWithoutCache(getBillSession().getId()));
+        if (error != null) {
+            JsfUtil.addErrorMessage(error);
+            return true;
+        }
+        return false;
+    }
+
     public void refundCashFlowBill() {
         if (getBillSession() == null) {
+            return;
+        }
+        if (movedSincePageOpened()) {
             return;
         }
 
@@ -686,6 +699,9 @@ public class ChannelBillController implements Serializable {
 
     public void refundAgentBill() {
         if (getBillSession() == null) {
+            return;
+        }
+        if (movedSincePageOpened()) {
             return;
         }
 
@@ -716,6 +732,9 @@ public class ChannelBillController implements Serializable {
 
     public void refundCreditPaidBill() {
         if (getBillSession() == null) {
+            return;
+        }
+        if (movedSincePageOpened()) {
             return;
         }
 
