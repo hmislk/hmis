@@ -498,7 +498,7 @@ public class SessionController implements Serializable, HttpSessionListener {
             return false;
         }
 
-        String itemTypeName = getItemTypeNameForDepartmentType(departmentType);
+        String itemTypeName = departmentType.getPharmacyTransactionKeyName();
         if (itemTypeName == null) {
             return false;
         }
@@ -521,26 +521,6 @@ public class SessionController implements Serializable, HttpSessionListener {
 
         // Step 3: Apply smart defaults based on department type
         return getSmartDefaultForDepartmentType(departmentType);
-    }
-
-    /**
-     * Returns the item type name for configuration keys based on department type.
-     */
-    private String getItemTypeNameForDepartmentType(DepartmentType departmentType) {
-        switch (departmentType) {
-            case Pharmacy:
-                return "Pharmacy";
-            case Lab:
-                return "Lab";
-            case Store:
-                return "Store";
-            case Etu:
-                return "Etu";
-            case Theatre:
-                return "Theatre";
-            default:
-                return null; // Unknown department types are not allowed
-        }
     }
 
     /**
