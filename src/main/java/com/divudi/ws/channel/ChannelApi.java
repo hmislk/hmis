@@ -699,6 +699,15 @@ public class ChannelApi {
 
         for (SessionInstance s : sessions) {
 
+            // One incomplete session must not break the answer for the others.
+            String missing = incompleteSessionField(s);
+            if (missing != null) {
+                LOGGER.log(Level.WARNING,
+                        "Online booking feed: skipping session instance {0} because {1} is missing.",
+                        new Object[]{s == null ? null : s.getId(), missing});
+                continue;
+            }
+
             // A zero-total originating session is not offered for online booking.
             // This is intentional for sessions priced per investigation rather
             // than per appointment (scanning sessions, for example), and
@@ -786,6 +795,38 @@ public class ChannelApi {
 
         return Response.status(Response.Status.ACCEPTED).entity(response).build();
 
+    }
+
+    /**
+     * Name of the first value that the doctorSessions answer needs and the
+     * session does not have, or null when the session is complete.
+     */
+    static String incompleteSessionField(SessionInstance s) {
+        if (s == null) {
+            return "session";
+        }
+        if (s.getId() == null) {
+            return "id";
+        }
+        if (s.getStartingTime() == null) {
+            return "start time";
+        }
+        if (s.getSessionDate() == null) {
+            return "session date";
+        }
+        if (s.getOriginatingSession() == null) {
+            return "originating session";
+        }
+        if (s.getInstitution() == null || s.getInstitution().getId() == null) {
+            return "institution";
+        }
+        if (s.getStaff() == null || s.getStaff().getId() == null) {
+            return "staff";
+        }
+        if (s.getStaff().getSpeciality() == null || s.getStaff().getSpeciality().getId() == null) {
+            return "speciality";
+        }
+        return null;
     }
 
     @POST
@@ -910,14 +951,21 @@ public class ChannelApi {
         }
     }
 
-    private boolean validateForeignStatus(String status) {
-        if (Integer.parseInt(status) == 1) {
+    // The request map can hold a boolean or a number, not only a string.
+    static String readPatientValue(Map<?, ?> patient, String key) {
+        Object value = patient.get(key);
+        return value == null ? null : value.toString();
+    }
+
+    static boolean validateForeignStatus(String status) {
+        String value = status == null ? "" : status.trim();
+        if ("1".equals(value) || "true".equalsIgnoreCase(value)) {
             return true;
-        } else if (Integer.parseInt(status) == 0) {
-            return false;
-        } else {
-            throw new ValidationException("Foreigner Status : ", "Invalid patient status(Foreign/Local) data.");
         }
+        if ("0".equals(value) || "false".equalsIgnoreCase(value)) {
+            return false;
+        }
+        throw new ValidationException("Foreigner Status : ", "Invalid patient status(Foreign/Local) data.");
     }
 
     private void validatePhoneNumber(String patientPhoneNo) {
@@ -1118,7 +1166,7 @@ public class ChannelApi {
         boolean isForeigner = false;
         String patientPhoneNo = patientDetails.get("teleNo");
         String patientName = patientDetails.get("patientName");
-        String patientType = patientDetails.get("foreign");
+        String patientType = readPatientValue(patientDetails, "foreign");
         String patientTitle = patientDetails.get("title");
         String nic = patientDetails.get("nid");
         String clientsReferanceNo = patientDetails.get("clientRefNumber");

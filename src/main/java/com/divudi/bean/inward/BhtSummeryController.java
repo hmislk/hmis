@@ -4214,6 +4214,28 @@ public class BhtSummeryController implements Serializable {
         return Math.round((paid - allocated) * 100) > 1;
     }
 
+    /** Allowed gap, in cents, between the allocation total and the net due, on either side: user decision 23 Dec (#1043). */
+    static final long ALLOCATION_TOLERANCE_CENTS = 99;
+
+    /** Converts a money amount to whole cents, rounding half up. */
+    static long toCents(double amount) {
+        return BigDecimal.valueOf(amount).setScale(2, java.math.RoundingMode.HALF_UP).movePointRight(2).longValue();
+    }
+
+    /** Adds the allocation rows in whole cents; each row is rounded on its own with the same HALF_UP rule as the net due. */
+    static long sumAllocationCents(List<CreditCompanyAllocation> rows) {
+        long cents = 0L;
+        for (CreditCompanyAllocation alloc : rows) {
+            cents += toCents(alloc.getAllocatedAmount());
+        }
+        return cents;
+    }
+
+    /** True when the allocation is outside the allowed gap to the net due (compared in whole cents). */
+    static boolean isAllocationOutsideTolerance(long allocatedCents, long expectedCents) {
+        return Math.abs(allocatedCents - expectedCents) > ALLOCATION_TOLERANCE_CENTS;
+    }
+
     private boolean checkCreditAllocationTotal() {
         if (getPatientEncounter() == null
                 || getPatientEncounter().getPaymentMethod() != PaymentMethod.Credit) {
@@ -4227,19 +4249,19 @@ public class BhtSummeryController implements Serializable {
         // Credit limits are enforced only when auto-generating the split; the
         // cashier may exceed them when adjusting by hand. The only hard rules at
         // settlement: no negative rows, and the rows must add up to the net due.
-        double totalAllocated = 0.0;
         for (CreditCompanyAllocation alloc : creditCompanyAllocations) {
             if (alloc.getAllocatedAmount() < 0) {
                 JsfUtil.addErrorMessage("Allocated amounts cannot be negative");
                 return true;
             }
-            totalAllocated += alloc.getAllocatedAmount();
         }
-        if (Math.abs(totalAllocated - expected) > 0.01) {
+        long allocatedCents = sumAllocationCents(creditCompanyAllocations);
+        long expectedCents = toCents(expected);
+        if (isAllocationOutsideTolerance(allocatedCents, expectedCents)) {
             if (configOptionApplicationController.getBooleanValueByKey("Block Inward Final Bill When Credit Allocation Total Differs From Net Due Amount", true)) {
-                JsfUtil.addErrorMessage("Total allocation (" + String.format("%.2f", totalAllocated)
-                        + ") must equal the net due amount (" + String.format("%.2f", expected)
-                        + "). Difference: " + String.format("%.2f", totalAllocated - expected));
+                JsfUtil.addErrorMessage("Total allocation (" + String.format("%.2f", allocatedCents / 100.0)
+                        + ") must equal the net due amount (" + String.format("%.2f", expectedCents / 100.0)
+                        + "). Difference: " + String.format("%.2f", (allocatedCents - expectedCents) / 100.0));
                 return true;
             }
         }
