@@ -134,7 +134,7 @@
                                 </h:panelGroup>
                             </f:facet>
 
-                            <p:dataTable id="tblPayments" value="#{financialTransactionController.currentBillPayments}" var="bp" >
+                            <p:dataTable styleClass="p-datatable-sm" id="tblPayments" value="#{financialTransactionController.currentBillPayments}" var="bp" >
                                 <p:column headerText="Payment Method" >
                                     <h:outputText value="#{bp.paymentMethod}" ></h:outputText>
                                 </p:column>
@@ -168,9 +168,9 @@
                                 <f:facet name="header">
                                     <h:outputLabel value="Withdraw From"/>
                                     <p:commandButton
-                                        icon="fa-solid fa-check"
+                                        icon="fas fa-check"
                                         class="ui-button-success float-end"
-                                        style="float: right;"
+                                        style="float: right; min-width:120px"
                                         value="Withdraw"
                                         ajax="false"
                                         action="#{financialTransactionController.settleWithdrawalFundBill()}">

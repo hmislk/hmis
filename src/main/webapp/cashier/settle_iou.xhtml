@@ -17,11 +17,11 @@
                         <div class="d-flex align-items-center">
                             <h:outputText value="Settle IOU" style="margin-right: 20px; " />
                             
-                            <div class="d-flex" style="margin-left: auto">
+                            <div class="d-flex gap-2" style="margin-left: auto">
                                 <p:commandButton  
                                 value="Settle"                               
-                                icon="pi pi-check"
-                                class="mx-3 ui-button-success"
+                                icon="fas fa-check"
+                                class="ui-button-success"
                                 action="#{iouBillController.settleIouSettlingBill()}"
                                 ajax="false"
                                 onclick="if (this.dataset.submitted) { return false; } this.dataset.submitted = 'true';"
@@ -31,7 +31,7 @@
                                 value="Clear &amp; Create New IOU Settle Bill" 
                                 ajax="false"                             
                                 styleClass="ui-button-warning"
-                                icon="pi pi-plus"  
+                                icon="fas fa-plus"  
                                 action="#{iouBillController.prepareNewIouSettleBill()}" 
                                 style="min-width: 200px; ">
                             </p:commandButton>
@@ -46,7 +46,7 @@
                         <div class="col-6">
                             <p:panel header="Available IOUs">
 
-                                <p:dataTable 
+                                <p:dataTable styleClass="p-datatable-sm" 
                                     value="#{iouBillController.myIousToSettle}" 
                                     selectionMode="multiple"
                                     rowKey="#{mi.id}"
@@ -233,7 +233,7 @@
                                     </h:panelGroup>
                                 </f:facet>
 
-                                <p:dataTable id="tblPayments" value="#{iouBillController.paymentsForsettlingIuos}" var="bp" >
+                                <p:dataTable styleClass="p-datatable-sm" id="tblPayments" value="#{iouBillController.paymentsForsettlingIuos}" var="bp" >
                                     <p:column headerText="Payment Method" width="5rem">
                                         <h:outputText value="#{bp.paymentMethod}" ></h:outputText>
                                     </p:column>
