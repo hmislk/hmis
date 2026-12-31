@@ -62,6 +62,14 @@ public class JsfUtil {
     }
 
     /**
+     * Adds a warning that is shown on the next page, also after a redirect.
+     */
+    public static void addWarningMessageForRedirect(String msg) {
+        FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        addWarningMessage(msg);
+    }
+
+    /**
      * Adds the "start your shift" message so that it is shown on the cashier
      * index page after the redirect.
      */
