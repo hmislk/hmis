@@ -3572,36 +3572,57 @@ public class PharmacyBillSearch implements Serializable {
         }
     }
 
-    public void pharmacyRetailCancelBillWithStock(Bill cbill) {
+    /**
+     * Returns the stock of a pre-bill before it is edited. False only when the
+     * save failed and was rolled back; the caller must then stay on its page.
+     */
+    public boolean pharmacyRetailCancelBillWithStock(Bill cbill) {
         setBill(cbill);
         if (getBill() != null && getBill().getId() != null && getBill().getId() != 0) {
             if (pharmacyErrorCheck()) {
-                return;
+                return true;
             }
 
             if (getBill().getBillType() != BillType.PharmacyPre && getBill().getBillType() != BillType.PharmacyWholesalePre) {
-                return;
+                return true;
             }
 
 //            if (calculateNumberOfBillsPerOrder(getBill().getReferenceBill())) {
 //                return;
 //            } before
             if (checkDepartment(getBill())) {
-                return;
+                return true;
             }
-            Bill stockBackBill = getPharmacyBean().reAddToStock(getBill(), getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
-            if (stockBackBill != null) {
-                // Same type as the pre-bill "add to stock" path in SearchController; without it the bill is invisible to type-based reports.
-                stockBackBill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
-                getBillFacade().edit(stockBackBill);
+            final Bill preBill = getBill();
+            final boolean wasCancelled = preBill.isCancelled();
+            final Bill previousForwardReferenceBill = preBill.getForwardReferenceBill();
+            final Bill previousCancelledBill = preBill.getCancelledBill();
+            try {
+                // One transaction: a failed save must not leave the stock returned and the bill open.
+                getPharmacyBean().runStockSave(() -> {
+                    Bill stockBackBill = getPharmacyBean().reAddToStock(preBill, getSessionController().getLoggedUser(), getSessionController().getDepartment(), BillNumberSuffix.PRECAN);
+                    if (stockBackBill != null) {
+                        // Same type as the pre-bill "add to stock" path in SearchController; without it the bill is invisible to type-based reports.
+                        stockBackBill.setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK);
+                        getBillFacade().edit(stockBackBill);
+                    }
+                    preBill.setCancelled(true);
+                    preBill.setCancelledBill(null);
+                    getBillFacade().edit(preBill);
+                });
+            } catch (RuntimeException e) {
+                preBill.setCancelled(wasCancelled);
+                preBill.setForwardReferenceBill(previousForwardReferenceBill);
+                preBill.setCancelledBill(previousCancelledBill);
+                LOGGER.log(Level.SEVERE, "Stock return for the token edit failed, pre-bill id " + preBill.getId(), e);
+                JsfUtil.addErrorMessage("The bill could not be opened for editing. Nothing was changed.");
+                return false;
             }
-            getBill().setCancelled(true);
-            getBill().setCancelledBill(null);
-            getBillFacade().edit(getBill());
 
         } else {
             JsfUtil.addErrorMessage("No Bill to cancel");
         }
+        return true;
     }
 
     public void savePreComponent(Bill cbill) {
