@@ -667,6 +667,7 @@
             }
             //]]>
         </script>
+        <h:outputScript library="js" name="hmis-dob-box.js"/>
     </h:head>
 
     <h:body style="margin:0; padding:0;">
@@ -1007,6 +1008,7 @@
                                                               value="#{clientPortalKioskRegistrationController.newPatient.person.dob}"
                                                               showOnFocus="false"
                                                               showIcon="true"
+                                                              inputStyleClass="hmis-dob-input"
                                                               class="d-flex"
                                                               pattern="dd/MM/yyyy"
                                                               placeholder="DD/MM/YYYY"

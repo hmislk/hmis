@@ -1374,6 +1374,7 @@
             }
             //]]>
         </script>
+        <h:outputScript library="js" name="hmis-dob-box.js"/>
     </h:head>
 
     <h:body style="margin:0; padding:0;">
@@ -1658,6 +1659,7 @@
                                                         value="#{patientPortalController.patient.person.dob}"
                                                         showOnFocus="false"
                                                         showIcon="true"
+                                                        inputStyleClass="hmis-dob-input"
                                                         placeholder="DD/MM/YYYY"
                                                         pattern="dd/MM/yyyy"
                                                         monthNavigator="true"

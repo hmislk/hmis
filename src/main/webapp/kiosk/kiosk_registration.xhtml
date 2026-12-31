@@ -162,6 +162,7 @@
                 white-space: nowrap;
             }
         </style>
+        <h:outputScript library="js" name="hmis-dob-box.js"/>
     </h:head>
     <h:body>
         <h:form id="form">
@@ -333,6 +334,7 @@
                                               value="#{kioskController.patient.person.dob}"
                                               showOnFocus="false"
                                               showIcon="true"
+                                              inputStyleClass="hmis-dob-input"
                                               placeholder="DD/MM/YYYY"
                                               pattern="dd/MM/yyyy"
                                               monthNavigator="true"
