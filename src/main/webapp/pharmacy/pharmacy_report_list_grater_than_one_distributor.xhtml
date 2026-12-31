@@ -18,7 +18,7 @@
                                 <p:commandButton 
                                     ajax="false" 
                                     style="float: right;"
-                                    class="ui-button-success"
+                                    class="ui-button-info"
                                     icon="fa-solid fa-file-excel"
                                     value="Excel">
                                     <p:dataExporter  type="xlsx" target="tblItem" fileName="item_list"  />
@@ -26,7 +26,7 @@
 
                                 <p:commandButton 
                                     ajax="false"
-                                    class="ui-button-warning mx-2"
+                                    class="ui-button-success mx-2"
                                     icon="fa fa-refresh"
                                     style="float: right;" 
                                     value="Process"
@@ -35,7 +35,7 @@
                             </div>
                         </div>  
 
-                        <p:dataTable 
+                        <p:dataTable styleClass="p-datatable-sm" 
                             id="tblItem" 
                             value="#{pharmacySaleReportController.items}" 
                             var="i"

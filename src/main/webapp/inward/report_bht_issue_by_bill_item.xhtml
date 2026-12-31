@@ -54,12 +54,12 @@
                             </h:panelGrid>
 
                             <p:panelGrid columns="1">
-                                <p:commandButton ajax="false" value="Fill" 
+                                <p:commandButton ajax="false" value="Fill" class="ui-button-success" icon="fas fa-cogs" 
                                                  action="#{mdInwardReportController1.listInBhtBillItems()}"   ></p:commandButton>
-                                <p:commandButton value="Print" ajax="false" action="#"  >
+                                <p:commandButton value="Print" class="ui-button-warning" icon="fas fa-print" ajax="false" action="#"  >
                                     <p:printer target="gpBillPreview" ></p:printer>
                                 </p:commandButton>
-                                <p:commandButton ajax="false" value="Excel" styleClass="noPrintButton" style="float: right;" >
+                                <p:commandButton ajax="false" value="Excel" icon="fas fa-file-excel" styleClass="noPrintButton ui-button-info" style="float: right;" >
                                     <p:dataExporter type="xlsx" target="tbl" fileName="Detailed_Transfer_Listing"  />
                                 </p:commandButton>  
                             </p:panelGrid>
@@ -69,7 +69,7 @@
 
 
                         <h:panelGroup id="gpBillPreview">
-                            <p:dataTable id="tbl" styleClass="noBorder normalFont" 
+                            <p:dataTable id="tbl" styleClass="noBorder normalFont p-datatable-sm" 
                                          value="#{mdInwardReportController1.billItem}" var="i" 
                                          rowKey="#{i.id}" 
                                          rows="10"

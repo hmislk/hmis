@@ -15,7 +15,7 @@
                     <div class="col-md-12">
                         <p:commandButton 
                             style="float: right"
-                            class="ui-button-warning"
+                            class="ui-button-success"
                             icon="fa fa-refresh"
                             ajax="false" 
                             value="Process"
@@ -24,7 +24,7 @@
                     </div>
                 </div>
                 
-                <p:dataTable 
+                <p:dataTable styleClass="p-datatable-sm" 
                     value="#{pharmacySaleReportController.distributerWithDestributorItems}" 
                     var="di"
                     paginatorPosition="bottom"

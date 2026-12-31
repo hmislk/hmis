@@ -51,7 +51,7 @@
 
                     <div class="row">
                         <div class="col-6">
-                            <p:dataTable
+                            <p:dataTable styleClass="p-datatable-sm"
                                 value="#{itemMappingController.availableItems}"
                                 var="item"
                                 rowKey="#{item.id}"
@@ -112,7 +112,7 @@
                         </div>
                         <div class="col-6">
 
-                            <p:dataTable
+                            <p:dataTable stickyHeader="true" styleClass="p-datatable-sm"
                                 value="#{itemMappingController.items}"
                                 rowKey="#{im.id}"
                                 selection="#{itemMappingController.selectedItemMappings}"

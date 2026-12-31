@@ -137,7 +137,7 @@
                                     action="#{channelStaffPaymentBillController.makenull()}"/>
 
                             </div>
-                            <p:dataTable 
+                            <p:dataTable stickyHeader="true" styleClass="p-datatable-sm" 
                                 id="tblFee" 
                                 value="#{channelStaffPaymentBillController.dueBillFees}"
                                 selection="#{channelStaffPaymentBillController.payingBillFees}" 
@@ -282,7 +282,7 @@
                                 <p:commandButton 
                                     id="btnPay"
                                     onclick="var w = document.getElementById('#{p:resolveFirstComponentWithId('txtAbsentWarning',view).clientId}'); if (w &amp;&amp; w.textContent.length > 0) { return confirm(w.textContent); }"
-                                    value="Pay Doctor" 
+                                    value="Pay Doctor" icon="fas fa-money-bill-wave" 
                                     class="w-25 ui-button-success my-1"
                                     action="#{channelStaffPaymentBillController.settleBill}" 
                                     ajax="false"
