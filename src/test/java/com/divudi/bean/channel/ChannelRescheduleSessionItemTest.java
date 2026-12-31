@@ -517,6 +517,22 @@ class ChannelRescheduleSessionItemTest {
         assertEquals(2, created.stream().filter(o -> o instanceof BillFee).count());
     }
 
+    /** The POS receipt prints the start time of the service session (#27095). */
+    @Test
+    void aMoveUsesTheServiceSessionOfTheNewSession() throws Exception {
+        ServiceSession target = new ServiceSession();
+        target.setId(51L);
+        toSession.setOriginatingSession(target);
+        for (Object page : new Object[]{new BookingControllerViewScope(), new BookingControllerViewScopeMonth()}) {
+            wire(page, PaymentMethod.Cash);
+            BillSession old = booking(PaymentMethod.Cash, false);
+            old.setServiceSession(sessionDef);
+            BillSession moved = move(page, old);
+            assertSame(target, moved.getServiceSession());
+            assertSame(sessionDef, old.getServiceSession());
+        }
+    }
+
     @Test
     void secondMoveOfAMovedBookingKeepsOneSessionItem() throws Exception {
         BookingControllerViewScope page = new BookingControllerViewScope();

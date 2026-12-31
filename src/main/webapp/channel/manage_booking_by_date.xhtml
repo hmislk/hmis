@@ -987,9 +987,7 @@
                                                 <p:outputLabel value="Consultant"/>
                                                 <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.serviceSession.staff.person.nameWithTitle}"/>
                                                 <p:outputLabel value="Serial No"/>
-                                                <ui:repeat value="#{bookingControllerViewScope.selectedBillSession.bill.billItems}" var="bis" >
-                                                    <p:outputLabel value="#{bis.billSession.serialNo}"/>
-                                                </ui:repeat>
+                                                <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.serialNo}"/>
                                                 <p:outputLabel value="Appointment Date">
                                                 </p:outputLabel>
                                                 <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.sessionDate}"> 
@@ -1670,10 +1668,7 @@
                                 <p:outputLabel value="Patient Phoone Number"/>
                                 <p:inputText autocomplete="off" value="#{bookingControllerViewScope.selectedBillSession.bill.patient.person.phone}" />
                                 <p:outputLabel value="Current Appointment No"/>
-                                <ui:repeat value="#{bookingControllerViewScope.selectedBillSession.bill.billItems}" var="bis" >
-                                    <p:outputLabel value="#{bis.billSession.serialNo}">                                        
-                                    </p:outputLabel>
-                                </ui:repeat>
+                                <p:outputLabel value="#{bookingControllerViewScope.selectedBillSession.serialNo}"/>
                                 <p:outputLabel value="Appointment No"/>
                                 <p:inputText autocomplete="off" value="#{bookingControllerViewScope.serealNo}">                                        
                                 </p:inputText>

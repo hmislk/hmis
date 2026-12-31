@@ -1299,6 +1299,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         newBillSession.setSessionDate(getSelectedSessionInstanceForRechedule().getSessionDate());
         newBillSession.setSessionTime(getSelectedSessionInstanceForRechedule().getSessionTime());
         newBillSession.setStaff(getSelectedSessionInstanceForRechedule().getStaff());
+        ChannelRescheduleRules.useServiceSessionOf(newBillSession, getSelectedSessionInstanceForRechedule());
         newBillSession.setSerialNo(0);
 
         newBillSession.setPaidBillSession(bs.getPaidBillSession());
