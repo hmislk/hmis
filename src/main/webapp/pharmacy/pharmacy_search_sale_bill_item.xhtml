@@ -9,6 +9,7 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <h:outputScript library="js" name="hmis-open-bill-guard.js"/>
                 <h:form>
                     <p:panel header="Search Sale Bill Items">
                         <div class="row">
@@ -120,9 +121,9 @@
                                             id="btnViewBill"
                                             ajax="false"
                                             icon="fas fa-file-invoice"
-                                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBill()}">
-                                            <f:setPropertyActionListener value="#{pi.billId}" target="#{pharmacyBillSearch.billId}"/>
-                                        </p:commandButton>
+                                            styleClass="js-open-bill"
+                                            onclick="if (!hmisOpenBill(this)) { return false; }"
+                                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBillById(pi.billId)}"/>
                                         
                                         <p:tooltip for="btnViewBill" value="View Bill"  showDelay="0" hideDelay="0"></p:tooltip>
                                         

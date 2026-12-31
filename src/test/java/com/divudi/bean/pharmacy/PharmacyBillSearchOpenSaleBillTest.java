@@ -1,0 +1,60 @@
+package com.divudi.bean.pharmacy;
+
+import com.divudi.core.entity.Bill;
+import com.divudi.core.entity.BilledBill;
+import com.divudi.core.facade.BillFacade;
+import com.divudi.service.BillService;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/**
+ * One open of a sale bill from the bill search reads the bill exactly one time.
+ */
+public class PharmacyBillSearchOpenSaleBillTest {
+
+    @Test
+    public void openingASaleBillById_loadsItOnce() throws ReflectiveOperationException {
+        Bill sale = new BilledBill();
+        List<Object> loads = new ArrayList<>();
+
+        PharmacyBillSearch page = new PharmacyBillSearch();
+        page.setBillFacade(new BillFacade() {
+            @Override
+            public Bill findWithoutCache(Object id) {
+                loads.add(id);
+                return sale;
+            }
+        });
+        Field billService = PharmacyBillSearch.class.getDeclaredField("billService");
+        billService.setAccessible(true);
+        billService.set(page, new BillService() {
+            @Override
+            public Bill reloadBill(Long billId) {
+                loads.add(billId);
+                return sale;
+            }
+
+            @Override
+            public Bill reloadBill(Bill bill) {
+                loads.add(bill);
+                return sale;
+            }
+        });
+        page.setPrintPreview(true);
+
+        String outcome = page.navigatePharmacyReprintRetailBillById(1L);
+
+        assertEquals(1, loads.size());
+        assertSame(sale, page.getBill());
+        assertEquals(Long.valueOf(1L), page.getBillId());
+        assertFalse(page.isPrintPreview());
+        assertTrue(outcome.startsWith("/pharmacy/pharmacy_reprint_bill_sale?"), outcome);
+    }
+}

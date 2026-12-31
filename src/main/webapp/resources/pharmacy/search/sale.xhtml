@@ -19,6 +19,8 @@
         COALESCE prevents nullable LEFT JOINs from silently dropping rows.
     -->
     <cc:implementation>
+        <h:outputScript library="js" name="hmis-open-bill-guard.js"/>
+
         <p:panel styleClass="pharma-search-results">
             <f:facet name="header">
                 <div style="display:flex;justify-content:space-between;align-items:center;width:100%;">
@@ -119,11 +121,10 @@
                         <p:commandButton
                             ajax="false"
                             icon="fa fa-file-invoice"
-                            styleClass="ui-button-info ui-button-sm"
+                            styleClass="ui-button-info ui-button-sm js-open-bill"
                             title="View / Manage Bill"
-                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBill()}">
-                            <f:setPropertyActionListener value="#{dto.id}" target="#{pharmacyBillSearch.billId}"/>
-                        </p:commandButton>
+                            onclick="if (!hmisOpenBill(this)) { return false; }"
+                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBillById(dto.id)}"/>
                     </p:column>
 
                 </p:dataTable>
