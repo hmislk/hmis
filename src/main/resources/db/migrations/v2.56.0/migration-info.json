@@ -1,0 +1,33 @@
+{
+  "version": "v2.56.0",
+  "description": "Create the DESIGNCOMPONENTDEPARTMENT and PATIENTFORMENTRYHISTORY tables for clinic forms",
+  "githubIssue": "27576",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2027-01-01",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": [
+    "designcomponentdepartment",
+    "patientformentryhistory"
+  ],
+  "affectedModules": [
+    "EMR",
+    "Clinical Forms"
+  ],
+  "preRequisites": [
+    "Idempotent; changes no data. A table that already exists is left as it is.",
+    "Run before deploying the build that maps DesignComponentDepartment and PatientFormEntryHistory.",
+    "Also add the new columns with Admin > Missing Database Fields before deploying."
+  ],
+  "migrationSteps": [
+    {
+      "description": "Create DESIGNCOMPONENTDEPARTMENT with an index on the form"
+    },
+    {
+      "description": "Create PATIENTFORMENTRYHISTORY with an index on the entry"
+    }
+  ],
+  "rollbackNotes": [
+    "rollback.sql drops both tables and deletes the clinic form save history."
+  ]
+}

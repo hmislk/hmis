@@ -603,6 +603,16 @@
                                                                     <f:setPropertyActionListener value="#{visit}" target="#{pastPatientEncounterController.current}" />
                                                                 </h:commandLink>
 
+                                                                <!-- Clinical forms of this visit (#27576) -->
+                                                                <h:link id="lnkVisitForms" outcome="/emr/visit_forms" value="Forms"
+                                                                        title="Open the clinical forms of this visit"
+                                                                        styleClass="btn btn-sm btn-outline-primary ms-2 me-2"
+                                                                        rendered="#{webUserController.hasPrivilege('ClinicalFormFill') and visit.patientEncounterType ne 'Admission'}">
+                                                                    <f:param name="id" value="#{visit.id}" />
+                                                                </h:link>
+                                                                <h:outputText value="#{visit.name}" styleClass="me-2"
+                                                                              rendered="#{visit.parentEncounter ne null and not empty visit.name}" />
+
                                                                 <!-- Display comments with icon -->
                                                                 <h:outputText value="#{visit.comments}" rendered="#{not empty visit.comments}" styleClass="ml-2">
                                                                     <span><i class="fas fa-comments"></i> #{visit.comments}</span>

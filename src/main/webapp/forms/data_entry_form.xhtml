@@ -31,6 +31,29 @@
                                      placeholder="e.g. row row-cols-3 g-3"
                                      class="form-control w-100" />
                     </div>
+                    <div class="col-12 col-md-6 mb-2">
+                        <p:outputLabel value="Parent Form" for="selParentForm" class="form-label" />
+                        <p:selectOneMenu id="selParentForm" filter="true" filterMatchMode="contains"
+                                         value="#{designComponentController.currentDataEntryForm.parent}"
+                                         class="w-100">
+                            <f:selectItem itemLabel="None (top level form)" itemValue="#{null}" />
+                            <f:selectItems value="#{designComponentController.parentFormOptions}"
+                                           var="pf" itemLabel="#{pf.name}" itemValue="#{pf}" />
+                        </p:selectOneMenu>
+                    </div>
+                    <div class="col-12 col-md-3 mb-2 d-flex align-items-end">
+                        <div>
+                            <p:selectBooleanCheckbox id="chkRestricted"
+                                                     value="#{designComponentController.currentDataEntryForm.restricted}" />
+                            <p:outputLabel for="chkRestricted" value="Restricted" class="ms-2"
+                                           title="Only users with the restricted forms privilege can see or fill it" />
+                        </div>
+                    </div>
+                    <div class="col-12 col-md-3 mb-2">
+                        <p:outputLabel value="Form Version" class="form-label d-block" />
+                        <h:outputText id="txtFormVersion"
+                                      value="#{designComponentController.currentDataEntryForm.formVersion eq null ? 1 : designComponentController.currentDataEntryForm.formVersion}" />
+                    </div>
                 </div>
 
                 <div class="d-flex gap-2 mt-2">
@@ -45,6 +68,41 @@
                                      action="#{designComponentController.navigateToListDataEntryForms()}" />
                 </div>
             </p:panel>
+
+            <h:panelGroup id="panelDepartments" layout="block">
+                <p:panel header="Departments" class="mt-2"
+                         rendered="#{designComponentController.currentDataEntryForm.id != null}">
+                    <h:outputText styleClass="d-block small text-muted mb-2"
+                                  value="An empty list means that all departments can use this form." />
+                    <p:dataTable id="tblFormDepartments"
+                                 value="#{designComponentController.formDepartments}" var="link"
+                                 emptyMessage="All departments">
+                        <p:column headerText="Department">
+                            <h:outputText value="#{link.department.name}" />
+                        </p:column>
+                        <p:column headerText="Remove" style="width:6rem;text-align:center">
+                            <p:commandButton id="btnRemoveDepartment" icon="fa fa-trash" title="Remove this department"
+                                             styleClass="ui-button-danger"
+                                             process="@this" update=":formDataEntryForm:panelDepartments :growl"
+                                             action="#{designComponentController.removeFormDepartment(link)}" />
+                        </p:column>
+                    </p:dataTable>
+                    <div class="d-flex align-items-end gap-2 mt-2">
+                        <div>
+                            <p:outputLabel for="acDepartment" value="Department" class="form-label d-block" />
+                            <p:autoComplete id="acDepartment" forceSelection="true"
+                                            value="#{designComponentController.departmentToAdd}"
+                                            completeMethod="#{departmentController.completeDept}"
+                                            var="dept" itemLabel="#{dept.name}" itemValue="#{dept}" />
+                        </div>
+                        <p:commandButton id="btnAddDepartment" value="Add" icon="fa fa-plus"
+                                         title="Add this department to the list"
+                                         process="@this acDepartment"
+                                         update=":formDataEntryForm:panelDepartments :growl"
+                                         action="#{designComponentController.addFormDepartment()}" />
+                    </div>
+                </p:panel>
+            </h:panelGroup>
 
             <p:panel header="Fields" class="mt-2"
                      rendered="#{designComponentController.currentDataEntryForm.id != null}">

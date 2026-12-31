@@ -814,6 +814,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getPatientEncounterController().fillCurrentEncounterLists(opdVisit);
         getPatientEncounterController().generateDocumentsFromDocumentTemplates(opdVisit);
         getPatientEncounterController().saveSelected();
+        if (webUserController.hasPrivilege("ClinicalFormFill") && opdVisit.getId() != null) {
+            return "/emr/visit_forms?faces-redirect=true&id=" + opdVisit.getId();
+        }
         return "/emr/select_data_entry_form?faces-redirect=true";
     }
 
