@@ -1357,28 +1357,12 @@ public class ReportsTransfer implements Serializable {
         this.transferList = transferList;
     }
 
-    /**
-     * Only a return can be a draft with one of these types: a draft issue has the
-     * type PHARMACY_DISPOSAL_ISSUE_PRE. Older settled returns do not have the
-     * completed flag, but settling a return has always set its billed bill, and
-     * saving a draft does not. An issue and its cancellation both count.
-     */
-    static final String DISPOSAL_JOIN_AND_FILTER =
-            " left join b.billedBill bb"
-            + " left join b.referenceBill rb"
-            + " where (b.billTypeAtomic in :bts"
-            + " or (b.billTypeAtomic = :returnBta and (b.completed = true or bb.id is not null))"
-            + " or (b.billTypeAtomic = :issueCancelBta"
-            + " and (bb.billTypeAtomic = :disposalBta or rb.billTypeAtomic = :disposalBta)))";
+    private static final String DISPOSAL_FILTER =
+            " where b.billTypeAtomic in :bts and " + DisposalIssueReportRules.settledCondition("b");
 
     private static void addDisposalTypeParams(Map<String, Object> m) {
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        m.put("bts", bts);
-        m.put("returnBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
-        m.put("issueCancelBta", BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
-        m.put("disposalBta", BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
+        m.put("bts", DisposalIssueReportRules.billTypes());
+        DisposalIssueReportRules.addSettledParameters(m);
     }
 
     static double disposalIssueSign(BillTypeAtomic billTypeAtomic) {
@@ -1401,7 +1385,7 @@ public class ReportsTransfer implements Serializable {
         StringBuilder jpql = new StringBuilder();
         jpql.append("select b.toDepartment, b.billTypeAtomic, sum(abs(b.netTotal)) ")
                 .append(" from Bill b ")
-                .append(DISPOSAL_JOIN_AND_FILTER)
+                .append(DISPOSAL_FILTER)
                 .append(" and b.createdAt between :fromDate and :toDate")
                 .append(" and b.retired = false");
         if (hasFromDepartment) {
@@ -1419,7 +1403,7 @@ public class ReportsTransfer implements Serializable {
                 .append("b.billType, b.billTypeAtomic, b.cancelled, b.refunded, ")
                 .append("b.total, b.netTotal, b.discount) ")
                 .append(" from Bill b")
-                .append(DISPOSAL_JOIN_AND_FILTER)
+                .append(DISPOSAL_FILTER)
                 .append(" and b.createdAt between :fd and :td")
                 .append(" and b.retired = false");
         if (hasFromDepartment) {
@@ -2188,10 +2172,7 @@ public class ReportsTransfer implements Serializable {
 
         // Use DTO-based approach with BillTypeAtomic for disposal issues
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        List<BillTypeAtomic> bts = DisposalIssueReportRules.billTypes();
 
         StringBuilder jpql = new StringBuilder();
         jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
@@ -2206,11 +2187,12 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and bi.bill.completed = true");
+        jpql.append(" and " + DisposalIssueReportRules.settledCondition("bi.bill"));
         jpql.append(" and (pbi.retired = false OR pbi IS NULL)");
         jpql.append(" and (ib.retired = false OR ib IS NULL)");
 
         m.put("bts", bts);
+        DisposalIssueReportRules.addSettledParameters(m);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
@@ -2290,10 +2272,7 @@ public class ReportsTransfer implements Serializable {
 
         // Use DTO-based approach with BillTypeAtomic for disposal issues
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        List<BillTypeAtomic> bts = DisposalIssueReportRules.billTypes();
 
         StringBuilder jpql = new StringBuilder();
         jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
@@ -2308,11 +2287,12 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and bi.bill.completed = true");
+        jpql.append(" and " + DisposalIssueReportRules.settledCondition("bi.bill"));
         jpql.append(" and (pbi.retired = false OR pbi IS NULL)");
         jpql.append(" and (ib.retired = false OR ib IS NULL)");
 
         m.put("bts", bts);
+        DisposalIssueReportRules.addSettledParameters(m);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
@@ -2398,10 +2378,7 @@ public class ReportsTransfer implements Serializable {
 
         // Use DTO-based approach with BillTypeAtomic for disposal issues (without margin/batch details)
         Map<String, Object> m = new HashMap<>();
-        List<BillTypeAtomic> bts = new ArrayList<>();
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-        bts.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+        List<BillTypeAtomic> bts = DisposalIssueReportRules.billTypes();
 
         StringBuilder jpql = new StringBuilder();
         jpql.append("select new com.divudi.core.data.dto.PharmacyItemPurchaseDTO(");
@@ -2414,9 +2391,10 @@ public class ReportsTransfer implements Serializable {
         jpql.append(" and bi.retired = false");
         jpql.append(" and bi.bill.retired = false");
         jpql.append(" and bi.item.retired = false");
-        jpql.append(" and bi.bill.completed = true");
+        jpql.append(" and " + DisposalIssueReportRules.settledCondition("bi.bill"));
 
         m.put("bts", bts);
+        DisposalIssueReportRules.addSettledParameters(m);
         m.put("fd", fromDate);
         m.put("td", toDate);
 
