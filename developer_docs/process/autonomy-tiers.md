@@ -46,6 +46,22 @@ The answer covers the action in the question. It does not cover a wider action. 
 
 If a window's permission check blocks the action, tell the user at once. Pass the job to another member only if the user allowed that action in that member's window. Never use this to go around a block.
 
+### Limits of a permission
+
+An ask for permission has one line with these parts:
+
+`Covers: exact ids, branch or sha | Limit: ... | Ends: ...`
+
+- Add `Only after ...` to the line if there is a condition.
+- If `Covers` or `Limit` is missing from the ask, ask before you act.
+- If no end is stated, the permission is for one use. It ends after 7 unused days.
+- The permission also ends when the action is done or failed once. A retry that the ask allows is not a failure.
+- It also ends when the facts changed, or at the end time.
+- A restart or a tool block never renews or widens the permission.
+- An order that the user types without an ask needs no such line. Do it as R2 says.
+- Before you act on the ask of another member, call `get_ask`. Quote the limits in the hub line.
+- If the user changes a condition in a window, first write the exact words and the time in the hub task.
+
 ## R3 - Do, then report
 
 - Production settings (config options): follow [production-settings-changes](../configuration/production-settings-changes.md). Save the old value, read it back, at most 5 per member a day.
@@ -54,6 +70,23 @@ If a window's permission check blocks the action, tell the user at once. Pass th
 - Issues and public text, after the guard.
 
 Exception: a setting that switches OFF a money, stock, clinical or security check needs the user's order, a named watcher, a review date agreed with the user (no switch-back without the user) and a daily count of affected records while it is off.
+
+## Loops, scheduled jobs and unattended work
+
+Before you start a loop, a scheduled job or an unattended job, state these items:
+
+1. The stop limit: rounds, time or usage.
+2. What "nothing changed" means.
+3. Who you ask.
+
+At the limit, stop, report and ask one time. Never extend your own limit.
+
+Stall rule:
+
+- A round is one agent run, or one build or test cycle, on the same step.
+- A wait for a member, CI or the user is not a round.
+- A new fact is one that you can check: a test result, a sha, a found or excluded cause, or an answer.
+- After 2 rounds with no new fact, say "stalled". Change the plan one time, then ask.
 
 ## R4 - Still ask the user
 
