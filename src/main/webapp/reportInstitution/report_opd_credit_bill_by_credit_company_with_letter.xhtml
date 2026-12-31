@@ -140,21 +140,23 @@
 
             </p:panel>
 
-            <p:panel >
-                <p:commandButton class="ui-button-info" icon="fas fa-print" value="Print" ajax="false" action="#">
-                    <p:printer target="gpBillPreviewPaysheet" ></p:printer>
-                </p:commandButton>
-                <p:commandButton class="ui-button-info mx-2" icon="fas fa-print" value="Print(Tax Invoice)" ajax="false" action="#">
-                    <p:printer target="gpBillPreviewPaysheet2" ></p:printer>
-                </p:commandButton>
-                <p:panel   id="gpBillPreviewPaysheet"  styleClass="noBorder summeryBorder">
-                    <cre:credit_letter bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
+            <h:panelGroup layout="block" rendered="#{not empty creditSummeryController.creditBills}">
+                <p:panel >
+                    <p:commandButton class="ui-button-info" icon="fas fa-print" value="Print" ajax="false" action="#">
+                        <p:printer target="gpBillPreviewPaysheet" ></p:printer>
+                    </p:commandButton>
+                    <p:commandButton class="ui-button-info mx-2" icon="fas fa-print" value="Print(Tax Invoice)" ajax="false" action="#">
+                        <p:printer target="gpBillPreviewPaysheet2" ></p:printer>
+                    </p:commandButton>
+                    <p:panel   id="gpBillPreviewPaysheet"  styleClass="noBorder summeryBorder">
+                        <cre:credit_letter bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
+                    </p:panel>
+                    <p:spacer height="550" />
+                    <p:panel   id="gpBillPreviewPaysheet2"  styleClass="noBorder summeryBorder">
+                        <cre:credit_letter_vat_invoice bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
+                    </p:panel>
                 </p:panel>
-                <p:spacer height="550" />
-                <p:panel   id="gpBillPreviewPaysheet2"  styleClass="noBorder summeryBorder">
-                    <cre:credit_letter_vat_invoice bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
-                </p:panel>
-            </p:panel>
+            </h:panelGroup>
         </h:form>
     </ui:define>
 

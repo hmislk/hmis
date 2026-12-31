@@ -240,7 +240,7 @@
                             </p:dataTable>
                         </h:panelGroup>
                     </p:panel>
-                    <p:panel rendered="#{inwardReportController.institution ne null}">
+                    <p:panel rendered="#{inwardReportController.institution ne null and not empty inwardReportController.patientEncounters}">
                         <p:commandButton value="Print" ajax="false" action="#">
                             <p:printer target="gpBillPreviewPaysheet" ></p:printer>
                         </p:commandButton>
