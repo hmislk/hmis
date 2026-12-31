@@ -5,13 +5,56 @@
 package com.divudi.core.data;
 
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Set;
 
 /**
  *
  * @author Dr M H B Ariyaratne <buddhika.ari at gmail.com>
  */
 public class FinancialReport {
+
+    /**
+     * Not part of the net total: the original is not counted. The net total
+     * never took these payments off, so it does not count their cancellations,
+     * returns and refunds. A payment and its reversal then stay equal.
+     */
+    private static final Set<BillTypeAtomic> NOT_IN_NET_TOTAL = Collections.unmodifiableSet(EnumSet.of(
+            BillTypeAtomic.SUPPLIER_PAYMENT,
+            BillTypeAtomic.SUPPLIER_PAYMENT_CANCELLED,
+            BillTypeAtomic.SUPPLIER_PAYMENT_RETURNED,
+            BillTypeAtomic.OPERATIONAL_EXPENSES,
+            BillTypeAtomic.OPERATIONAL_EXPENSES_CANCELLED,
+            BillTypeAtomic.PHARMACY_GRN,
+            BillTypeAtomic.PHARMACY_GRN_CANCELLED,
+            BillTypeAtomic.PHARMACY_GRN_REFUND,
+            BillTypeAtomic.PHARMACY_GRN_RETURN,
+            BillTypeAtomic.PHARMACY_GRN_RETURN_CANCELLATION,
+            BillTypeAtomic.PHARMACY_DIRECT_PURCHASE,
+            BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_CANCELLED,
+            BillTypeAtomic.PHARMACY_DIRECT_PURCHASE_REFUND,
+            BillTypeAtomic.CC_AGENT_PAYMENT,
+            BillTypeAtomic.CC_AGENT_PAYMENT_CANCELLATION,
+            BillTypeAtomic.CC_PAYMENT_MADE_BILL,
+            BillTypeAtomic.CC_PAYMENT_MADE_CANCELLATION_BILL,
+            BillTypeAtomic.INWARD_SERVICE_PROFESSIONAL_PAYMENT_BILL));
+
+    /**
+     * Float and bank types are not part of the cash, card or other net totals.
+     * The float and bank rows count them, and calculateTotal adds those rows. A
+     * float or bank type that no row counts is a change that has an original
+     * outside the net totals, so its reversal stays outside them too.
+     */
+    private static final Set<BillFinanceType> FLOAT_AND_BANK = Collections.unmodifiableSet(EnumSet.of(
+            BillFinanceType.FLOAT_CHANGE,
+            BillFinanceType.FLOAT_INCREASE,
+            BillFinanceType.FLOAT_DECREASE,
+            BillFinanceType.FLOAT_STARTING_BALANCE,
+            BillFinanceType.FLOAT_CLOSING_BALANCE,
+            BillFinanceType.BANK_IN,
+            BillFinanceType.BANK_OUT));
 
     private AtomicBillTypeTotals atomicBillTypeTotals;
 
@@ -185,16 +228,34 @@ public class FinancialReport {
 
         total += netVoucherTotal;
 
-        // Adjust float and handover transactions
+        // Float and bank rows are signed; Total adds them
         total += floatReceived;
 
-        total -= floatHandover;
+        total += floatHandover;
 
         total -= shiftEndFunds;
 
-        // Adjust bank transactions
-        total += bankWithdrawals - bankDeposits;
+        total += bankWithdrawals + bankDeposits;
 
+    }
+
+    /**
+     * The petty cash payment writer stores an issue as money in and its
+     * cancellation as money out. For these two types the sign comes from the
+     * type, so that the stored rows and rows with a corrected sign are right.
+     */
+    private double getSignedRefundedTotal(List<BillTypeAtomic> billTypes, List<PaymentMethod> paymentMethods) {
+        List<BillTypeAtomic> signedTypes = new ArrayList<>(billTypes);
+        double total = 0;
+        if (signedTypes.remove(BillTypeAtomic.PETTY_CASH_ISSUE)) {
+            total -= Math.abs(atomicBillTypeTotals.getTotal(
+                    Collections.singletonList(BillTypeAtomic.PETTY_CASH_ISSUE), paymentMethods));
+        }
+        if (signedTypes.remove(BillTypeAtomic.PETTY_CASH_BILL_CANCELLATION)) {
+            total += Math.abs(atomicBillTypeTotals.getTotal(
+                    Collections.singletonList(BillTypeAtomic.PETTY_CASH_BILL_CANCELLATION), paymentMethods));
+        }
+        return total + atomicBillTypeTotals.getTotal(signedTypes, paymentMethods);
     }
 
     public double getCollectedCash() {
@@ -203,12 +264,13 @@ public class FinancialReport {
     }
 
     public double getRefundedCash() {
-        refundedCash = atomicBillTypeTotals.getTotal(getBillTypesForRefundedCash(), getPaymentMethodsForRefundedCash());
+        refundedCash = getSignedRefundedTotal(getBillTypesForRefundedCash(), getPaymentMethodsForRefundedCash());
         return refundedCash;
     }
 
     public double getNetCashTotal() {
-        netCashTotal = getCollectedCash() - Math.abs(getRefundedCash()) ;
+        // Stored values are signed and no bill type is in both lists.
+        netCashTotal = getCollectedCash() + getRefundedCash();
         return netCashTotal;
     }
 
@@ -233,12 +295,12 @@ public class FinancialReport {
     }
 
     public double getRefundedCreditCard() {
-        refundedCreditCard = atomicBillTypeTotals.getTotal(getBillTypesForRefundedCreditCard(), getPaymentMethodsForRefundedCreditCard());
+        refundedCreditCard = getSignedRefundedTotal(getBillTypesForRefundedCreditCard(), getPaymentMethodsForRefundedCreditCard());
         return refundedCreditCard;
     }
 
     public double getNetCreditCardTotal() {
-        netCreditCardTotal = getCollectedCreditCard() - Math.abs(getRefundedCreditCard());
+        netCreditCardTotal = getCollectedCreditCard() + getRefundedCreditCard();
         return netCreditCardTotal;
     }
 
@@ -248,12 +310,12 @@ public class FinancialReport {
     }
 
     public double getRefundedOtherNonCredit() {
-        refundedOtherNonCredit = atomicBillTypeTotals.getTotal(getBillTypesForRefundedDebitCard(), getPaymentMethodsForRefundedDebitCard());
+        refundedOtherNonCredit = getSignedRefundedTotal(getBillTypesForRefundedDebitCard(), getPaymentMethodsForRefundedDebitCard());
         return refundedOtherNonCredit;
     }
 
     public double getNetOtherNonCreditTotal() {
-        netOtherNonCreditTotal = getCollectedOtherNonCredit() - Math.abs(getRefundedOtherNonCredit());
+        netOtherNonCreditTotal = getCollectedOtherNonCredit() + getRefundedOtherNonCredit();
         return netOtherNonCreditTotal;
     }
 
@@ -360,18 +422,15 @@ public class FinancialReport {
         if (billTypesForCollectedCash == null) {
             billTypesForCollectedCash = new ArrayList<>();
             billTypesForCollectedCash = BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN);
+            // A type counts one time: the refunded list takes it
+            billTypesForCollectedCash.removeAll(getBillTypesForRefundedCash());
+            billTypesForCollectedCash.removeAll(NOT_IN_NET_TOTAL);
         }
         return billTypesForCollectedCash;
     }
 
     public List<BillTypeAtomic> getBillTypesForChannelCollected() {
-        List<BillTypeAtomic> cc = new ArrayList<>();
-        BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN);
-        if (billTypesForCollectedCash == null) {
-            billTypesForCollectedCash = new ArrayList<>();
-            billTypesForCollectedCash = BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN);
-        }
-        return billTypesForCollectedCash;
+        return getBillTypesForCollectedCash();
     }
 
     public List<PaymentMethod> getPaymentMethodsForRefundedCash() {
@@ -389,6 +448,8 @@ public class FinancialReport {
             billTypesForRefundedCash.addAll(BillTypeAtomic.findByCategory(BillCategory.REFUND));
             billTypesForRefundedCash.addAll(BillTypeAtomic.findByCategory(BillCategory.CANCELLATION));
             billTypesForRefundedCash.addAll(BillTypeAtomic.findByCategory(BillCategory.PAYMENTS));
+            billTypesForRefundedCash.removeAll(NOT_IN_NET_TOTAL);
+            billTypesForRefundedCash.removeIf(type -> FLOAT_AND_BANK.contains(type.getBillFinanceType()));
         }
         return billTypesForRefundedCash;
     }
@@ -489,6 +550,8 @@ public class FinancialReport {
             billTypesForCollectedCreditCard.add(BillTypeAtomic.OPD_BILL_WITH_PAYMENT);
             billTypesForCollectedCreditCard.addAll(BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN));
             // Add other BillTypeAtomic entries if they are collected via credit card
+            billTypesForCollectedCreditCard.removeAll(getBillTypesForRefundedCreditCard());
+            billTypesForCollectedCreditCard.removeAll(NOT_IN_NET_TOTAL);
         }
         return billTypesForCollectedCreditCard;
     }
@@ -510,7 +573,10 @@ public class FinancialReport {
             // Assuming CHANNEL_REFUND is refunded via credit card
             billTypesForRefundedCreditCard.addAll(BillTypeAtomic.findByCategory(BillCategory.REFUND));
             billTypesForRefundedCreditCard.addAll(BillTypeAtomic.findByCategory(BillCategory.CANCELLATION));
+            billTypesForRefundedCreditCard.addAll(BillTypeAtomic.findByCategory(BillCategory.PAYMENTS));
             // Add other BillTypeAtomic entries if they are refunded via credit card
+            billTypesForRefundedCreditCard.removeAll(NOT_IN_NET_TOTAL);
+            billTypesForRefundedCreditCard.removeIf(type -> FLOAT_AND_BANK.contains(type.getBillFinanceType()));
         }
         return billTypesForRefundedCreditCard;
     }
@@ -559,6 +625,8 @@ public class FinancialReport {
             billTypesForCollectedDebitCard = new ArrayList<>();
             billTypesForCollectedDebitCard.addAll(BillTypeAtomic.findByFinanceType(BillFinanceType.CASH_IN));
             billTypesForCollectedDebitCard.addAll(BillTypeAtomic.findByFinanceType(BillFinanceType.CREDIT_IN));
+            billTypesForCollectedDebitCard.removeAll(getBillTypesForRefundedDebitCard());
+            billTypesForCollectedDebitCard.removeAll(NOT_IN_NET_TOTAL);
             // Add BillTypeAtomic entries that represent debit card collections
             // Assuming specific services like CHANNEL_BOOKING_WITH_PAYMENT are paid for with debit cards
             //billTypesForCollectedDebitCard.add(BillTypeAtomic.CHANNEL_BOOKING_WITH_PAYMENT);
@@ -597,6 +665,8 @@ public class FinancialReport {
             billTypesForRefundedDebitCard.addAll(BillTypeAtomic.findByCategory(BillCategory.CANCELLATION));
             billTypesForRefundedDebitCard.addAll(BillTypeAtomic.findByCategory(BillCategory.PAYMENTS));
             // Include any other applicable BillTypeAtomic entries for debit card refunds
+            billTypesForRefundedDebitCard.removeAll(NOT_IN_NET_TOTAL);
+            billTypesForRefundedDebitCard.removeIf(type -> FLOAT_AND_BANK.contains(type.getBillFinanceType()));
         }
         return billTypesForRefundedDebitCard;
     }
