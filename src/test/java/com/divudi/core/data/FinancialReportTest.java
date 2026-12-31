@@ -122,9 +122,6 @@ class FinancialReportTest {
     }
 
     private static final BillTypeAtomic[][] PAIRS_NOT_IN_NET_TOTAL = {
-        {BillTypeAtomic.SUPPLIER_PAYMENT, BillTypeAtomic.SUPPLIER_PAYMENT_CANCELLED},
-        {BillTypeAtomic.SUPPLIER_PAYMENT, BillTypeAtomic.SUPPLIER_PAYMENT_RETURNED},
-        {BillTypeAtomic.OPERATIONAL_EXPENSES, BillTypeAtomic.OPERATIONAL_EXPENSES_CANCELLED},
         {BillTypeAtomic.PHARMACY_GRN, BillTypeAtomic.PHARMACY_GRN_CANCELLED},
         {BillTypeAtomic.PHARMACY_GRN, BillTypeAtomic.PHARMACY_GRN_REFUND},
         {BillTypeAtomic.PHARMACY_GRN, BillTypeAtomic.PHARMACY_GRN_RETURN},
@@ -160,6 +157,74 @@ class FinancialReportTest {
                 }
             }
         }
+    }
+
+    private static final BillTypeAtomic[][] PAIRS_PAID_OUT = {
+        {BillTypeAtomic.SUPPLIER_PAYMENT, BillTypeAtomic.SUPPLIER_PAYMENT_CANCELLED},
+        {BillTypeAtomic.SUPPLIER_PAYMENT, BillTypeAtomic.SUPPLIER_PAYMENT_RETURNED},
+        {BillTypeAtomic.OPERATIONAL_EXPENSES, BillTypeAtomic.OPERATIONAL_EXPENSES_CANCELLED}};
+
+    @Test
+    void aCashSupplierPaymentOrExpenseIsTakenOffOneTimeForBothStoredSigns() {
+        for (BillTypeAtomic[] pair : PAIRS_PAID_OUT) {
+            for (double stored : new double[]{1000, -1000}) {
+                assertEquals(-1000, net(PaymentMethod.Cash, pair[0], stored, null, 0), pair[0] + " " + stored);
+            }
+        }
+    }
+
+    @Test
+    void aCashSupplierPaymentOrExpenseAndItsReversalGiveNoChange() {
+        for (BillTypeAtomic[] pair : PAIRS_PAID_OUT) {
+            for (double payment : new double[]{1000, -1000}) {
+                for (double reversal : new double[]{1000, -1000}) {
+                    String label = pair[1] + " " + payment + " " + reversal;
+                    assertEquals(0, net(PaymentMethod.Cash, pair[0], payment, pair[1], reversal), label);
+                    assertEquals(1000, net(PaymentMethod.Cash, pair[1], reversal, null, 0), label);
+                }
+            }
+        }
+    }
+
+    @Test
+    void byCardChequeOrSlipTheyChangeNoTotal() {
+        BillTypeAtomic[] types = {
+            BillTypeAtomic.SUPPLIER_PAYMENT,
+            BillTypeAtomic.SUPPLIER_PAYMENT_CANCELLED,
+            BillTypeAtomic.SUPPLIER_PAYMENT_RETURNED,
+            BillTypeAtomic.OPERATIONAL_EXPENSES,
+            BillTypeAtomic.OPERATIONAL_EXPENSES_CANCELLED};
+
+        for (PaymentMethod method : new PaymentMethod[]{PaymentMethod.Card, PaymentMethod.Cheque, PaymentMethod.Slip}) {
+            for (BillTypeAtomic type : types) {
+                for (double stored : new double[]{1000, -1000}) {
+                    AtomicBillTypeTotals one = new AtomicBillTypeTotals();
+                    one.addOrUpdateAtomicRecord(type, method, stored);
+                    FinancialReport r = new FinancialReport(one);
+                    String label = method + " " + type + " " + stored;
+
+                    assertEquals(0, r.getCollectedCreditCard(), label);
+                    assertEquals(0, r.getRefundedCreditCard(), label);
+                    assertEquals(0, r.getNetCreditCardTotal(), label);
+                    assertEquals(0, r.getCollectedOtherNonCredit(), label);
+                    assertEquals(0, r.getRefundedOtherNonCredit(), label);
+                    assertEquals(0, r.getNetOtherNonCreditTotal(), label);
+                    assertEquals(0, r.getNetCashTotal(), label);
+                    assertEquals(0, r.getTotal(), label);
+                }
+            }
+        }
+    }
+
+    @Test
+    void aSupplierPaymentIsUnderRefunded() {
+        cash(BillTypeAtomic.OPD_BATCH_BILL_WITH_PAYMENT, 5000);
+        cash(BillTypeAtomic.SUPPLIER_PAYMENT, -1000);
+
+        assertEquals(5000, report.getCollectedCash());
+        assertEquals(-1000, report.getRefundedCash());
+        assertEquals(4000, report.getNetCashTotal());
+        assertEquals(4000, report.getTotal());
     }
 
     @Test
