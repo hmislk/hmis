@@ -76,4 +76,10 @@ public class JsfUtil {
     public static boolean isValidationPassed() {
         return !FacesContext.getCurrentInstance().isValidationFailed();
     }
+
+    public static void addInfoMessage(String string) {
+        FacesMessage facesMsg = new FacesMessage(FacesMessage.SEVERITY_INFO, string, null);
+        FacesContext.getCurrentInstance().addMessage(null, facesMsg);
+    }
+
 }
