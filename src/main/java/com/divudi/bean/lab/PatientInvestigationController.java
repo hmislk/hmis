@@ -365,8 +365,28 @@ public class PatientInvestigationController implements Serializable {
         }
 
         if (!configOptionApplicationController.getBooleanValueByKey("Allow a sample to be separated in any Status. ", true)) {
-            if (currentPatientSample.getSampleSent() || currentPatientSample.getOutsourced()) {
-                JsfUtil.addErrorMessage("This Sample Already Sent to Laboratory !. ");
+
+            boolean barcodeGenerated = Boolean.TRUE.equals(currentPatientSample.getBarcodeGenerated());
+            boolean collected = Boolean.TRUE.equals(currentPatientSample.getSampleCollected());
+            boolean sent = Boolean.TRUE.equals(currentPatientSample.getSampleSent());
+            boolean receivedAtLab = Boolean.TRUE.equals(currentPatientSample.getSampleReceivedAtLab());
+            boolean outsourced = Boolean.TRUE.equals(currentPatientSample.getOutsourced());
+
+            // Barcode generated, but sample not collected
+            if (barcodeGenerated && !collected) {
+                JsfUtil.addErrorMessage("Sample has not been collected yet. Please collect the sample first.");
+                return "";
+            }
+
+            // Outsourced samples cannot be separated
+            if (outsourced) {
+                JsfUtil.addErrorMessage("This sample has been outsourced and cannot be separated.");
+                return "";
+            }
+
+            // Sent, but not received at the lab
+            if (sent && !receivedAtLab) {
+                JsfUtil.addErrorMessage("Sample has been sent but not yet received at the lab. Please receive the sample first.");
                 return "";
             }
         }
