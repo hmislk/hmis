@@ -1986,16 +1986,34 @@ public class TransferRequestController implements Serializable {
             return false;
         }
 
-        String configKey = "Allow " + departmentType.getLabel() +
-                           " Items In Pharmacy Transactions for " +
-                           toDepartment.getName();
+        return isDepartmentTypeAllowedByOptions(departmentType, toDepartment.getName(), configOptionApplicationController);
+    }
 
-        // Default values (matching SessionController logic)
+    /**
+     * Reads the options that allow a department type for a department.
+     * <p>
+     * Lab and ETU have a label that differs from the name in the option key.
+     * This page used to build its key from the label, so a site can hold a
+     * label-named row that is true. Such a row is still honoured, but neither
+     * row is created here: a row created here with false would override the
+     * default of the other pages that read the same key.
+     */
+    static boolean isDepartmentTypeAllowedByOptions(DepartmentType departmentType, String departmentName,
+            ConfigOptionApplicationController options) {
+        String suffix = " Items In Pharmacy Transactions for " + departmentName;
+        String labelKey = "Allow " + departmentType.getLabel() + suffix;
+        String keyName = departmentType.getPharmacyTransactionKeyName();
+
         // Pharmacy and Store default to true, others default to false
         boolean defaultValue = (departmentType == DepartmentType.Pharmacy ||
                                departmentType == DepartmentType.Store);
 
-        return configOptionApplicationController.getBooleanValueByKey(configKey, defaultValue);
+        if (keyName == null || keyName.equals(departmentType.getLabel())) {
+            return options.getBooleanValueByKey(labelKey, defaultValue);
+        }
+
+        return options.getBooleanValueByKeyReadOnly("Allow " + keyName + suffix, defaultValue)
+                || options.getBooleanValueByKeyReadOnly(labelKey, false);
     }
 
     /**
