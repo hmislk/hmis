@@ -6719,11 +6719,11 @@ public class PharmacyReportController implements Serializable {
                 double rawCostRate = row[12] != null ? ((Number) row[12]).doubleValue() : 0.0;
                 double rawRetailRate = row[14] != null ? ((Number) row[14]).doubleValue() : 0.0;
                 // RETURN stores bifd values as positive (inflow); ISSUE/CANCELLED as negative (outflow).
-                // When bifd row is absent fall back to qty*rate with matching sign.
+                // When bifd row is absent fall back to |qty|*rate with matching sign: an issue has a negative qty.
                 double bifdSign = (bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN) ? 1.0 : -1.0;
-                double rawPurchaseVal = row[11] != null ? ((Number) row[11]).doubleValue() : bifdSign * rawQty * rawPurchaseRate;
-                double rawCostVal = row[13] != null ? ((Number) row[13]).doubleValue() : bifdSign * rawQty * rawCostRate;
-                double rawRetailVal = row[15] != null ? ((Number) row[15]).doubleValue() : bifdSign * rawQty * rawRetailRate;
+                double rawPurchaseVal = row[11] != null ? ((Number) row[11]).doubleValue() : bifdSign * Math.abs(rawQty) * rawPurchaseRate;
+                double rawCostVal = row[13] != null ? ((Number) row[13]).doubleValue() : bifdSign * Math.abs(rawQty) * rawCostRate;
+                double rawRetailVal = row[15] != null ? ((Number) row[15]).doubleValue() : bifdSign * Math.abs(rawQty) * rawRetailRate;
 
                 double qty = DisposalIssueReportRules.stockQuantity(bta, rawQty);
                 double purchaseVal = DisposalIssueReportRules.consumptionValue(bta, rawPurchaseVal);

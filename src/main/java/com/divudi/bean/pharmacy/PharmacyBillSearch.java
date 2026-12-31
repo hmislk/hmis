@@ -1401,9 +1401,13 @@ public class PharmacyBillSearch implements Serializable {
         // Here the stock is back and the bill is linked to its cancellation, so a failure
         // of this save must not tell the user that the cancellation failed. The reports
         // use the link, not this flag.
+        // The saved bill is used: c still has its unsaved stock bill, and a second save of c
+        // would add a second stock bill row.
         c.setCompleted(true);
         try {
-            getBillFacade().edit(c);
+            Bill saved = getBillFacade().find(c.getId());
+            saved.setCompleted(true);
+            getBillFacade().edit(saved);
         } catch (RuntimeException e) {
             LOGGER.log(Level.WARNING, "The completed flag of cancellation bill " + c.getId() + " was not saved", e);
         }

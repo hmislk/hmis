@@ -198,4 +198,41 @@ class DisposalCancelConsumptionReportTest {
             assertCountsOnlySettledBills(capturedJpql.get(i), capturedParams.get(i), "b");
         }
     }
+
+    /** An item without a finance row uses the quantity and the rate; an issue has a negative quantity. */
+    @Test
+    void anItemWithoutFinanceRowKeepsTheDirectionOfItsBillType() throws Exception {
+        PharmacyReportController reportController = new PharmacyReportController();
+        List<Object[]> rows = new ArrayList<>();
+        rows.add(rowWithoutFinance(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE, -10.0));
+        rows.add(rowWithoutFinance(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN, 2.0));
+        rows.add(rowWithoutFinance(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED, 3.0));
+        rows.add(rowWithoutFinance(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED, -1.0));
+        setField(reportController, "billItemFacade", new BillItemFacade() {
+            @Override
+            public List<Object[]> findObjectsArrayByJpql(String jpql, Map<String, Object> parameters, TemporalType tt) {
+                return rows;
+            }
+        });
+        reportController.setFromDate(new Date(0));
+        reportController.setToDate(new Date(1000));
+
+        reportController.processStockConsumptionDto();
+
+        assertEquals(4, reportController.getStockConsumptionItemDtos().size());
+        // 10 issued, less 2 returned, 3 and 1 cancelled
+        assertEquals(4 * 5.0, reportController.getDtoStockConsumptionPurchaseTotal(), 0.001);
+        assertEquals(4 * 6.0, reportController.getDtoStockConsumptionCostTotal(), 0.001);
+        assertEquals(4 * 8.0, reportController.getDtoStockConsumptionRetailTotal(), 0.001);
+    }
+
+    private static Object[] rowWithoutFinance(BillTypeAtomic type, double qty) {
+        Object[] row = new Object[20];
+        row[9] = qty;
+        row[10] = 5.0;
+        row[12] = 6.0;
+        row[14] = 8.0;
+        row[19] = type;
+        return row;
+    }
 }
