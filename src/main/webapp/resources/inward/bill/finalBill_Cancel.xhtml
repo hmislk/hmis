@@ -285,7 +285,7 @@
                                         </h:panelGroup>
                                     </td>
                                     <td  style="width: 30%;text-align: right;font-size: 13px!important;">
-                                        <h:outputLabel  value="#{bip.adjustedValue}">
+                                        <h:outputLabel  value="#{bhtSummeryController.printedLineAmount(bip)}">
                                             <f:convertNumber pattern="#,##0.00" />
                                         </h:outputLabel>
                                     </td>
@@ -302,7 +302,7 @@
                                 <td style="text-align: right;"><h:outputLabel value="-------------------" /></td>
                             </tr>
 
-                            <h:panelGroup rendered="#{cc.attrs.bill.discount ne 0.0 and not empty cc.attrs.bill.discountCommentText}">
+                            <h:panelGroup rendered="#{bhtSummeryController.printedBillAmount(cc.attrs.bill, cc.attrs.bill.discount) ne 0.0 and not empty cc.attrs.bill.discountCommentText}">
                                 <tr>
                                     <td colspan="3" style="text-align: left;font-size: 12px;">
                                         <h:outputLabel value="Discount Comment: "/><h:outputText value="#{cc.attrs.bill.discountCommentText}"/>

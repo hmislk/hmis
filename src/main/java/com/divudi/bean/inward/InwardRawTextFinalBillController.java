@@ -184,8 +184,8 @@ public class InwardRawTextFinalBillController implements Serializable {
             d.netAmount = money.format(bill.getTotal() - bill.getPaidAmount());
         } else {
             addFinalBillCharges(d, bill, money);
-            d.totalAmount = money.format(bill.getTotal());
-            d.discounts = money.format(bill.getDiscount());
+            d.totalAmount = money.format(bhtSummeryController.printedBillAmount(bill, bill.getTotal()));
+            d.discounts = money.format(bhtSummeryController.printedBillAmount(bill, bill.getDiscount()));
             // A balance below the configured amount prints as 0.00 (#26397).
             d.netAmount = money.format(inwardBalanceDisplay.shown(bill.getNetTotal() - bill.getPaidAmount()));
             // Same as Custom Bill 3: when a credit company owes part of the bill, list each payer
@@ -236,7 +236,7 @@ public class InwardRawTextFinalBillController implements Serializable {
             if (!sumPerDoctor) {
                 for (BillItem bi : items) {
                     if (bi.getInwardChargeType() == InwardChargeType.DoctorAndNurses && bi.getAdjustedValue() != 0) {
-                        d.charges.add(new Row(typeLabel(bi.getInwardChargeType()), money.format(bi.getAdjustedValue())));
+                        d.charges.add(new Row(typeLabel(bi.getInwardChargeType()), money.format(bhtSummeryController.printedLineAmount(bi))));
                     }
                 }
                 for (BillItem bi : items) {
@@ -262,7 +262,7 @@ public class InwardRawTextFinalBillController implements Serializable {
                         addFeeBlock(d, bi, t.getName(), false, money);
                     }
                 } else if (bi.getAdjustedValue() != 0) {
-                    d.charges.add(new Row(t == null ? "" : t.getName(), money.format(bi.getAdjustedValue())));
+                    d.charges.add(new Row(t == null ? "" : t.getName(), money.format(bhtSummeryController.printedLineAmount(bi))));
                 }
             }
         } else {
@@ -280,7 +280,7 @@ public class InwardRawTextFinalBillController implements Serializable {
         for (InwardChargeType t : early) {
             for (BillItem bi : items) {
                 if (bi.getInwardChargeType() == t && bi.getAdjustedValue() != 0) {
-                    d.charges.add(new Row(t.getName(), money.format(bi.getAdjustedValue())));
+                    d.charges.add(new Row(t.getName(), money.format(bhtSummeryController.printedLineAmount(bi))));
                 }
             }
         }
@@ -306,7 +306,7 @@ public class InwardRawTextFinalBillController implements Serializable {
             }
             for (BillItem bi : items) {
                 if (bi.getInwardChargeType() == t && bi.getAdjustedValue() != 0) {
-                    d.charges.add(new Row(t.getName(), money.format(bi.getAdjustedValue())));
+                    d.charges.add(new Row(t.getName(), money.format(bhtSummeryController.printedLineAmount(bi))));
                 }
             }
         }
@@ -316,7 +316,7 @@ public class InwardRawTextFinalBillController implements Serializable {
         }
         for (BillItem bi : items) {
             if (bi.getInwardChargeType() == InwardChargeType.DoctorAndNurses && bi.getAdjustedValue() != 0) {
-                d.charges.add(new Row(bi.getInwardChargeType().getName(), money.format(bi.getAdjustedValue())));
+                d.charges.add(new Row(bi.getInwardChargeType().getName(), money.format(bhtSummeryController.printedLineAmount(bi))));
             }
         }
         for (BillItem bi : items) {
@@ -384,12 +384,12 @@ public class InwardRawTextFinalBillController implements Serializable {
                     money.format(bi.getUnattributedProfessionalFeeValue())));
         }
         if (rows.isEmpty()) {
-            d.charges.add(new Row(label, money.format(bi.getAdjustedValue())));
+            d.charges.add(new Row(label, money.format(bhtSummeryController.printedLineAmount(bi))));
             return;
         }
         d.charges.add(Row.heading(label));
         d.charges.addAll(rows);
-        d.charges.add(Row.subtotal(money.format(bi.getAdjustedValue())));
+        d.charges.add(Row.subtotal(money.format(bhtSummeryController.printedLineAmount(bi))));
     }
 
     /** Admission deposits and payments summed per payment method. */
