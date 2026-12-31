@@ -14,6 +14,8 @@
         <cc:attribute name="searchable" type="java.lang.Boolean" default="true" />
         <cc:attribute name="controller" type="com.divudi.bean.common.ControllerWithPatient"/>
         <cc:attribute name="extraUpdateIds" default="" />
+        <!-- false when the page shows its own messages, so a message does not show two times -->
+        <cc:attribute name="showGrowl" type="java.lang.Boolean" default="true" />
     </cc:interface>
 
     <!-- IMPLEMENTATION -->
@@ -21,7 +23,7 @@
 
         <p:panel id="ptImp">
 
-            <p:growl id="msg" showDetail="false" showSummary="true"/>
+            <p:growl id="msg" showDetail="false" showSummary="true" rendered="#{cc.attrs.showGrowl}"/>
             <f:facet name="header">
 
                 <h:panelGroup layout="block" styleClass="d-flex justify-content-between align-items-center">
@@ -175,42 +177,42 @@
                                                     id="year" 
                                                     placeholder="Years"
                                                     maxlength="3"
-                                                    converterMessage="Years must be 0 to 130"
-                                                    validatorMessage="Years must be 0 to 130"
+                                                    converterMessage="Age (years) must be a number"
+                                                    validatorMessage="Age (years) must be 0 to 130"
                                                     value="#{cc.attrs.controller.patient.person.ageYearsComponent}"
                                                     class="form-control">
                                                     <f:validateLongRange minimum="0" maximum="130" />
-                                                    <f:ajax event="blur" execute="@this" render="@this dpDob" />
+                                                    <p:ajax event="blur" process="@this" update="@this dpDob" />
+                                                    <p:keyFilter mask="pint" />
                                                 </p:inputText>
-                                                <p:keyFilter for="year" mask="pint" />
                                             </div>
                                             <div class="col-md-2">
                                                 <p:inputText
 
                                                     autocomplete="off" id="month" placeholder="Months"
                                                     maxlength="2"
-                                                    converterMessage="Months must be 0 to 11"
-                                                    validatorMessage="Months must be 0 to 11"
+                                                    converterMessage="Age (months) must be a number"
+                                                    validatorMessage="Age (months) must be 0 to 11"
                                                     value="#{cc.attrs.controller.patient.person.ageMonthsComponent}"
                                                     class="form-control">
                                                     <f:validateLongRange minimum="0" maximum="11" />
-                                                    <f:ajax event="blur" execute="@this"  render="@this dpDob"  />
+                                                    <p:ajax event="blur" process="@this" update="@this dpDob" />
+                                                    <p:keyFilter mask="pint" />
                                                 </p:inputText>
-                                                <p:keyFilter for="month" mask="pint" />
                                             </div>
                                             <div class="col-md-2">
                                                 <p:inputText 
 
                                                     autocomplete="off" id="day" placeholder="Days"
                                                     maxlength="2"
-                                                    converterMessage="Days must be 0 to 30"
-                                                    validatorMessage="Days must be 0 to 30"
+                                                    converterMessage="Age (days) must be a number"
+                                                    validatorMessage="Age (days) must be 0 to 30"
                                                     value="#{cc.attrs.controller.patient.person.ageDaysComponent}"
                                                     class="form-control">
                                                     <f:validateLongRange minimum="0" maximum="30" />
-                                                    <f:ajax event="blur" execute="@this"  render="@this dpDob" />
+                                                    <p:ajax event="blur" process="@this" update="@this dpDob" />
+                                                    <p:keyFilter mask="pint" />
                                                 </p:inputText>
-                                                <p:keyFilter for="day" mask="pint" />
                                             </div>
                                             <div class="col-md-6">
                                                 <p:datePicker 

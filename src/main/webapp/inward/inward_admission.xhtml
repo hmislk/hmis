@@ -12,11 +12,14 @@
                 xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
 
 
-    <ui:define name="content"> 
+    <!-- This page shows its own messages (p:messages); skip the template growl so messages do not show two times -->
+    <ui:param name="hideTemplateGrowl" value="true" />
+    <ui:define name="content">
         <h:form id="frmAdmission">
             <p:messages 
                 id="messages" 
-                showDetail="true" 
+                showDetail="true"
+                skipDetailIfEqualsSummary="true"
                 closable="true"
                 class="w-100">
                 <p:autoUpdate/>
@@ -162,6 +165,7 @@
                         <div class="col-5">
                             <h:panelGroup id="ptd">
                                 <common:patient_details_for_addmission editable="true" controller="#{admissionController}"
+                                                                       showGrowl="false"
                                                                        extraUpdateIds=":#{p:resolveFirstComponentWithId('pg1',view).clientId}"/>
                             </h:panelGroup>
                         </div>
