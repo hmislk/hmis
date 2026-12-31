@@ -363,7 +363,7 @@ public class PatientInvestigationController implements Serializable {
             JsfUtil.addErrorMessage("Sample is Rejected !.");
             return "";
         }
-        
+
         if (!isSampleStatusValidForSeparation(currentPatientSample)) {
             return "";
         }
@@ -394,8 +394,10 @@ public class PatientInvestigationController implements Serializable {
         boolean receivedAtLab = Boolean.TRUE.equals(sample.getSampleReceivedAtLab());
         boolean outsourced = Boolean.TRUE.equals(sample.getOutsourced());
 
-        // Barcode generated, but sample not collected
-        if (barcodeGenerated && !collected) {
+        // Not collected, with or without a barcode. Old samples with no barcode
+        // and no collection value (null) are not blocked.
+        boolean markedNotCollected = Boolean.FALSE.equals(sample.getSampleCollected());
+        if (markedNotCollected || (barcodeGenerated && !collected)) {
             JsfUtil.addErrorMessage("Sample has not been collected yet. Please collect the sample first.");
             return false;
         }
