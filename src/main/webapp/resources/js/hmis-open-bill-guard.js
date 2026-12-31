@@ -34,9 +34,15 @@
         return true;
     };
 
-    // When another handler cancels the submit, no bill opens: release the buttons.
+    // When another handler cancels the submit of an "open bill" button, no bill opens:
+    // release the buttons. A cancelled submit of another button, or of an unknown one,
+    // does not release them; the timer and browser Back still do.
     // On window with capture, because hmis-request-guard.js ends the event at document.
     window.addEventListener('submit', function (event) {
+        var submitter = event.submitter;
+        if (!submitter || !submitter.classList.contains('js-open-bill')) {
+            return;
+        }
         setTimeout(function () {
             if (event.defaultPrevented) {
                 release();

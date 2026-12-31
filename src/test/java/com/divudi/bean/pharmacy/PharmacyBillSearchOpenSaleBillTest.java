@@ -40,21 +40,19 @@ public class PharmacyBillSearchOpenSaleBillTest {
         billService.set(page, new BillService() {
             @Override
             public Bill reloadBill(Long billId) {
-                loads.add(billId);
-                return sale;
+                throw new AssertionError("the bill must be read through the facade only");
             }
 
             @Override
             public Bill reloadBill(Bill bill) {
-                loads.add(bill);
-                return sale;
+                throw new AssertionError("the bill must be read through the facade only");
             }
         });
         page.setPrintPreview(true);
 
         String outcome = page.navigatePharmacyReprintRetailBillById(1L);
 
-        assertEquals(1, loads.size());
+        assertEquals(Collections.singletonList(1L), loads);
         assertSame(sale, page.getBill());
         assertEquals(Long.valueOf(1L), page.getBillId());
         assertFalse(page.isPrintPreview());
