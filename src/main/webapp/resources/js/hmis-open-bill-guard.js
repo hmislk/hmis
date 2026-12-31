@@ -34,6 +34,16 @@
         return true;
     };
 
+    // When another handler cancels the submit, no bill opens: release the buttons.
+    // On window with capture, because hmis-request-guard.js ends the event at document.
+    window.addEventListener('submit', function (event) {
+        setTimeout(function () {
+            if (event.defaultPrevented) {
+                release();
+            }
+        }, 0);
+    }, true);
+
     window.addEventListener('pageshow', function (event) {
         if (event.persisted) {
             release();

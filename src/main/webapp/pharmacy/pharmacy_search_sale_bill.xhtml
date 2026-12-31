@@ -34,7 +34,7 @@
                                     class="w-100"
                                     pattern="#{sessionController.applicationPreference.longDateTimeFormat}" >
                                 </p:calendar>
-                                <p:commandButton class="w-100 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearch" ajax="false" value="Search" title="Search bills of this date range" action="#{searchController.createPharmacyRetailBills}"/>
+                                <p:commandButton class="w-100 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearch" ajax="false" value="Search" title="Search the latest 25 bills of this date range" action="#{searchController.createPharmacyRetailBills}"/>
                                 <p:commandButton class="w-100 mb-4 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearchAll" ajax="false" value="Search All" title="Search all bills of this date range" action="#{searchController.createPharmacyRetailAllBills()}"/>
 
                                 <h:outputLabel value="Bill No"/>
