@@ -758,52 +758,42 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 return;
             }
             JsfUtil.addSuccessMessage("Reschedule Successfully");
-            sendSmsOnChannelBookingReschedule();
+            sendSmsOnChannelBookingReschedule(selectedBillSession);
         } else {
             JsfUtil.addErrorMessage("Cannot reschedule the selected session: This appointment has already been rescheduled.");
         }
 
     }
 
-    private String createChanelBookingRescheduleSms(Bill b, BillSession s) {
+    private String createChanelBookingRescheduleSms(Bill b, BillSession previousSession, BillSession s) {
 //        String template = sessionController.getDepartmentPreference().getSmsTemplateForChannelBooking();
         String template = configOptionController.getLongTextValueByKey("Template for SMS sent on Patient Feedback", OptionScope.APPLICATION, null, null, null);
         if (template == null || template.isEmpty()) {
             template = "Dear {patient_name}, Your appointment No. {serial_no} with {doctor} is rescheduled to appointment No. {new_serial_no} with {new_doctor} on {new_appointment_date} at {new_appointment_time} . {ins_name}";
         }
-        return createSmsForChannelBookingReschedule(b, s, template);
+        return createSmsForChannelBookingReschedule(b, previousSession, s, template);
     }
 
-    public String createSmsForChannelBookingReschedule(Bill b, BillSession b1, String template) {
-        if (b == null) {
+    public String createSmsForChannelBookingReschedule(Bill b, BillSession bs, BillSession b1, String template) {
+        if (b == null || bs == null || b1 == null) {
             return "";
         }
-        if (b.getSingleBillSession() == null) {
+        if (bs.getSessionInstance() == null || bs.getSessionInstance().getOriginatingSession() == null) {
             return "";
         }
-        if (b.getSingleBillSession().getSessionInstance() == null) {
-            return "";
-        }
-        if (b.getSingleBillSession().getSessionInstance().getOriginatingSession() == null) {
-            return "";
-        }
-        if (b1 == null) {
-        }
-        SessionInstance si = b.getSingleBillSession().getSessionInstance();
-        BillSession bs = b.getSingleBillSession();
-        ServiceSession ss = b.getSingleBillSession().getSessionInstance().getOriginatingSession();
+        SessionInstance si = bs.getSessionInstance();
         String s;
 
         String sessionTime = CommonFunctions.getDateFormat(si.getStartingTime(), sessionController.getApplicationPreference().getShortTimeFormat());
         String sessionDate = CommonFunctions.getDateFormat(si.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
         String doc = bs.getStaff().getPerson().getNameWithTitle();
         String patientName = b.getPatient().getPerson().getNameWithTitle();
-        int no = b.getSingleBillSession().getSerialNo();
+        int no = bs.getSerialNo();
         String insName = sessionController.getLoggedUser().getInstitution().getName();
 
         String newSessionTime = CommonFunctions.getDateFormat(b1.getSessionTime(), sessionController.getApplicationPreference().getShortTimeFormat());
         String newSessionDate = CommonFunctions.getDateFormat(b1.getSessionDate(), sessionController.getApplicationPreference().getLongDateFormat());
-        String newDoc = bs.getStaff().getPerson().getNameWithTitle();
+        String newDoc = b1.getStaff().getPerson().getNameWithTitle();
         int newNo = b1.getSerialNo();
 
         s = template.replace("{patient_name}", patientName)
@@ -849,6 +839,11 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         selected.setRecheduledSession(true);
         selected.setReferenceBillSession(recheduledBillSession);
         selected.setRescheduledToBillSession(recheduledBillSession);
+        // the page has its own copy of the bill; a reprint on this page must show the new session (#27095)
+        ChannelRescheduleRules.linkMovedSession(selected.getBill(), recheduledBillSession);
+        if (selected.getBillItem() != null) {
+            ChannelRescheduleRules.linkMovedSession(selected.getBillItem().getBill(), recheduledBillSession);
+        }
         recountSessionsAfterMove(selected.getSessionInstance(), si);
         return true;
     }
@@ -875,6 +870,8 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         newBillSession.setSessionDate(getSelectedSessionInstanceForRechedule().getSessionDate());
         newBillSession.setSessionTime(getSelectedSessionInstanceForRechedule().getSessionTime());
         newBillSession.setStaff(getSelectedSessionInstanceForRechedule().getStaff());
+        // the receipts read the start time, the room and the doctor from here (#27095)
+        ChannelRescheduleRules.useServiceSessionOf(newBillSession, getSelectedSessionInstanceForRechedule());
         List<Integer> lastSessionReservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstance().getOriginatingSession().getReserveNumbers());
         List<Integer> reservedNumbers = CommonFunctions.convertStringToIntegerList(getSelectedSessionInstanceForRechedule().getOriginatingSession().getReserveNumbers());
 
@@ -911,6 +908,9 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         bs.setReferenceBillSession(newBillSession);
         bs.setRescheduledToBillSession(newBillSession);
         getBillSessionFacade().edit(bs);
+        // the receipts read the session from the bill, so the new session is saved in this transaction (#27095)
+        ChannelRescheduleRules.linkMovedSession(lockedBill, newBillSession);
+        getBillFacade().edit(lockedBill);
         recheduledBillSession = newBillSession;
         return true;
     }
@@ -942,7 +942,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         }
     }
 
-    public void sendSmsOnChannelBookingReschedule() {
+    /**
+     * @param previousSession the booking session before the move; the message shows its number and doctor
+     */
+    private void sendSmsOnChannelBookingReschedule(BillSession previousSession) {
         if (selectedBillSession == null) {
             return;
         }
@@ -960,7 +963,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
         e.setCreater(sessionController.getLoggedUser());
         e.setBill(selectedBillSession.getBill());
         e.setReceipientNumber(selectedBillSession.getBill().getPatient().getPerson().getSmsNumber());
-        e.setSendingMessage(createChanelBookingRescheduleSms(selectedBillSession.getBill(), recheduledBillSession));
+        e.setSendingMessage(createChanelBookingRescheduleSms(selectedBillSession.getBill(), previousSession, recheduledBillSession));
         e.setDepartment(getSessionController().getLoggedUser().getDepartment());
         e.setInstitution(getSessionController().getLoggedUser().getInstitution());
         e.setPending(false);
@@ -1452,12 +1455,10 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 break; // No need to continue checking if alreadyExists is true
             }
 
-            for (BillItem bi : bs.getBill().getBillItems()) {
-                if (bi != null && bi.getBillSession() != null && serealNo == bi.getBillSession().getSerialNo()) {
-                    alreadyExists = true;
-                    JsfUtil.addErrorMessage("This Number Is Already Exist");
-                    break; // No need to continue checking if alreadyExists is true
-                }
+            // the number of this row, not of the bill item: a moved booking has its item in another session (#27095)
+            if (serealNo == bs.getSerialNo()) {
+                JsfUtil.addErrorMessage("This Number Is Already Exist");
+                return true;
             }
         }
 
@@ -1501,26 +1502,18 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     }
 
     public boolean billSessionErrorPresent() {
-        boolean flag = false;
         List<BillSession> billSessions = getBillSessions();
         if (billSessions != null && selectedBillSession != null) {
             for (BillSession bs : billSessions) {
                 if (!bs.equals(selectedBillSession)) {
-                    List<BillItem> billItems = bs.getBill().getBillItems();
-                    if (billItems != null) {
-                        for (BillItem bi : billItems) {
-                            BillSession billSession = bi.getBillSession();
-                            if (billSession != null && serealNo == billSession.getSerialNo()) {
-                                JsfUtil.addErrorMessage("This Number Is Already Exist");
-                                flag = true;
-                                break; // No need to continue checking if flag is already true
-                            }
-                        }
+                    if (serealNo == bs.getSerialNo()) {
+                        JsfUtil.addErrorMessage("This Number Is Already Exist");
+                        return true;
                     }
                 }
             }
         }
-        return flag;
+        return false;
     }
 
     public double getAbsentCount() {
@@ -1996,28 +1989,22 @@ public class BookingController implements Serializable, ControllerWithPatient, C
     }
 
     public void updateSerial() {
+        BillSession booking = getSelectedBillSession();
+        if (booking == null) {
+            return;
+        }
+        if (ChannelRescheduleRules.isRescheduledAway(booking)) {
+            JsfUtil.addErrorMessage("This booking is moved to another session. Change the number there.");
+            return;
+        }
         if (errorCheckForSerial()) {
             return;
         }
         if (billSessionErrorPresent()) {
             return;
         }
-
-        BillSession selectedBillSession = getSelectedBillSession();
-        if (selectedBillSession == null) {
-            // Handle case when selectedBillSession is null
-            return;
-        }
-
-        for (BillItem bi : selectedBillSession.getBill().getBillItems()) {
-            BillSession billSession = bi.getBillSession();
-            if (billSession != null) {
-                billSession.setSerialNo(serealNo);
-                getBillItemFacade().edit(bi);
-            }
-        }
-
-        getBillSessionFacade().edit(selectedBillSession);
+        booking.setSerialNo(serealNo);
+        getBillSessionFacade().edit(booking);
         JsfUtil.addSuccessMessage("Serial Updated");
     }
 
