@@ -122,6 +122,26 @@ class PaymentDateConverterTest {
     }
 
     @Test
+    void textAfterATwoDigitYearIsRefused() {
+        for (String text : new String[]{"31 Dec 20 26", "31 Dec 20-26", "31 Dec 20.26", "31 Dec 20o6",
+            "31 Dec 26.", "1 Jan 00 x"}) {
+            assertYearRefused(LONG_DATE, text);
+        }
+        assertEquals(date(2026, 12, 31), convert(calendar(LONG_DATE), "31 Dec 26"));
+        assertEquals(date(2026, 12, 31), convert(calendar(LONG_DATE), "31 December 2026 abc"));
+    }
+
+    @Test
+    void textAfterTheTime() {
+        UICalendar datePicker = datePickerWithTime();
+        ConverterException e = assertThrows(ConverterException.class,
+                () -> convert(datePicker, "31 December 26 14:30 x"));
+        assertEquals(PaymentDateConverter.YEAR_MESSAGE, e.getFacesMessage().getSummary());
+        assertEquals(new PrimeFacesParser().parse(datePicker, "31 December 2026 14:30 x"),
+                convert(datePicker, "31 December 2026 14:30 x"));
+    }
+
+    @Test
     void textThatIsNotADateDoesNotParse() {
         for (String text : new String[]{"abc", "31", "31 Dec", "32 Dec 26", "29 February 26"}) {
             assertThrows(ParseException.class,
