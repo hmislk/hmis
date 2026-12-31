@@ -347,7 +347,7 @@
                                                         <div class="col-md-5" >
                                                             <p:selectOneMenu   id="pay"
                                                                                value="#{opticianSaleController.paymentMethod}">
-                                                                <f:selectItems value="#{enumController.paymentMethodsForPharmacyBilling}" var="p" itemLabel="#{p.label}"
+                                                                <f:selectItems value="#{enumController.paymentMethodsForOpticianSale}" var="p" itemLabel="#{p.label}"
                                                                                itemValue="#{p}"/>
                                                                 <p:ajax process="@this cmbPs cmbPs2"
                                                                         update="pBillDetails panelPaymentDetails"
