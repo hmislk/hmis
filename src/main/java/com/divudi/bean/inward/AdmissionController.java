@@ -2124,6 +2124,7 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         patientSearchTab = 1;
         getCurrent();
         setPatient(member);
+        setPatientDetailsEditable(member.getId() == null);
         return "/inward/inward_admission";
     }
 

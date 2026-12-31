@@ -12,6 +12,7 @@ import java.util.List;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
@@ -51,6 +52,7 @@ class FamilyMemberAdmitTest {
     void admitSetsMemberOnNewAdmission() {
         Admissions admissions = new Admissions();
         Patient member = patient(2L);
+        admissions.setPatientDetailsEditable(true);
 
         assertEquals("/inward/inward_admission", admissions.toAdmitAMember(member));
 
@@ -58,6 +60,7 @@ class FamilyMemberAdmitTest {
         assertNull(admissions.getCurrent().getBhtNo());
         assertSame(member, admissions.getCurrent().getPatient());
         assertSame(member, admissions.getPatient());
+        assertFalse(admissions.isPatientDetailsEditable());
     }
 
     @Test
