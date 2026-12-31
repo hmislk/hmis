@@ -384,7 +384,8 @@ public class PatientInvestigationController implements Serializable {
      * the separation is saved, so that both steps apply the same rule.
      */
     private boolean isSampleStatusValidForSeparation(PatientSample sample) {
-        if (configOptionApplicationController.getBooleanValueByKey("Allow a sample to be separated in any Status. ", true)) {
+        boolean restrictByStatus = !configOptionApplicationController.getBooleanValueByKey("Allow a sample to be separated in any Status. ", true);
+        if (!restrictByStatus) {
             return true;
         }
 
@@ -444,7 +445,14 @@ public class PatientInvestigationController implements Serializable {
             return "";
         }
 
-        currentPatientSample = selectedPatientSamples.get(0);
+        // Reload the sample, because another user can change its status (for
+        // example cancel the collection) while the separation page is open.
+        PatientSample latestPatientSample = patientSampleFacade.findWithoutCache(selectedPatientSamples.get(0).getId());
+        if (latestPatientSample == null) {
+            JsfUtil.addErrorMessage("Sample is Missing.");
+            return "";
+        }
+        currentPatientSample = latestPatientSample;
 
         if (currentPatientSample.getBill().isCancelled()) {
             JsfUtil.addErrorMessage("This Sample Bill is Already Canceled !.");
