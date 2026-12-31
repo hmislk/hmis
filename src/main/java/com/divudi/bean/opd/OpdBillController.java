@@ -4552,6 +4552,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 collectingCentreBillController.setCollectingCentre(null);
                 if (getToken() != null) {
                     setPatient(token.getPatient());
+                    closeDetailsOfSavedPatient();
                 }
                 if (sessionController.getOpdBillItemSearchByAutocomplete()) {
                     return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4569,6 +4570,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             collectingCentreBillController.setCollectingCentre(null);
             if (getToken() != null) {
                 setPatient(token.getPatient());
+                closeDetailsOfSavedPatient();
             }
             if (sessionController.getOpdBillItemSearchByAutocomplete()) {
                 return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4581,7 +4583,16 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     public String navigateToNewOpdBill(Patient pt) {
         String navigateLink = navigateToNewOpdBill();
         patient = pt;
+        closeDetailsOfSavedPatient();
         return navigateLink;
+    }
+
+    // Preparing a bill without a patient opens the details form for a new patient (see getPatient()).
+    // A saved patient starts with a closed form; the user opens it with the edit button.
+    // An old quick search result would hide the patient on the page.
+    private void closeDetailsOfSavedPatient() {
+        patientDetailsEditable = patient == null || patient.getId() == null;
+        patientController.setQuickSearchPatientList(null);
     }
 
     /**
@@ -4595,14 +4606,14 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 && !billEntriesAlreadySettled();
         if (unfinishedBillOfSamePatient) {
             setPatient(pt);
+            patientController.setQuickSearchPatientList(null);
             return;
         }
         boolean unsavedItems = !getLstBillEntries().isEmpty() && !billEntriesAlreadySettled();
         String billKind = patientEncounter == null ? "OPD" : "inward service";
         clearForNewOpdBill();
         setPatient(pt);
-        // The clear works without a patient, and getPatient() then opens the edit form for a new patient.
-        patientDetailsEditable = pt == null || pt.getId() == null;
+        closeDetailsOfSavedPatient();
         if (unsavedItems) {
             showWarningAfterRedirect("The unfinished " + billKind + " bill was cleared.");
         }
@@ -4642,6 +4653,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
 
             patient = bs.getBill().getPatient();
+            closeDetailsOfSavedPatient();
         }
 
         if (bs.getSessionInstance().getStaff() == null) {
@@ -4661,6 +4673,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     public String navigateToNewOpdBillWithPaymentScheme(Patient pt, PaymentScheme ps) {
         navigateToNewOpdBill();
         patient = pt;
+        closeDetailsOfSavedPatient();
         paymentScheme = ps;
         if (sessionController.getOpdBillItemSearchByAutocomplete()) {
             return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4690,6 +4703,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return "";
         } else {
             patient = currentPatient;
+            closeDetailsOfSavedPatient();
             chiefHouseHolder = currentFamily.getChiefHouseHolder();
             currentPatientFamily = currentFamily;
             currentPatientMembershipScheme = currentFamily.getMembershipScheme();
