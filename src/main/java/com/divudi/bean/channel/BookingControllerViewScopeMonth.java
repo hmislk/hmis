@@ -582,7 +582,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         }
 
         // Additional items of the old booking move with it, as on the By Date page. No new payment is made for them.
-        savingBillFees.addAll(ChannelRescheduleRules.copyAdditionalItems(lockedBill, printingBill, newBillSession, si.getSessionAt(),
+        savingBillFees.addAll(ChannelRescheduleRules.copyAdditionalItems(lockedBill, printingBill, si.getSessionAt(),
                 bi -> {
                     bi.setCreatedAt(new Date());
                     bi.setCreater(getSessionController().getLoggedUser());
@@ -647,7 +647,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         printingBill.setSingleBillSession(newBillSession);
         billFacade.edit(printingBill);
         for (BillItem bi : printingBill.getBillItems()) {
-            bi.setBillSession(newBillSession);
+            // Only the session item has the session. On other items the receipt repeats the number and the doctor. (#27548)
+            bi.setBillSession(bi == savingBillItem ? newBillSession : null);
             billItemFacade.edit(bi);
         }
         return true;
