@@ -922,6 +922,13 @@ public class PatientController implements Serializable, ControllerWithPatient {
         return "/inward/admission_profile?faces-redirect=true";
     }
 
+    // The page opens the details form only for a new patient. The user opens the form of a saved
+    // patient with the edit button. An old quick search result would hide the patient on the page.
+    private void showCurrentPatientOn(ControllerWithPatient page) {
+        page.setPatientDetailsEditable(current.getId() == null);
+        quickSearchPatientList = null;
+    }
+
     public String navigateToAdmitFromPatientProfile() {
         if (current == null) {
             JsfUtil.addErrorMessage("No patient selected");
@@ -929,6 +936,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         admissionController.prepereToAdmitNewPatient();
         admissionController.getCurrent().setPatient(current);
+        showCurrentPatientOn(admissionController);
         return "/inward/inward_admission?faces-redirect=true";
     }
 
@@ -939,6 +947,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         admissionController.prepereToAdmitNewPatient();
         admissionController.getCurrent().setPatient(current);
+        showCurrentPatientOn(admissionController);
         return "/inward/inward_admission?faces-redirect=true";
     }
 
@@ -1017,6 +1026,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         opdPreBillController.prepareNewBill();
         opdPreBillController.setPatient(getCurrent());
+        showCurrentPatientOn(opdPreBillController);
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
 
@@ -1043,6 +1053,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         }
         opdPreBillController.prepareNewBill();
         opdPreBillController.setPatient(getCurrent());
+        showCurrentPatientOn(opdPreBillController);
         opdPreBillController.setPaymentScheme(current.getPerson().getMembershipScheme().getPaymentScheme());
         return "/opd/opd_pre_bill?faces-redirect=true";
     }
