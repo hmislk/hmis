@@ -2,7 +2,7 @@
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
 <html xmlns="http://www.w3.org/1999/xhtml"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
-      xmlns:ez="http://xmlns.jcp.org/jsf/composite/ezcomp">
+      xmlns:p="http://primefaces.org/ui">
     <h:head>
         <title>Add Missing Fields</title>
         <link 
@@ -12,7 +12,14 @@
 
     </h:head>
     <h:body >
-        <ez:midding_data_fields/>
+        <!-- Status only. The database tools are in dataAdmin/missing_database_fields.xhtml. -->
+        <div class="container mt-3">
+            <div class="alert alert-info" role="alert">
+                Log in as an administrator to update the database.
+            </div>
+            <p:button value="Log in" outcome="/index" icon="fa fa-sign-in"
+                      styleClass="ui-button-info ui-button-outlined mb-3"/>
+        </div>
     </h:body>
 </html>
 

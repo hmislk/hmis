@@ -293,6 +293,15 @@
             <version>2.0</version>
         </dependency>
         
+        <!-- EclipseLink (supplied by the server): raw connection for DDL outside JTA -->
+        <dependency>
+            <groupId>org.eclipse.persistence</groupId>
+            <artifactId>org.eclipse.persistence.jpa</artifactId>
+            <version>2.7.16</version>
+            <scope>provided</scope>
+            <type>jar</type>
+        </dependency>
+
         <!-- Java EE -->
         <dependency>
             <groupId>javax</groupId>
