@@ -2025,7 +2025,7 @@ public class CashierReportController implements Serializable {
         String sql;
         Map temMap = new HashMap();
 
-        sql = "select sum(b.netTotal+b.vat) from Bill b where type(b)=:bill and b.creater=:cret and "
+        sql = "select sum(b.netTotal+coalesce(b.vat,0.0)) from Bill b where type(b)=:bill and b.creater=:cret and "
                 + " b.paymentMethod= :payMethod  and b.department=:dep"
                 + " and b.retired=false "
                 + " and b.billType= :billTp and b.createdAt between :fromDate and :toDate ";
@@ -2566,7 +2566,7 @@ public class CashierReportController implements Serializable {
                 + " and b.billType in :btp "
                 + " and b.createdAt between :fromDate and :toDate "
                 + " group by us "
-                + " having sum(b.netTotal+b.vat)!=0 ";
+                + " having sum(b.netTotal+coalesce(b.vat,0.0))!=0 ";
         temMap.put("pm", PaymentMethod.Agent);
         temMap.put("toDate", getToDate());
         temMap.put("fromDate", getFromDate());

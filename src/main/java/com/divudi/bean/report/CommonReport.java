@@ -2866,7 +2866,7 @@ public class CommonReport implements Serializable {
     }
 
     private double calValue(Bill billClass, BillType billType, PaymentMethod paymentMethod, WebUser wUser, Department department) {
-        String sql = "SELECT sum(b.netTotal+b.vat) FROM Bill b WHERE"
+        String sql = "SELECT sum(b.netTotal+coalesce(b.vat,0.0)) FROM Bill b WHERE"
                 + " type(b)=:bill and b.retired=false  "
                 + " and b.billType=:btp "
                 + " and (b.paymentMethod=:pm )"
@@ -2931,7 +2931,7 @@ public class CommonReport implements Serializable {
 //
 //    }
     private double calValue(Bill billClass, List<BillType> billTypes, PaymentMethod paymentMethod, WebUser wUser, Department department) {
-        String sql = "SELECT sum(b.netTotal+b.vat) FROM Bill b WHERE"
+        String sql = "SELECT sum(b.netTotal+coalesce(b.vat,0.0)) FROM Bill b WHERE"
                 + " type(b)=:bill and b.retired=false  "
                 + " and b.billType in :btps "
                 + " and (b.paymentMethod=:pm )"
