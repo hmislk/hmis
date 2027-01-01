@@ -68,6 +68,8 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
     private final RecordingFacesContext faces = new RecordingFacesContext();
     private final RecordingBillFacade billFacade = new RecordingBillFacade();
     private GrnController controller;
+    private final List<Object> itemWrites = new ArrayList<>();
+    private int stockCalls;
 
     @BeforeEach
     void setUp() throws Exception {
@@ -101,19 +103,23 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
         inject("billItemFacade", new BillItemFacade() {
             @Override
             public void create(BillItem item) {
+                itemWrites.add(item);
             }
 
             @Override
             public void edit(BillItem item) {
+                itemWrites.add(item);
             }
         });
         inject("pharmaceuticalBillItemFacade", new PharmaceuticalBillItemFacade() {
             @Override
             public void create(PharmaceuticalBillItem item) {
+                itemWrites.add(item);
             }
 
             @Override
             public void edit(PharmaceuticalBillItem item) {
+                itemWrites.add(item);
             }
 
             @Override
@@ -147,6 +153,7 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
             @Override
             public ItemBatch saveItemBatch(BillItem item) {
+                stockCalls++;
                 return new ItemBatch();
             }
 
@@ -161,6 +168,7 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
         inject("pharmacyBean", new PharmacyBean() {
             @Override
             public Stock addToStock(PharmaceuticalBillItem item, double qty, Department department) {
+                stockCalls++;
                 return new Stock();
             }
         });
@@ -253,6 +261,68 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
         assertTrue(po.isFullyIssued());
         assertTrue(billFacade.edited.stream().allMatch(b -> b == grn || b == po));
+    }
+
+    @Test
+    void saveIsRefusedAfterAnotherPurchaseOrderWasReceived() {
+        Bill poA = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, poA);
+        reopen(grn);
+        receiveAnotherPurchaseOrder(purchaseOrder(11L));
+
+        billFacade.stored = grn;
+        controller.requestWithSaveApprove();
+
+        assertRefusedAndUnchanged(grn, poA);
+    }
+
+    @Test
+    void approveIsRefusedAfterAnotherPurchaseOrderWasReceived() {
+        Bill poA = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, poA);
+        reopen(grn);
+        receiveAnotherPurchaseOrder(purchaseOrder(11L));
+
+        billFacade.stored = grn;
+        controller.approveGrnWithSaveApprove();
+
+        assertRefusedAndUnchanged(grn, poA);
+    }
+
+    @Test
+    void reopenedGrnCanBeSavedASecondTime() {
+        Bill po = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, po);
+
+        reopen(grn);
+        save(grn);
+        faces.messages.clear();
+        save(grn);
+
+        assertSame(po, grn.getReferenceBill());
+    }
+
+    /** What Receive on another order leaves in the session: that order and its items. */
+    private void receiveAnotherPurchaseOrder(Bill po) {
+        controller.setApproveBill(po);
+        controller.navigateToResive();
+        List<BillItem> items = new ArrayList<>(savedGrn(30L, po).getBillItems());
+        items.get(0).setTmpQty(5);
+        controller.setBillItems(items);
+    }
+
+    private void assertRefusedAndUnchanged(Bill grn, Bill po) {
+        assertTrue(faces.messages.contains(
+                "Another purchase order was opened after this GRN. Open this GRN again from the list."),
+                faces.messages.toString());
+        assertSame(po, grn.getReferenceBill());
+        assertEquals(BillTypeAtomic.PHARMACY_GRN_PRE, grn.getBillTypeAtomic());
+        assertEquals(1, grn.getBillItems().size());
+        assertEquals(Long.valueOf(2000L), grn.getBillItems().get(0).getId());
+        assertTrue(billFacade.created.isEmpty());
+        assertTrue(billFacade.edited.isEmpty());
+        assertTrue(itemWrites.isEmpty());
+        assertEquals(0, stockCalls);
     }
 
     private void reopen(Bill grn) {

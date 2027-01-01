@@ -48,6 +48,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -2096,11 +2097,31 @@ public class GrnController implements Serializable {
         return true;
     }
 
+    /**
+     * The session holds one purchase order. Receive on another order replaces it
+     * and the items, while a page of an earlier GRN can still be used (#27619).
+     */
+    private boolean refuseOtherPurchaseOrder() {
+        if (currentGrnBillPre == null || currentGrnBillPre.getId() == null) {
+            return false;
+        }
+        Bill own = currentGrnBillPre.getReferenceBill();
+        if (Objects.equals(own == null ? null : own.getId(),
+                approveBill == null ? null : approveBill.getId())) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("Another purchase order was opened after this GRN. Open this GRN again from the list.");
+        return true;
+    }
+
     public void requestWithSaveApprove() {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
         if (refuseClosedGrn(true)) {
+            return;
+        }
+        if (refuseOtherPurchaseOrder()) {
             return;
         }
         doRequestWithSaveApprove();
@@ -2213,6 +2234,9 @@ public class GrnController implements Serializable {
             return;
         }
         if (refuseClosedGrn(true)) {
+            return;
+        }
+        if (refuseOtherPurchaseOrder()) {
             return;
         }
         // Always use bill's invoice number, ignore controller reference
