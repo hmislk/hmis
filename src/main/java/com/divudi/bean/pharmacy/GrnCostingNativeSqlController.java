@@ -615,6 +615,8 @@ public class GrnCostingNativeSqlController implements Serializable {
                 getCurrentGrnBillPre().getComments(),
                 getCurrentGrnBillPre().getDepartmentType() != null ? getCurrentGrnBillPre().getDepartmentType().name() : null,
                 getCurrentGrnBillPre().getDiscount(),
+                getCurrentGrnBillPre().getTax(),
+                getCurrentGrnBillPre().isConsignment(),
                 editorId);
 
         // Ensure bill discount distribution before saving (even if 0, to clear
@@ -652,6 +654,7 @@ public class GrnCostingNativeSqlController implements Serializable {
         reloaded.setInvoiceDate(entered.getInvoiceDate());
         reloaded.setComments(entered.getComments());
         reloaded.setChequeRefNo(entered.getChequeRefNo());
+        reloaded.setTax(entered.getTax());
         reloaded.setBillItems(entered.getBillItems());
         reloaded.setBillExpenses(entered.getBillExpenses());
     }
