@@ -179,6 +179,7 @@ public class PharmacyFastRetailSaleForCashierController extends PharmacyFastReta
         getPreBill().setBillTypeAtomic(BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER);
         savePreBillFinallyForRetailSaleForCashier(pt);
         savePreBillItemsFinally(tmpBillItems);
+        recordPreBillFinanceDetails();
         setPrintBill(billFacade.find(getPreBill().getId()));
         if (configOptionController.getBooleanValueByKey("Enable token system in sale for cashier", false)) {
             if (getPatient() != null) {

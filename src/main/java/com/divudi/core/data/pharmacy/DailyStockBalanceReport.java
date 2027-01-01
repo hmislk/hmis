@@ -34,6 +34,9 @@ public class DailyStockBalanceReport {
      *  within the report period but whose financial settlement is not yet
      *  recorded. Use this to explain any closing-stock discrepancy. */
     private PharmacyBundle preBillStockMovementsBundle;
+    /** Stock side of sales for the closing check (#26965): pre-bills, add-back to stock and
+     *  items-only returns, counted on the day the stock moved. Not shown as a money section. */
+    private PharmacyBundle salesStockBundle;
     
     private double purchasesOfDrugsPrevious;
     private double purchasesOfDrugsTransaction;
@@ -726,6 +729,49 @@ public class DailyStockBalanceReport {
         this.preBillStockMovementsBundle = preBillStockMovementsBundle;
     }
 
+    public PharmacyBundle getSalesStockBundle() {
+        return salesStockBundle;
+    }
+
+    public void setSalesStockBundle(PharmacyBundle salesStockBundle) {
+        this.salesStockBundle = salesStockBundle;
+    }
+
+    /**
+     * Sales stock value used by the closing check. Stock counts on the day it moved:
+     * the money bill (PREBILL_SETTLED_AT_CASHIER) is left out and the pre-bill,
+     * add-back and items-only return bills (salesStockBundle) are added. The money
+     * columns of the sales bundle are not changed (#26965).
+     */
+    public static double salesStockValueForClosingCheck(PharmacyBundle salesBundle, PharmacyBundle salesStockBundle,
+            java.util.function.Function<com.divudi.core.data.PharmacyRow, java.math.BigDecimal> extractor) {
+        double total = summaryValue(salesBundle, extractor);
+        if (salesBundle != null && salesBundle.getRows() != null) {
+            for (com.divudi.core.data.PharmacyRow r : salesBundle.getRows()) {
+                if (r != null && r.getBillTypeAtomic() == com.divudi.core.data.BillTypeAtomic.PHARMACY_RETAIL_SALE_PREBILL_SETTLED_AT_CASHIER) {
+                    java.math.BigDecimal v = extractor.apply(r);
+                    if (v != null) {
+                        total -= v.doubleValue();
+                    }
+                }
+            }
+        }
+        total += summaryValue(salesStockBundle, extractor);
+        return total;
+    }
+
+    private static double summaryValue(PharmacyBundle bundle, java.util.function.Function<com.divudi.core.data.PharmacyRow, java.math.BigDecimal> extractor) {
+        if (bundle == null || bundle.getSummaryRow() == null) {
+            return 0.0;
+        }
+        java.math.BigDecimal v = extractor.apply(bundle.getSummaryRow());
+        return v == null ? 0.0 : v.doubleValue();
+    }
+
+    private double salesStockValue(java.util.function.Function<com.divudi.core.data.PharmacyRow, java.math.BigDecimal> extractor) {
+        return salesStockValueForClosingCheck(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, salesStockBundle, extractor);
+    }
+
     // ── Closing-stock reconciliation helpers ──────────────────────────────────
     //
     // Expected closing = opening
@@ -747,7 +793,7 @@ public class DailyStockBalanceReport {
     public boolean isClosingStockCostRateMismatch() {
         double expected = openingStockValueAtCostRate
                 + bundleValue(pharmacyPurchaseByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
-                + bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
+                + salesStockValue(com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
                 + bundleValue(pharmacyTransferByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate)
                 + bundleValue(pharmacyAdjustmentsByBillTypeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtCostRate);
         return Math.abs(closingStockValueAtCostRate - expected) > 1.0;
@@ -756,7 +802,7 @@ public class DailyStockBalanceReport {
     public boolean isClosingStockPurchaseRateMismatch() {
         double expected = openingStockValueAtPurchaseRate
                 + bundleValue(pharmacyPurchaseByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
-                + bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
+                + salesStockValue(com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
                 + bundleValue(pharmacyTransferByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate)
                 + bundleValue(pharmacyAdjustmentsByBillTypeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtPurchaseRate);
         return Math.abs(closingStockValueAtPurchaseRate - expected) > 1.0;
@@ -765,7 +811,7 @@ public class DailyStockBalanceReport {
     public boolean isClosingStockRetailRateMismatch() {
         double expected = openingStockValue
                 + bundleValue(pharmacyPurchaseByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
-                + bundleValue(pharmacySalesByAdmissionTypeAndDiscountSchemeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
+                + salesStockValue(com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
                 + bundleValue(pharmacyTransferByBillTypeBundle,    com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate)
                 + bundleValue(pharmacyAdjustmentsByBillTypeBundle, com.divudi.core.data.PharmacyRow::getValueOfStocksAtRetailSaleRate);
         return Math.abs(closingStockValue - expected) > 1.0;

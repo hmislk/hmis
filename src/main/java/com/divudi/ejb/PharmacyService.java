@@ -747,6 +747,30 @@ public class PharmacyService {
         return bundle;
     }
 
+    /**
+     * Bill types whose stock value F-15 counts on the day the stock moved, for the
+     * closing check only (#26965, owner decisions): the pre-bill (stock leaves the shelf),
+     * the unsettled pre-bill put back to stock, and the items-only return (stock comes back).
+     * CANCELLED_PRE is left out (its finance details are not reliable) and so is
+     * RETURN_ITEM_PAYMENTS (the refund step, it would count the return twice).
+     * The money columns of the sales section do not use this list.
+     */
+    public List<BillTypeAtomic> getPharmacyF15SalesStockBillTypes() {
+        return Arrays.asList(
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_TO_SETTLE_AT_CASHIER,
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_PRE_ADD_TO_STOCK,
+                BillTypeAtomic.PHARMACY_RETAIL_SALE_RETURN_ITEMS_ONLY
+        );
+    }
+
+    public PharmacyBundle fetchPharmacyF15SalesStockBundleDto(Date fromDate, Date toDate, Institution institution, Institution site, Department department, WebUser webUser, AdmissionType admissionType, PaymentScheme paymentScheme) {
+        List<BillTypeAtomic> billTypeAtomics = getPharmacyF15SalesStockBillTypes();
+        List<BillLight> billLights = billService.fetchBillLightsWithFinanceDetailsAndPaymentScheme(fromDate, toDate, institution, site, department, webUser, billTypeAtomics, admissionType, paymentScheme);
+        PharmacyBundle bundle = new PharmacyBundle(billLights);
+        bundle.generatePaymentDetailsGroupedByBillTypeAndDiscountSchemeAndAdmissionTypeDto();
+        return bundle;
+    }
+
     public List<BillTypeAtomic> getPharmacyPurchaseBillTypes() {
         return Arrays.asList(
                 BillTypeAtomic.PHARMACY_DIRECT_PURCHASE,
