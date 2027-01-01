@@ -75,5 +75,6 @@ public class ChannelPatientChangeService {
         target.setCreatedInstitution(institution);
         target.setCreater(user);
         patientFacade.create(target);
+        person.endTypedAge();
     }
 }

@@ -9,6 +9,7 @@ import com.divudi.core.facade.PatientFacade;
 import com.divudi.core.facade.PersonFacade;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -63,6 +64,21 @@ class ChannelPatientChangeServiceTest {
         assertTrue(patients.created.isEmpty());
         assertTrue(patients.edited.isEmpty());
         assertSame(stored, db.getPatient());
+    }
+
+    /** An age that is emptied after the save gives back the saved birth date (#27434). */
+    @Test
+    void anAgeDeletedAfterTheSaveOfANewPatientKeepsTheSavedBirthDate() throws Exception {
+        ChannelPatientChangeService s = service(new FakeBills(booking(13L, 0.0)), new FakePatients());
+        Patient fresh = new Patient();
+        fresh.setPerson(new Person());
+        fresh.getPerson().setAgeYearsComponent(30);
+
+        Date saved = s.changePatient(13L, fresh, null, null).getPerson().getDob();
+        fresh.getPerson().setAgeYearsComponent(null);
+
+        assertNotNull(saved);
+        assertEquals(saved, fresh.getPerson().getDob());
     }
 
     @Test
