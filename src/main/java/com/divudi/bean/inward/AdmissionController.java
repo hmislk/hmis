@@ -2549,6 +2549,12 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             return true;
         }
 
+        // The form can send an empty date box after an age was typed (#24928)
+        Person admittedPerson = getCurrent().getPatient().getPerson();
+        if (admittedPerson != null) {
+            admittedPerson.fillDobFromAgeComponentsIfMissing();
+        }
+
         // Rapid / Temp A&E admissions are admitted with incomplete demographics
         // by design; blank name/address are placeholder-filled and the required
         // patient-detail checks below are skipped. (Issue #21183)
@@ -2621,6 +2627,10 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
             if (patientDetailsHasError) {
                 return true;
             }
+        }
+
+        if (birthDateMissing()) {
+            return true;
         }
 
         // Credit admissions need a patient NIC on record. Deliberately kept outside
@@ -3515,6 +3525,26 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
     private boolean isRapidTempAe() {
         return getCurrent() != null
                 && getCurrent().getEncounterRegistrationFlag() == EncounterRegistrationFlag.RAPID_TEMP_AE;
+    }
+
+    /**
+     * An admission needs a birth date, and no option switches this off: an age of
+     * 0 years, 0 months and 0 days writes no birth date, so staff select the date
+     * of a newborn. A Rapid / Temp A&E admission is exempt, because its patient
+     * details are completed later. (Issue #27434)
+     *
+     * @return {@code true} when the admission is refused, with the message shown
+     */
+    boolean birthDateMissing() {
+        if (isRapidTempAe()) {
+            return false;
+        }
+        Person person = getCurrent().getPatient().getPerson();
+        if (person != null && person.getDob() != null) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("Select the birth date");
+        return true;
     }
 
     /**
