@@ -422,15 +422,17 @@
                                                                                 <div class="col-md-6">
                                                                                     <p:datePicker
                                                                                         value="#{pharmacySimpleRetailSaleController.patient.person.dob}"
+                                                                                        showOnFocus="false"
+                                                                                        showIcon="true"
                                                                                         id="dpDob"
-                                                                                        class="w-100"
+                                                                                        class="w-100 d-flex"
                                                                                         yearNavigator="true"
                                                                                         monthNavigator="true"
-                                                                                        inputStyleClass="form-control"
+                                                                                        inputStyleClass="form-control hmis-dob-input"
                                                                                         pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                                                         placeholder="Date of Birth (dd/mm/yyyy)"
                                                                                         >
-                                                                                        <p:ajax event="dateSelect" process="@this" update="year month day" />
+                                                                                        <p:ajax event="change" process="@this" update="year month day :growl" />
                                                                                     </p:datePicker>
                                                                                 </div>
                                                                             </div>
