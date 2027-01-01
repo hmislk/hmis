@@ -3774,7 +3774,11 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 case Agent:
                 case Credit:
                 case PatientDeposit:
+                    break;
                 case Slip:
+                    p.setBank(getPaymentMethodData().getSlip().getInstitution());
+                    p.setRealizedAt(getPaymentMethodData().getSlip().getDate());
+                    break;
                 case OnCall:
                 case OnlineSettlement:
                 case Staff:
