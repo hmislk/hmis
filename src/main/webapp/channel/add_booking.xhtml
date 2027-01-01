@@ -336,14 +336,12 @@
                                                 <f:selectItem itemLabel="Select Bank" noSelectionOption="true"/>
                                                 <f:selectItems value="#{institutionController.banks}" var="inst" itemLabel="#{inst.name}" itemValue="#{inst}" />
                                             </p:selectOneMenu>
-                                            <p:datePicker 
-                                                showTime="false"
-                                                showButtonBar="true"
-                                                timeInput="true" 
+                                            <p:calendar 
+                                                showButtonPanel="true"
                                                 style="width: 150px;"
                                                 placeholder="Select Slip Date"
                                                 id="date" 
-                                                value="#{bookingController.paymentMethodData.slip.date}" converter="paymentDateConverter" pattern="dd MMMM yyyy"
+                                                value="#{bookingController.paymentMethodData.slip.date}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                 />      
                                         </div>
                                     </div>

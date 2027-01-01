@@ -61,9 +61,9 @@
                                             <p:inputText class="mx-2" autocomplete="off"  value="#{financialTransactionController.currentPayment.chequeRefNo}" id="chequNo">
                                                 <p:ajax process="@this" ></p:ajax>
                                             </p:inputText>
-                                            <p:datePicker value="#{financialTransactionController.currentPayment.chequeDate}" converter="paymentDateConverter" id="ChequeDate">
+                                            <p:calendar value="#{financialTransactionController.currentPayment.chequeDate}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}" id="ChequeDate">
                                                 <p:ajax process="@this" ></p:ajax>
-                                            </p:datePicker>
+                                            </p:calendar>
 
                                             <p:selectOneMenu  value="#{financialTransactionController.currentPayment.bank}">
                                                 <f:selectItem itemLabel="Select Bank"/>
