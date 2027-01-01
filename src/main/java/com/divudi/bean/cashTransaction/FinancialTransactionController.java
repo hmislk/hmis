@@ -3195,6 +3195,9 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateInitialFundBillTotal();
 
@@ -3414,6 +3417,9 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateShiftEndFundBillTotal();
         currentPayment = null;
@@ -3436,9 +3442,20 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateWithdrawalFundBillTotal();
         currentPayment = null;
+    }
+
+    private boolean refuseChequeWithoutDate(Payment payment) {
+        if (payment.getPaymentMethod() == PaymentMethod.Cheque && payment.getChequeDate() == null) {
+            JsfUtil.addErrorMessage("Please enter the cheque date");
+            return true;
+        }
+        return false;
     }
 
     public void removePayment() {
@@ -3545,6 +3562,10 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Error");
             return "";
         }
+        if (getCurrentBillPayments().isEmpty()) {
+            JsfUtil.addErrorMessage("Add at least one payment");
+            return "";
+        }
         currentBill.setDepartment(sessionController.getDepartment());
         currentBill.setInstitution(sessionController.getInstitution());
         currentBill.setStaff(sessionController.getLoggedUser().getStaff());
@@ -3574,6 +3595,10 @@ public class FinancialTransactionController implements Serializable {
         }
         if (currentBill.getBillType() != BillType.OPERATIONAL_EXPENSES) {
             JsfUtil.addErrorMessage("Error");
+            return "";
+        }
+        if (getCurrentBillPayments().isEmpty()) {
+            JsfUtil.addErrorMessage("Add at least one payment");
             return "";
         }
         currentBill.setDepartment(sessionController.getDepartment());
@@ -8776,6 +8801,9 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateIncometBillTotal();
         currentPayment = null;
@@ -8810,6 +8838,9 @@ public class FinancialTransactionController implements Serializable {
             }
         }
 
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateExpenseBillTotal();
         currentPayment = null;
@@ -8855,6 +8886,10 @@ public class FinancialTransactionController implements Serializable {
     public void addExcessRecord() {
         if (currentPayment == null || currentPayment.getPaidValue() <= 0) {
             JsfUtil.addErrorMessage("Please enter a valid excess amount.");
+            return;
+        }
+
+        if (refuseChequeWithoutDate(currentPayment)) {
             return;
         }
 
