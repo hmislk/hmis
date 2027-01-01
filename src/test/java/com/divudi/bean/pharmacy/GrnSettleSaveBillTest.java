@@ -7,13 +7,13 @@ import com.divudi.core.entity.BilledBill;
 import com.divudi.core.facade.BillFacade;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 /**
  * Settle of a GRN writes its own bill only. A GRN that an earlier page left in
@@ -66,7 +66,8 @@ class GrnSettleSaveBillTest {
 
     private void assertOnlyTheNewGrnIsWritten() {
         controller.saveBill();
-        assertEquals(Collections.singletonList(grn), facade.written);
+        assertEquals(1, facade.written.size());
+        assertSame(grn, facade.written.get(0));
     }
 
     @Test
