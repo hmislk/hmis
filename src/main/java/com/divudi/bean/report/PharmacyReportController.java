@@ -1,5 +1,6 @@
 package com.divudi.bean.report;
 
+import com.divudi.bean.pharmacy.DisposalIssueReportRules;
 import com.divudi.bean.common.*;
 import com.divudi.bean.pharmacy.PharmacyController;
 import com.divudi.bean.pharmacy.PrescriptionListController;
@@ -3345,8 +3346,15 @@ public class PharmacyReportController implements Serializable {
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
+            boolean disposalRules = completed != null && billTypeValue != null
+                    && billTypeValue.contains(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
             if (completed != null) {
-                addFilter(jpql, params, "b.completed", "completed", true);
+                if (disposalRules) {
+                    jpql.append("AND ").append(DisposalIssueReportRules.settledCondition("b")).append(" ");
+                    DisposalIssueReportRules.addSettledParameters(params);
+                } else {
+                    addFilter(jpql, params, "b.completed", "completed", true);
+                }
             }
 
             addFilter(jpql, params, "b.institution", "ins", institution);
@@ -3354,7 +3362,8 @@ public class PharmacyReportController implements Serializable {
             addFilter(jpql, params, "b.department", "dep", department);
 
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND b.departmentType IN :departmentTypes ");
+                jpql.append(disposalRules ? "AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " "
+                        : "AND b.departmentType IN :departmentTypes ");
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
 
@@ -6650,10 +6659,7 @@ public class PharmacyReportController implements Serializable {
         dtoStockConsumptionCostTotal = 0.0;
         dtoStockConsumptionRetailTotal = 0.0;
         try {
-            List<BillTypeAtomic> billTypeAtomics = new ArrayList<>();
-            billTypeAtomics.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE);
-            billTypeAtomics.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED);
-            billTypeAtomics.add(BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN);
+            List<BillTypeAtomic> billTypeAtomics = DisposalIssueReportRules.billTypes();
 
             StringBuilder jpql = new StringBuilder();
             jpql.append("SELECT bi.id, b.id, b.deptId, ");
@@ -6678,12 +6684,13 @@ public class PharmacyReportController implements Serializable {
             jpql.append("LEFT JOIN i.issueUnit mu ");
             jpql.append("WHERE (bi.retired = false OR bi.retired IS NULL) ");
             jpql.append("AND (b.retired = false OR b.retired IS NULL) ");
-            jpql.append("AND b.completed = true ");
+            jpql.append("AND ").append(DisposalIssueReportRules.settledCondition("b")).append(" ");
             jpql.append("AND b.billTypeAtomic IN :billTypeAtomics ");
             jpql.append("AND b.createdAt BETWEEN :fromDate AND :toDate ");
 
             Map<String, Object> params = new HashMap<>();
             params.put("billTypeAtomics", billTypeAtomics);
+            DisposalIssueReportRules.addSettledParameters(params);
             params.put("fromDate", fromDate);
             params.put("toDate", toDate);
 
@@ -6700,7 +6707,7 @@ public class PharmacyReportController implements Serializable {
                 params.put("department", department);
             }
             if (selectedDepartmentTypes != null && !selectedDepartmentTypes.isEmpty()) {
-                jpql.append("AND b.departmentType IN :departmentTypes ");
+                jpql.append("AND " + DisposalIssueReportRules.departmentTypeCondition("b") + " ");
                 params.put("departmentTypes", selectedDepartmentTypes);
             }
             jpql.append("ORDER BY b.createdAt ASC");
@@ -6709,24 +6716,22 @@ public class PharmacyReportController implements Serializable {
 
             for (Object[] row : rows) {
                 BillTypeAtomic bta = row[19] != null ? (BillTypeAtomic) row[19] : null;
-                double valueSign = stockConsumptionValueSign(bta);
-                double qtySign = stockConsumptionQtySign(bta);
 
                 double rawQty = row[9] != null ? ((Number) row[9]).doubleValue() : 0.0;
                 double rawPurchaseRate = row[10] != null ? ((Number) row[10]).doubleValue() : 0.0;
                 double rawCostRate = row[12] != null ? ((Number) row[12]).doubleValue() : 0.0;
                 double rawRetailRate = row[14] != null ? ((Number) row[14]).doubleValue() : 0.0;
                 // RETURN stores bifd values as positive (inflow); ISSUE/CANCELLED as negative (outflow).
-                // When bifd row is absent fall back to qty*rate with matching sign.
+                // When bifd row is absent fall back to |qty|*rate with matching sign: an issue has a negative qty.
                 double bifdSign = (bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN) ? 1.0 : -1.0;
-                double rawPurchaseVal = row[11] != null ? ((Number) row[11]).doubleValue() : bifdSign * rawQty * rawPurchaseRate;
-                double rawCostVal = row[13] != null ? ((Number) row[13]).doubleValue() : bifdSign * rawQty * rawCostRate;
-                double rawRetailVal = row[15] != null ? ((Number) row[15]).doubleValue() : bifdSign * rawQty * rawRetailRate;
+                double rawPurchaseVal = row[11] != null ? ((Number) row[11]).doubleValue() : bifdSign * Math.abs(rawQty) * rawPurchaseRate;
+                double rawCostVal = row[13] != null ? ((Number) row[13]).doubleValue() : bifdSign * Math.abs(rawQty) * rawCostRate;
+                double rawRetailVal = row[15] != null ? ((Number) row[15]).doubleValue() : bifdSign * Math.abs(rawQty) * rawRetailRate;
 
-                double qty = qtySign * rawQty;
-                double purchaseVal = valueSign * rawPurchaseVal;
-                double costVal = valueSign * rawCostVal;
-                double retailVal = valueSign * rawRetailVal;
+                double qty = DisposalIssueReportRules.stockQuantity(bta, rawQty);
+                double purchaseVal = DisposalIssueReportRules.consumptionValue(bta, rawPurchaseVal);
+                double costVal = DisposalIssueReportRules.consumptionValue(bta, rawCostVal);
+                double retailVal = DisposalIssueReportRules.consumptionValue(bta, rawRetailVal);
 
                 StockConsumptionItemDto dto = new StockConsumptionItemDto(
                         row[0] != null ? ((Number) row[0]).longValue() : null,
@@ -6759,18 +6764,6 @@ public class PharmacyReportController implements Serializable {
             Logger.getLogger(PharmacyReportController.class.getName()).log(Level.SEVERE, "Error generating stock consumption DTO", e);
             JsfUtil.addErrorMessage(e, "Failed to generate Stock Consumption DTO report.");
         }
-    }
-
-    private static double stockConsumptionValueSign(BillTypeAtomic bta) {
-        return -1.0;
-    }
-
-    private static double stockConsumptionQtySign(BillTypeAtomic bta) {
-        if (bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_RETURN
-                || bta == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED) {
-            return -1.0;
-        }
-        return 1.0;
     }
 
     public void exportStockConsumptionToExcel() {

@@ -4,6 +4,7 @@
                 template="/payments/pay_index.xhtml"
                 xmlns:h="http://xmlns.jcp.org/jsf/html"
                 xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns:pt="http://xmlns.jcp.org/jsf/passthrough"
                 xmlns="http://www.w3.org/1999/xhtml"
                 xmlns:p="http://primefaces.org/ui"            
                 xmlns:bi="http://xmlns.jcp.org/jsf/composite/bill"
@@ -12,9 +13,11 @@
                 xmlns:prints="http://xmlns.jcp.org/jsf/composite/ezcomp/prints">
 
     <ui:define name="admin">
+        <!-- The page checks its patient. -->
+        <f:view beforePhase="#{patientController.checkPatientOfDepositPage}" />
 
         <h:panelGroup rendered="#{!patientController.printPreview}" >
-            <h:form  >
+            <h:form pt:autocomplete="off">
                 <p:panel>
                     <f:facet name="header">
                         <div class="d-flex align-items-center justify-content-between">
@@ -37,8 +40,8 @@
                                     icon="fas fa-plus" 
                                     class="mx-2 ui-button-warning" 
                                     value="New Bill" 
-                                    ajax="false" 
-                                    action="#{patientController.createNewPatientDepositRefund()}"  >
+                                    process="@this" 
+                                    action="#{patientController.navigateToPatientDepositRefund()}"  >
                                 </p:commandButton>
                             </div>
                         </div>
@@ -86,7 +89,7 @@
 
 
         <h:panelGroup rendered="#{patientController.printPreview}">
-            <h:form >
+            <h:form pt:autocomplete="off">
                 <p:panel>
 
                     <f:facet name="header">
@@ -103,8 +106,8 @@
                                 icon="fas fa-plus" 
                                 class="mx-1" 
                                 value="New Bill" 
-                                ajax="false" 
-                                action="#{patientController.createNewPatientDepositRefund()}">
+                                process="@this" 
+                                action="#{patientController.navigateToPatientDepositRefund()}">
                             </p:commandButton>
                             <p:commandButton 
                                 ajax="false" 

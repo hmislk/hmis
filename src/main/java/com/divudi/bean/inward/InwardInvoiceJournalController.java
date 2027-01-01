@@ -123,6 +123,9 @@ public class InwardInvoiceJournalController implements Serializable {
     private double grandTotalDeposit;
     private double grandTotalCreditCompanyDue;
     private double grandTotalCreditSettlement;
+    private double grandTotalRefund;
+    private double grandTotalPostFinalPayment;
+    private boolean anyPostFinalPayment;
 
     // -------------------------------------------------------------------------
     // Main generate method
@@ -150,6 +153,9 @@ public class InwardInvoiceJournalController implements Serializable {
         grandTotalDeposit        = 0;
         grandTotalCreditCompanyDue = 0;
         grandTotalCreditSettlement = 0;
+        grandTotalRefund = 0;
+        grandTotalPostFinalPayment = 0;
+        anyPostFinalPayment = false;
 
         List<PatientEncounter> encounters = chargeAggregationService.fetchEncounters(buildEncounterFilter());
         if (encounters == null || encounters.isEmpty()) {
@@ -177,6 +183,10 @@ public class InwardInvoiceJournalController implements Serializable {
         // --- bulk fetch credit settlement totals ---
         Map<Long, double[]> creditMap = fetchCreditSettlementByEncounter(encounters);
 
+        // --- bulk fetch post final bill payments and refunds (issue #27364) ---
+        Map<Long, Double> postFinalPaymentMap = fetchPostFinalPaymentTotalsByEncounter(encounters);
+        Map<Long, Double> refundMap = fetchRefundTotalsByEncounter(encounters);
+
         // --- bulk fetch credit company names (an encounter may have more than one) ---
         Map<Long, List<String>> creditCompanyNamesMap = fetchCreditCompanyNamesByEncounter(encounters);
 
@@ -184,6 +194,9 @@ public class InwardInvoiceJournalController implements Serializable {
         for (PatientEncounter enc : encounters) {
             InwardInvoiceJournalRowDto row = buildRow(enc, chargeMap, discountMarginMap, finalBillDiscountMap,
                     finalPaymentMap, depositMap, creditCompanyDueMap, creditMap, creditCompanyNamesMap);
+            row.setPostFinalPayment(InwardInvoiceJournalRowDto.roundAsPrinted(
+                    postFinalPaymentMap.getOrDefault(enc.getId(), 0.0)));
+            row.setRefundTotal(refundMap.getOrDefault(enc.getId(), 0.0));
             reportRows.add(row);
 
             // accumulate column totals and active types
@@ -206,6 +219,10 @@ public class InwardInvoiceJournalController implements Serializable {
             grandTotalDeposit          += row.getTotalDeposit();
             grandTotalCreditCompanyDue += row.getCreditCompanyDue();
             grandTotalCreditSettlement += row.getCreditSettlementTotal();
+            grandTotalRefund += row.getRefundTotal();
+            grandTotalPostFinalPayment += row.getPostFinalPayment();
+            anyPostFinalPayment = anyPostFinalPayment
+                    || InwardInvoiceJournalRowDto.roundAsPrinted(row.getPostFinalPayment()) != 0;
         }
     }
 
@@ -442,6 +459,69 @@ public class InwardInvoiceJournalController implements Serializable {
                 Long   encId = (Long) r[0];
                 double total = ((Number) r[1]).doubleValue();
                 result.put(encId, total);
+            }
+        }
+        return result;
+    }
+
+    /**
+     * Net of the Post Final Bill payments of each encounter, with their
+     * cancellations and refunds, each with its stored sign (issue #27364).
+     */
+    private Map<Long, Double> fetchPostFinalPaymentTotalsByEncounter(List<PatientEncounter> encounters) {
+        return fetchPaymentSumsByEncounter(encounters, Arrays.asList(
+                BillTypeAtomic.POST_FINAL_BILL_INWARD_PAYMENT,
+                BillTypeAtomic.POST_FINAL_BILL_INWARD_PAYMENT_CANCELLATION,
+                BillTypeAtomic.POST_FINAL_BILL_INWARD_PAYMENT_REFUND));
+    }
+
+    /**
+     * Money refunded to each encounter, as a positive figure (issue #27364).
+     * The refund payments are negative and a refund cancellation is positive,
+     * so both are summed with their sign and the sum is negated. A test for
+     * "refund bill not cancelled" would be wrong: a refund whose cancellation
+     * was itself cancelled stays flagged as cancelled but still stands.
+     * These rows are also inside the deposit, final payment and post final
+     * payment totals, so this figure is for information only.
+     */
+    private Map<Long, Double> fetchRefundTotalsByEncounter(List<PatientEncounter> encounters) {
+        Map<Long, Double> result = fetchPaymentSumsByEncounter(encounters, Arrays.asList(
+                BillTypeAtomic.INWARD_PAYMENT_REFUND,
+                BillTypeAtomic.INWARD_PAYMENT_REFUND_CANCELLATION,
+                BillTypeAtomic.INWARD_DEPOSIT_REFUND,
+                BillTypeAtomic.INWARD_DEPOSIT_REFUND_CANCELLATION,
+                BillTypeAtomic.POST_FINAL_BILL_INWARD_PAYMENT_REFUND));
+        // Rounding also turns a negated zero into 0.0, which does not print as "-0.00".
+        result.replaceAll((encounterId, sum) -> InwardInvoiceJournalRowDto.roundAsPrinted(-sum));
+        return result;
+    }
+
+    private Map<Long, Double> fetchPaymentSumsByEncounter(List<PatientEncounter> encounters, List<BillTypeAtomic> btas) {
+        Map<Long, Double> result = new HashMap<>();
+
+        List<Long> encounterIds = new ArrayList<>();
+        for (PatientEncounter enc : encounters) {
+            encounterIds.add(enc.getId());
+        }
+
+        String jpql = "select p.bill.patientEncounter.id, sum(p.paidValue)"
+                + " from Payment p"
+                + " where p.retired = false"
+                + " and p.bill.retired = false"
+                + " and p.bill.billTypeAtomic in :btas"
+                + " and p.bill.patientEncounter.id in :encIds"
+                + " group by p.bill.patientEncounter.id";
+
+        Map<String, Object> params = new HashMap<>();
+        params.put("btas", btas);
+        params.put("encIds", encounterIds);
+
+        List<Object[]> rows = paymentFacade.findObjectArrayByJpql(jpql, params, TemporalType.TIMESTAMP);
+        if (rows != null) {
+            for (Object[] r : rows) {
+                if (r[1] != null) {
+                    result.put((Long) r[0], ((Number) r[1]).doubleValue());
+                }
             }
         }
         return result;
@@ -698,6 +778,8 @@ public class InwardInvoiceJournalController implements Serializable {
         anyAdjustment = false;
         grandTotalCharges = grandTotalCreditSettlement = 0;
         grandTotalFinalPayment = grandTotalDeposit = grandTotalCreditCompanyDue = 0;
+        grandTotalRefund = grandTotalPostFinalPayment = 0;
+        anyPostFinalPayment = false;
     }
 
     private static Date startOfCurrentMonth() {
@@ -759,4 +841,13 @@ public class InwardInvoiceJournalController implements Serializable {
     public double getGrandTotalDeposit() { return grandTotalDeposit; }
     public double getGrandTotalCreditCompanyDue() { return grandTotalCreditCompanyDue; }
     public double getGrandTotalCreditSettlement() { return grandTotalCreditSettlement; }
+    public double getGrandTotalRefund() { return grandTotalRefund; }
+    public double getGrandTotalPostFinalPayment() { return grandTotalPostFinalPayment; }
+    public boolean isAnyPostFinalPayment() { return anyPostFinalPayment; }
+
+    /** Worked out from the rounded column totals, so the printed footer adds up to zero. */
+    public double getGrandTotalPatientBalance() {
+        return InwardInvoiceJournalRowDto.balanceOf(grandTotalCharges, grandTotalFinalPayment, grandTotalDeposit,
+                grandTotalCreditSettlement, grandTotalCreditCompanyDue, grandTotalPostFinalPayment);
+    }
 }

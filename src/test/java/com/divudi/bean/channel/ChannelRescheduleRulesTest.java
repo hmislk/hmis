@@ -264,4 +264,70 @@ class ChannelRescheduleRulesTest {
         assertNull(BillSession.onlineBookingOfBill(patientBill("0711111111")));
         assertNull(BillSession.onlineBookingOfBill(null));
     }
+
+    /** After a restart the item link can give the old session; the bill has the present one (#27095). */
+    @Test
+    void afterAMoveTheItemGivesThePresentSessionOfTheBill() {
+        Bill bill = new Bill();
+        com.divudi.core.entity.BillItem sessionItem = new com.divudi.core.entity.BillItem();
+        sessionItem.setBill(bill);
+        com.divudi.core.entity.BillItem otherItem = new com.divudi.core.entity.BillItem();
+        otherItem.setBill(bill);
+        BillSession oldBs = new BillSession();
+        oldBs.setSerialNo(12);
+        oldBs.setBillItem(sessionItem);
+        BillSession newBs = new BillSession();
+        newBs.setSerialNo(1);
+        newBs.setBillItem(sessionItem);
+        sessionItem.setBillSession(oldBs);
+        bill.setSingleBillSession(oldBs);
+        assertEquals(12, sessionItem.getBillSession().getSerialNo());
+
+        ChannelRescheduleRules.linkMovedSession(bill, newBs);
+
+        assertEquals(1, bill.getSingleBillSession().getSerialNo());
+        assertEquals(1, sessionItem.getBillSession().getSerialNo());
+        assertNull(otherItem.getBillSession());
+        ChannelRescheduleRules.linkMovedSession(null, newBs);
+        ChannelRescheduleRules.linkMovedSession(bill, null);
+        assertEquals(1, bill.getSingleBillSession().getSerialNo());
+    }
+
+    @Test
+    void anItemKeepsItsOwnSessionWhenTheBillSessionIsOfAnotherItem() {
+        Bill bill = new Bill();
+        com.divudi.core.entity.BillItem item = new com.divudi.core.entity.BillItem();
+        item.setBill(bill);
+        BillSession own = new BillSession();
+        item.setBillSession(own);
+        org.junit.jupiter.api.Assertions.assertSame(own, item.getBillSession());
+        BillSession ofAnotherItem = new BillSession();
+        ofAnotherItem.setBillItem(new com.divudi.core.entity.BillItem());
+        bill.setSingleBillSession(ofAnotherItem);
+        org.junit.jupiter.api.Assertions.assertSame(own, item.getBillSession());
+    }
+
+    /** The receipts read the start time, the room and the doctor from the service session (#27095). */
+    @Test
+    void aMovedBookingBelongsToTheServiceSessionOfTheNewSession() {
+        com.divudi.core.entity.ServiceSession oldService = new com.divudi.core.entity.ServiceSession();
+        com.divudi.core.entity.ServiceSession newService = new com.divudi.core.entity.ServiceSession();
+        com.divudi.core.entity.channel.SessionInstance target = new com.divudi.core.entity.channel.SessionInstance();
+        BillSession oldBs = new BillSession();
+        oldBs.setServiceSession(oldService);
+        BillSession moved = new BillSession();
+        moved.copy(oldBs);
+        assertSame(oldService, moved.getServiceSession());
+
+        ChannelRescheduleRules.useServiceSessionOf(moved, target);
+        assertSame(oldService, moved.getServiceSession());
+
+        target.setOriginatingSession(newService);
+        ChannelRescheduleRules.useServiceSessionOf(moved, target);
+        assertSame(newService, moved.getServiceSession());
+        assertSame(oldService, oldBs.getServiceSession());
+        ChannelRescheduleRules.useServiceSessionOf(null, target);
+        ChannelRescheduleRules.useServiceSessionOf(moved, null);
+        assertSame(newService, moved.getServiceSession());
+    }
 }

@@ -34,6 +34,15 @@ public final class CashTenderCheck {
         return toMoney(tendered).compareTo(toMoney(netTotal)) >= 0;
     }
 
+    /**
+     * Returns true when the amount is 0.00 after it is rounded to 2 decimals
+     * (HALF_UP). Such an amount is only floating-point noise, and a plain
+     * format of a negative one shows "-0.00" (issue #27366).
+     */
+    public static boolean isZeroAmount(double amount) {
+        return Double.isFinite(amount) && toMoney(amount).signum() == 0;
+    }
+
     private static BigDecimal toMoney(double value) {
         return BigDecimal.valueOf(value).setScale(MONEY_SCALE, RoundingMode.HALF_UP);
     }

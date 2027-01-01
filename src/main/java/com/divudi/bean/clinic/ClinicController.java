@@ -297,6 +297,11 @@ public class ClinicController implements Serializable, ControllerWithPatientView
     private PaymentMethodData paymentMethodData;
     private AppointmentActivity appointmentActivity;
     private String quickSearchPhoneNumber;
+    // The unsaved patient that a quick search left with nobody or several found.
+    // New gives the search number only to this patient.
+    private transient Patient quickSearchNumberPatient;
+    // False for a number typed after the last search: New always uses that one.
+    private boolean quickSearchNumberFromSearch;
 
     private ScheduleModel eventModel;
     boolean patientDetailsEditable;
@@ -8390,6 +8395,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         setPatient(patient);
         setPatientDetailsEditable(false);
         quickSearchPatientList = null;
+        quickSearchPhoneNumber = null;
     }
 
     /**
@@ -8475,6 +8481,9 @@ public class ClinicController implements Serializable, ControllerWithPatientView
 
     @Override
     public void setQuickSearchPhoneNumber(String quickSearchPhoneNumber) {
+        if (!java.util.Objects.equals(this.quickSearchPhoneNumber, quickSearchPhoneNumber)) {
+            quickSearchNumberFromSearch = false;
+        }
         this.quickSearchPhoneNumber = quickSearchPhoneNumber;
     }
 
@@ -8498,6 +8507,8 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             setPatientDetailsEditable(true);
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
             return;
         } else if (quickSearchPatientList.isEmpty()) {
             JsfUtil.addErrorMessage("No Patient found for " + quickSearchPhoneNumber);
@@ -8505,15 +8516,20 @@ public class ClinicController implements Serializable, ControllerWithPatientView
             getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             setPatientDetailsEditable(true);
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
             return;
         } else if (quickSearchPatientList.size() == 1) {
             patientSearched = quickSearchPatientList.get(0);
             setPatient(patientSearched);
             setPatientDetailsEditable(false);
             quickSearchPatientList = null;
+            quickSearchPhoneNumber = null;
         } else {
             setPatient(null);
             patientSearched = null;
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
             setPatientDetailsEditable(false);
             JsfUtil.addErrorMessage("Pleace Select Patient");
         }
@@ -8522,11 +8538,17 @@ public class ClinicController implements Serializable, ControllerWithPatientView
     @Override
     public void quickSearchNewPatient() {
         quickSearchPatientList = null;
+        Patient before = getPatient();
+        if (quickSearchNumberFromSearch && (before != quickSearchNumberPatient || before.getId() != null)) {
+            quickSearchPhoneNumber = null;
+        }
         setPatient(new Patient());
         setPatientDetailsEditable(true);
         if (quickSearchPhoneNumber != null) {
             getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
         }
     }
 

@@ -309,6 +309,8 @@ added/renamed, and similarly-named branches are NOT interchangeable.
 | RMH | `rmh-production` | `rmh-staging` is not used (app disabled, checked 2026-11-06); don't hotfix it. |
 | Others | `suwani-production`, `asiripharmacy-production`, `digasiri-production`, `horizon-production`, `mp-production`, `roseth-production`, `ewc-production` | `mpold-production` is decommissioned and `bms-production` is disabled; don't hotfix either. |
 
+Before you switch on an unused app again, read its row in the [pipeline overview](../../../developer_docs/deployment/ci-cd-pipeline-overview.md).
+
 The old `*-prod`, `*-prod-migrated` and `*-stg-migrated` branches were retired on
 2026-10-11 (archived as `archive/2026-10-11/<branch>` tags). Never target them.
 CI's `-hotfix` head check does not yet run for these new targets (#24453) — follow

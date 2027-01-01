@@ -254,6 +254,9 @@ public class EnumController implements Serializable {
         // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
         List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
+            if (pm == PaymentMethod.PatientDeposit) {
+                continue; // see withoutPatientDeposit
+            }
             boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Channeling", true);
             if (include) {
                 built.add(pm);
@@ -266,7 +269,7 @@ public class EnumController implements Serializable {
         // Build into a local list: loading config options can reset the shared field mid-loop (#26262).
         List<PaymentMethod> built = new ArrayList<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
-            if (!pm.equals(PaymentMethod.OnCall)) {
+            if (!pm.equals(PaymentMethod.OnCall) && pm != PaymentMethod.PatientDeposit) {
                 boolean include = configOptionApplicationController.getBooleanValueByKey(pm.getLabel() + " is available for Channeling", true);
                 if (include) {
                     built.add(pm);
@@ -274,6 +277,39 @@ public class EnumController implements Serializable {
             }
         }
         paymentMethodsForChannelSettling = built;
+    }
+
+    /**
+     * Methods for the filter of a channel report. It has Patient Deposit, because
+     * older bookings are paid with it; new channel, clinic and optician bills do
+     * not offer it.
+     */
+    public List<PaymentMethod> getPaymentMethodsForChannelReports() {
+        List<PaymentMethod> built = new ArrayList<>(getPaymentMethodsForChannelSettling());
+        if (configOptionApplicationController.getBooleanValueByKey(PaymentMethod.PatientDeposit.getLabel() + " is available for Channeling", true)) {
+            built.add(PaymentMethod.PatientDeposit);
+        }
+        return built;
+    }
+
+    /** The pharmacy methods without Patient Deposit. */
+    public List<PaymentMethod> getPaymentMethodsForOpticianSale() {
+        return withoutPatientDeposit(getPaymentMethodsForPharmacyBilling());
+    }
+
+    /** The OPD methods without Patient Deposit. */
+    public List<PaymentMethod> getPaymentMethodsForOpticianRepair() {
+        return withoutPatientDeposit(getPaymentMethodsForOpdBilling());
+    }
+
+    /**
+     * Channel, clinic and optician bills do not offer Patient Deposit. A copy is
+     * returned: the OPD and pharmacy pages use the given list.
+     */
+    private static List<PaymentMethod> withoutPatientDeposit(List<PaymentMethod> methods) {
+        List<PaymentMethod> built = new ArrayList<>(methods);
+        built.remove(PaymentMethod.PatientDeposit);
+        return built;
     }
 
     public List<PaymentMethod> getPaymentMethodsForPharmacyBilling() {

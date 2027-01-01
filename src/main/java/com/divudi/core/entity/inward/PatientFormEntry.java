@@ -5,6 +5,7 @@
  */
 package com.divudi.core.entity.inward;
 
+import com.divudi.core.entity.Department;
 import com.divudi.core.entity.PatientEncounter;
 import com.divudi.core.entity.RetirableEntity;
 import com.divudi.core.entity.WebUser;
@@ -62,6 +63,20 @@ public class PatientFormEntry implements Serializable, RetirableEntity {
     @Temporal(javax.persistence.TemporalType.TIMESTAMP)
     private Date retiredAt;
     private String retireComments;
+
+    // Clinic forms (#27576)
+    @ManyToOne
+    private PatientFormEntry parentEntry;
+    @ManyToOne
+    private Department department;
+    // Own counter for the "saved by another user" check; not a JPA @Version
+    private Integer saveCount;
+    private Integer formVersion;
+    private boolean finalised;
+    @ManyToOne
+    private WebUser finalisedBy;
+    @Temporal(javax.persistence.TemporalType.TIMESTAMP)
+    private Date finalisedAt;
 
     public Long getId() {
         return id;
@@ -165,6 +180,62 @@ public class PatientFormEntry implements Serializable, RetirableEntity {
     @Override
     public void setRetireComments(String retireComments) {
         this.retireComments = retireComments;
+    }
+
+    public PatientFormEntry getParentEntry() {
+        return parentEntry;
+    }
+
+    public void setParentEntry(PatientFormEntry parentEntry) {
+        this.parentEntry = parentEntry;
+    }
+
+    public Department getDepartment() {
+        return department;
+    }
+
+    public void setDepartment(Department department) {
+        this.department = department;
+    }
+
+    public Integer getSaveCount() {
+        return saveCount;
+    }
+
+    public void setSaveCount(Integer saveCount) {
+        this.saveCount = saveCount;
+    }
+
+    public Integer getFormVersion() {
+        return formVersion;
+    }
+
+    public void setFormVersion(Integer formVersion) {
+        this.formVersion = formVersion;
+    }
+
+    public boolean isFinalised() {
+        return finalised;
+    }
+
+    public void setFinalised(boolean finalised) {
+        this.finalised = finalised;
+    }
+
+    public WebUser getFinalisedBy() {
+        return finalisedBy;
+    }
+
+    public void setFinalisedBy(WebUser finalisedBy) {
+        this.finalisedBy = finalisedBy;
+    }
+
+    public Date getFinalisedAt() {
+        return finalisedAt;
+    }
+
+    public void setFinalisedAt(Date finalisedAt) {
+        this.finalisedAt = finalisedAt;
     }
 
     @Override

@@ -178,13 +178,18 @@ public class PharmacyDailyStockReportOptimizedController implements Serializable
         long stepDuration = System.currentTimeMillis() - stepStartTime;
         System.out.println("✅ STEP 1 COMPLETED: " + stepDuration + "ms - Report object initialized");
 
+        // The bundles below use the whole day (start to end). Opening and closing stock
+        // use the same day, so a date with a time part (default is "now") still lines up.
+        Date startOfTheDay = CommonFunctions.getStartOfDay(fromDate);
+        Date endOfTheDay = CommonFunctions.getEndOfDay(fromDate);
+
         // STEP 2: Calculate Opening Stock
         stepStartTime = System.currentTimeMillis();
         System.out.println("\n🔄 STEP 2: Calculating OPENING stock value...");
-        System.out.println(">>> Date for opening stock: " + fromDate);
+        System.out.println(">>> Date for opening stock: " + startOfTheDay);
         System.out.println(">>> Department for opening stock: " + department.getName());
 
-        double openingStockValueAtRetailRate = calculateStockValueAtRetailRateOptimized(fromDate, department);
+        double openingStockValueAtRetailRate = calculateStockValueAtRetailRateOptimized(startOfTheDay, department);
 
         stepDuration = System.currentTimeMillis() - stepStartTime;
         System.out.println("✅ STEP 2 COMPLETED: " + stepDuration + "ms - Opening stock: " + openingStockValueAtRetailRate);
@@ -193,10 +198,10 @@ public class PharmacyDailyStockReportOptimizedController implements Serializable
         // STEP 2A: Calculate Opening Stock at Cost Rate
         stepStartTime = System.currentTimeMillis();
         System.out.println("\n🔄 STEP 2A: Calculating OPENING stock value at COST rate...");
-        System.out.println(">>> Date for opening stock (cost): " + fromDate);
+        System.out.println(">>> Date for opening stock (cost): " + startOfTheDay);
         System.out.println(">>> Department for opening stock (cost): " + department.getName());
 
-        double openingStockValueAtCostRate = calculateStockValueAtCostRateOptimized(fromDate, department);
+        double openingStockValueAtCostRate = calculateStockValueAtCostRateOptimized(startOfTheDay, department);
 
         stepDuration = System.currentTimeMillis() - stepStartTime;
         System.out.println("✅ STEP 2A COMPLETED: " + stepDuration + "ms - Opening stock at cost rate: " + openingStockValueAtCostRate);
@@ -204,7 +209,7 @@ public class PharmacyDailyStockReportOptimizedController implements Serializable
 
         // STEP 2B: Calculate Opening Stock at Purchase Rate
         stepStartTime = System.currentTimeMillis();
-        double openingStockValueAtPurchaseRate = calculateStockValueAtPurchaseRateOptimized(fromDate, department);
+        double openingStockValueAtPurchaseRate = calculateStockValueAtPurchaseRateOptimized(startOfTheDay, department);
         stepDuration = System.currentTimeMillis() - stepStartTime;
         System.out.println("✅ STEP 2B COMPLETED: " + stepDuration + "ms - Opening stock at purchase rate: " + openingStockValueAtPurchaseRate);
         dailyStockBalanceReport.setOpeningStockValueAtPurchaseRate(openingStockValueAtPurchaseRate);
@@ -214,12 +219,9 @@ public class PharmacyDailyStockReportOptimizedController implements Serializable
         System.out.println("\n🔄 STEP 3: Setting up date range...");
 
         Calendar cal = Calendar.getInstance();
-        cal.setTime(fromDate);
+        cal.setTime(startOfTheDay);
         cal.add(Calendar.DATE, 1);
         toDate = cal.getTime();
-
-        Date startOfTheDay = CommonFunctions.getStartOfDay(fromDate);
-        Date endOfTheDay = CommonFunctions.getEndOfDay(fromDate);
 
         stepDuration = System.currentTimeMillis() - stepStartTime;
         System.out.println("✅ STEP 3 COMPLETED: " + stepDuration + "ms");

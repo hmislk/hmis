@@ -6,11 +6,17 @@
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
       xmlns:fn="http://java.sun.com/jsp/jstl/functions"
+      xmlns:na="http://xmlns.jcp.org/jsf/composite/template"
       xmlns:ez="http://xmlns.jcp.org/jsf/composite/ezcomp">
 
+    <f:event type="preRenderView" listener="#{patientReportController.prepareReportForCustomerView()}" />
     <h:body>
 
-        <h:panelGroup  id="divPrint" >
+        <h:panelGroup rendered="#{patientReportController.pendingReportNote ne null}"  >
+            <na:pending_approval_note />
+        </h:panelGroup>
+
+        <h:panelGroup  id="divPrint" rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}" >
 
             <div class="labBillPrintPanel" style="color: black; width: 21cm;height: 28cm;margin: auto; margin-top: 1cm;margin-bottom: 1cm;" >
 

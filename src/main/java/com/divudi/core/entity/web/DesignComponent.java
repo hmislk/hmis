@@ -68,6 +68,19 @@ public class DesignComponent implements Serializable {
     private String offLabel;
     private String formCssClass;
 
+    // Clinic forms (#27576). Form rows.
+    private boolean restricted;
+    private Integer formVersion;
+    // Clinic forms (#27576). Field rows.
+    private String sectionTitle;
+    private String unit;
+    private Integer decimalPlaces;
+    private Integer maxLength;
+    private String repeatGroup;
+    @Lob
+    private String calculationScript;
+    private String encounterTarget;
+
     public Long getId() {
         return id;
     }
@@ -283,6 +296,78 @@ public class DesignComponent implements Serializable {
 
     public void setFormCssClass(String formCssClass) {
         this.formCssClass = formCssClass;
+    }
+
+    public boolean isRestricted() {
+        return restricted;
+    }
+
+    public void setRestricted(boolean restricted) {
+        this.restricted = restricted;
+    }
+
+    public Integer getFormVersion() {
+        return formVersion;
+    }
+
+    public void setFormVersion(Integer formVersion) {
+        this.formVersion = formVersion;
+    }
+
+    public String getSectionTitle() {
+        return sectionTitle;
+    }
+
+    public void setSectionTitle(String sectionTitle) {
+        this.sectionTitle = sectionTitle;
+    }
+
+    public String getUnit() {
+        return unit;
+    }
+
+    public void setUnit(String unit) {
+        this.unit = unit;
+    }
+
+    public Integer getDecimalPlaces() {
+        return decimalPlaces;
+    }
+
+    public void setDecimalPlaces(Integer decimalPlaces) {
+        this.decimalPlaces = decimalPlaces;
+    }
+
+    public Integer getMaxLength() {
+        return maxLength;
+    }
+
+    public void setMaxLength(Integer maxLength) {
+        this.maxLength = maxLength;
+    }
+
+    public String getRepeatGroup() {
+        return repeatGroup;
+    }
+
+    public void setRepeatGroup(String repeatGroup) {
+        this.repeatGroup = repeatGroup;
+    }
+
+    public String getCalculationScript() {
+        return calculationScript;
+    }
+
+    public void setCalculationScript(String calculationScript) {
+        this.calculationScript = calculationScript;
+    }
+
+    public String getEncounterTarget() {
+        return encounterTarget;
+    }
+
+    public void setEncounterTarget(String encounterTarget) {
+        this.encounterTarget = encounterTarget;
     }
 
 }

@@ -19,7 +19,7 @@
                                      class="form-control w-100" />
                     </div>
                     <div class="col-12 col-md-6 mb-2">
-                        <p:outputLabel value="Code (optional)" for="txtCode" class="form-label" />
+                        <p:outputLabel value="Code (used in calculations; unique in the form)" for="txtCode" class="form-label" />
                         <p:inputText id="txtCode"
                                      value="#{designComponentController.currentDataEntryItem.code}"
                                      class="form-control w-100" />
@@ -62,6 +62,19 @@
                             <p:outputLabel for="chkRequired" value="Mandatory" class="ms-2" />
                         </div>
                     </div>
+                    <div class="col-12 col-md-6 mb-2">
+                        <p:outputLabel value="Section Title (optional)" for="txtSectionTitle" class="form-label" />
+                        <p:inputText id="txtSectionTitle" maxlength="255"
+                                     value="#{designComponentController.currentDataEntryItem.sectionTitle}"
+                                     class="w-100" />
+                    </div>
+                    <div class="col-12 col-md-6 mb-2">
+                        <p:outputLabel value="Repeat Group (optional)" for="txtRepeatGroup" class="form-label" />
+                        <p:inputText id="txtRepeatGroup" maxlength="255"
+                                     value="#{designComponentController.currentDataEntryItem.repeatGroup}"
+                                     title="Fields with the same group name form one table with rows"
+                                     class="w-100" />
+                    </div>
                 </div>
 
                 <h:panelGroup id="panelMeta" layout="block">
@@ -88,6 +101,49 @@
                              style="#{designComponentController.numericType ? '' : 'display:none'}">
                             <p:outputLabel value="Step Size" class="form-label" />
                             <p:inputNumber value="#{designComponentController.currentDataEntryItem.stepSize}"
+                                           class="w-100" />
+                        </div>
+                        <div class="col-12 col-md-3 mb-2"
+                             style="#{designComponentController.numericType ? '' : 'display:none'}">
+                            <p:outputLabel value="Unit" for="txtUnit" class="form-label" />
+                            <p:inputText id="txtUnit" maxlength="50"
+                                         value="#{designComponentController.currentDataEntryItem.unit}"
+                                         class="w-100" />
+                        </div>
+                        <div class="col-12 col-md-3 mb-2"
+                             style="#{designComponentController.numericType ? '' : 'display:none'}">
+                            <p:outputLabel value="Decimal Places" for="txtDecimalPlaces" class="form-label" />
+                            <p:inputNumber id="txtDecimalPlaces" decimalPlaces="0" minValue="0" maxValue="10"
+                                           value="#{designComponentController.currentDataEntryItem.decimalPlaces}"
+                                           class="w-100" />
+                        </div>
+                        <div class="col-12 col-md-3 mb-2"
+                             style="#{designComponentController.numericType ? '' : 'display:none'}">
+                            <p:outputLabel value="Write to Visit" for="selEncounterTarget" class="form-label" />
+                            <p:selectOneMenu id="selEncounterTarget"
+                                             value="#{designComponentController.currentDataEntryItem.encounterTarget}"
+                                             class="w-100">
+                                <f:selectItem itemLabel="None" itemValue="" />
+                                <f:selectItem itemLabel="Weight" itemValue="WEIGHT" />
+                                <f:selectItem itemLabel="Height" itemValue="HEIGHT" />
+                            </p:selectOneMenu>
+                        </div>
+                        <div class="col-12 mb-2"
+                             style="#{designComponentController.numericType ? '' : 'display:none'}">
+                            <p:outputLabel value="Calculation Script (optional)" for="txtCalculationScript" class="form-label" />
+                            <p:inputTextarea id="txtCalculationScript" rows="2" maxlength="2000"
+                                             value="#{designComponentController.currentDataEntryItem.calculationScript}"
+                                             class="w-100 font-monospace" />
+                            <small class="text-muted">
+                                The user cannot type in a calculated field. Example for BMI:
+                                <code>{{weight}} / (({{height}}/100) * ({{height}}/100))</code>
+                            </small>
+                        </div>
+                        <div class="col-12 col-md-3 mb-2"
+                             style="#{designComponentController.textLengthType ? '' : 'display:none'}">
+                            <p:outputLabel value="Max Length" for="txtMaxLength" class="form-label" />
+                            <p:inputNumber id="txtMaxLength" decimalPlaces="0" minValue="0"
+                                           value="#{designComponentController.currentDataEntryItem.maxLength}"
                                            class="w-100" />
                         </div>
                         <div class="col-12 col-md-3 mb-2"
@@ -127,7 +183,7 @@
                             </p:column>
                             <p:column headerText="Remove" style="width:6rem;text-align:center">
                                 <p:commandButton icon="fa fa-trash" styleClass="ui-button-danger"
-                                                 process="@this" update="panelChoices"
+                                                 process="@this" update=":formDataEntryItem:panelChoices"
                                                  action="#{designComponentController.removeChoice(ch)}" />
                             </p:column>
                         </p:dataTable>

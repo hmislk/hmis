@@ -63,7 +63,7 @@
                 <p:outputLabel for="date" value="Date:" styleClass="form-label"/>
                 <p:calendar
                     id="date"
-                    value="#{cc.attrs.paymentMethodData.slip.date}"
+                    value="#{cc.attrs.paymentMethodData.slip.date}" converter="paymentDateConverter"
                     title="Date"
                     placeholder="Select date"
                     pattern="#{sessionController.applicationPreference.longDateFormat}"

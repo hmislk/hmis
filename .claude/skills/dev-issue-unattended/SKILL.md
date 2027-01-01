@@ -108,6 +108,9 @@ documented here, and warrants stopping and asking rather than guessing.
   history, and related issues give no clear signal either way — by picking an
   option silently. That is exactly the "stop and flag" case in steps 3 and 14.
 
+Before the start, state the stop limit of the run. See
+[Loops, scheduled jobs and unattended work](../../../developer_docs/process/autonomy-tiers.md#loops-scheduled-jobs-and-unattended-work).
+
 ### Insufficient issue description — hand back to the reporter, don't just stop
 
 Two flavors of stop below get a different resolution than the rest of this

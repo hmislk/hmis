@@ -78,6 +78,7 @@ import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.InputStream;
 import java.io.Serializable;
+import java.math.BigDecimal;
 import java.text.ParseException;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -583,6 +584,35 @@ public class PharmacyBillSearch implements Serializable {
             return null;
         }
         return viewRequestByBillId(billId);
+    }
+
+    /**
+     * View Request on the Approved Requests list. That list holds the original request
+     * (PRE) bills, which keep the lines the approver removed, so open the approved bill
+     * of the pair. A request with no approved bill opens as itself (#27356).
+     */
+    public String navigateToViewApprovedTransferRequestByBillId(Long originalBillId) {
+        if (originalBillId == null) {
+            JsfUtil.addErrorMessage("No Bill Selected");
+            return null;
+        }
+        Bill original = billFacade.findWithoutCache(originalBillId);
+        if (original == null) {
+            JsfUtil.addErrorMessage("Bill not found");
+            return null;
+        }
+        Bill approved = findPairedTransferRequestBill(original);
+        if (approved != null && approved.getId() != null) {
+            approved = billFacade.findWithoutCache(approved.getId());
+        }
+        // An approval interrupted between its saves leaves the approved bill without
+        // the link back, and a cancellation from it would miss the original.
+        if (approved == null || approved.getId() == null || approved.isRetired()
+                || approved.getReferenceBill() == null
+                || !originalBillId.equals(approved.getReferenceBill().getId())) {
+            return viewRequestByBillId(originalBillId);
+        }
+        return viewRequestByBillId(approved.getId());
     }
 
     public String viewRequestByBillId(Long billId) {
@@ -1109,7 +1139,18 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("This transfer request cannot be cancelled - it has already been issued.");
             return "";
         }
-        CancelledBill cb = pharmacyCreateCancelBill();
+        // Cancelling from the approved bill: build the cancellation from the original
+        // and save the original first, so that an interruption still shows the
+        // cancellation in the requesting department's list (#27356). The page keeps
+        // its own bill, also when a save fails.
+        Bill billToCancel = bill;
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST
+                && paired != null
+                && paired.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_PRE) {
+            billToCancel = paired;
+            paired = bill;
+        }
+        CancelledBill cb = pharmacyCreateCancelBill(billToCancel);
         cb.setBillTypeAtomic(BillTypeAtomic.PHARMACY_TRANSFER_REQUEST_CANCELLED);
         // pharmacyCreateCancelBill() builds the record with Bill.copy(), which does
         // not carry deptId/insId, and nothing here generated one - so every
@@ -1144,9 +1185,9 @@ public class PharmacyBillSearch implements Serializable {
         // provider-dependent - every other pharmacyCreateCancelBill() caller in
         // this class calls create() first.
         billFacade.create(cb);
-        bill.setCancelled(true);
-        bill.setCancelledBill(cb);
-        billFacade.edit(bill);
+        billToCancel.setCancelled(true);
+        billToCancel.setCancelledBill(cb);
+        billFacade.edit(billToCancel);
         // Mark the paired approved/pre bill cancelled too so the issuing department sees
         // Cancelled and cannot issue against it (#26726).
         if (paired != null && !paired.isCancelled()) {
@@ -1355,6 +1396,21 @@ public class PharmacyBillSearch implements Serializable {
         bill.setCancelled(true);
         bill.setCancelledBill(c);
         getBillFacade().edit(bill);
+
+        // Last step: a cancellation that failed above must not look completed.
+        // Here the stock is back and the bill is linked to its cancellation, so a failure
+        // of this save must not tell the user that the cancellation failed. The reports
+        // use the link, not this flag.
+        // The saved bill is used: c still has its unsaved stock bill, and a second save of c
+        // would add a second stock bill row.
+        c.setCompleted(true);
+        try {
+            Bill saved = getBillFacade().find(c.getId());
+            saved.setCompleted(true);
+            getBillFacade().edit(saved);
+        } catch (RuntimeException e) {
+            LOGGER.log(Level.WARNING, "The completed flag of cancellation bill " + c.getId() + " was not saved", e);
+        }
     }
 
     private CancelledBill createCancelledBillInstance(Bill b) {
@@ -1362,7 +1418,14 @@ public class PharmacyBillSearch implements Serializable {
         c.copy(b);
         c.copyValue(b);
         c.invertQty();
+        // copy()/copyValue() clone the original BillFinanceDetails without changing signs.
+        // A cancellation moves the stock back, so its stock values and quantities must be
+        // the inverse of the original (same as the retail sale cancellation) (#26965).
+        if (c.hasBillFinanceDetails()) {
+            invertStockTotalsForCancellation(c.getBillFinanceDetails());
+        }
         c.setBilledBill(getBill());
+        c.setDepartmentType(b.getDepartmentType()); // copy() does not copy it; the reports filter by it
         // Handle Department ID generation (independent)
         String deptId;
         if (configOptionApplicationController.getBooleanValueByKey("Bill Number Generation Strategy for Pharmacy Issue Cancelled - Prefix + Department Code + Institution Code + Year + Yearly Number", false)) {
@@ -1406,12 +1469,54 @@ public class PharmacyBillSearch implements Serializable {
         c.setReferenceBill(b);
         c.setBillClassType(BillClassType.CancelledBill);
         c.setBillType(BillType.PharmacyIssue);
-        c.setBillTypeAtomic(BillTypeAtomic.PHARMACY_ISSUE_CANCELLED);
+        c.setBillTypeAtomic(cancellationAtomicFor(b));
 
         if (c.getId() == null) {
             getBillFacade().create(c);
         }
         return c;
+    }
+
+    /**
+     * The cancellation type that matches the original bill. A disposal issue
+     * cancel is PHARMACY_DISPOSAL_ISSUE_CANCELLED, so that reports put it in the
+     * disposal rows. All other bills keep PHARMACY_ISSUE_CANCELLED (#26965).
+     */
+    private BillTypeAtomic cancellationAtomicFor(Bill original) {
+        if (original != null && original.getBillTypeAtomic() == BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE) {
+            return BillTypeAtomic.PHARMACY_DISPOSAL_ISSUE_CANCELLED;
+        }
+        return BillTypeAtomic.PHARMACY_ISSUE_CANCELLED;
+    }
+
+    /**
+     * Inverts the stock valuation totals and quantities of a cancellation bill's
+     * cloned finance details. Money totals are not changed here.
+     */
+    private void invertStockTotalsForCancellation(BillFinanceDetails bfd) {
+        if (bfd == null) {
+            return;
+        }
+        bfd.setTotalCostValue(negateOrNull(bfd.getTotalCostValue()));
+        bfd.setTotalCostValueFree(negateOrNull(bfd.getTotalCostValueFree()));
+        bfd.setTotalCostValueNonFree(negateOrNull(bfd.getTotalCostValueNonFree()));
+        bfd.setTotalPurchaseValue(negateOrNull(bfd.getTotalPurchaseValue()));
+        bfd.setTotalPurchaseValueFree(negateOrNull(bfd.getTotalPurchaseValueFree()));
+        bfd.setTotalPurchaseValueNonFree(negateOrNull(bfd.getTotalPurchaseValueNonFree()));
+        bfd.setTotalRetailSaleValue(negateOrNull(bfd.getTotalRetailSaleValue()));
+        bfd.setTotalRetailSaleValueFree(negateOrNull(bfd.getTotalRetailSaleValueFree()));
+        bfd.setTotalRetailSaleValueNonFree(negateOrNull(bfd.getTotalRetailSaleValueNonFree()));
+        bfd.setTotalWholesaleValue(negateOrNull(bfd.getTotalWholesaleValue()));
+        bfd.setTotalWholesaleValueFree(negateOrNull(bfd.getTotalWholesaleValueFree()));
+        bfd.setTotalWholesaleValueNonFree(negateOrNull(bfd.getTotalWholesaleValueNonFree()));
+        bfd.setTotalQuantity(negateOrNull(bfd.getTotalQuantity()));
+        bfd.setTotalFreeQuantity(negateOrNull(bfd.getTotalFreeQuantity()));
+        bfd.setTotalQuantityInAtomicUnitOfMeasurement(negateOrNull(bfd.getTotalQuantityInAtomicUnitOfMeasurement()));
+        bfd.setTotalFreeQuantityInAtomicUnitOfMeasurement(negateOrNull(bfd.getTotalFreeQuantityInAtomicUnitOfMeasurement()));
+    }
+
+    private BigDecimal negateOrNull(BigDecimal value) {
+        return value == null ? null : value.negate();
     }
 
     private List<BillItem> savePreBillItems(CancelledBill cancelBill, WebUser user, Department department) {
@@ -1434,6 +1539,12 @@ public class PharmacyBillSearch implements Serializable {
                 BillItem newBillItem = new BillItem();
                 newBillItem.copy(bItem);
                 newBillItem.invertValue(bItem);
+                // copy() clones the item finance details without changing signs; a cancellation
+                // reverses the original, so its stock quantities and values are the inverse, like
+                // the bill-level totals (#26965).
+                if (bItem.hasBillItemFinanceDetails() && newBillItem.hasBillItemFinanceDetails()) {
+                    newBillItem.getBillItemFinanceDetails().invertValue(bItem.getBillItemFinanceDetails());
+                }
                 newBillItem.setBill(cancelBill);
                 newBillItem.setReferanceBillItem(bItem);
                 newBillItem.setCreatedAt(new Date());
@@ -2472,14 +2583,18 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     private CancelledBill pharmacyCreateCancelBill() {
+        return pharmacyCreateCancelBill(getBill());
+    }
+
+    private CancelledBill pharmacyCreateCancelBill(Bill originalBill) {
         CancelledBill cb = new CancelledBill();
 
-        cb.setBilledBill(getBill());
-        cb.copy(getBill());
-        cb.setReferenceBill(getBill().getReferenceBill());
-        cb.invertAndAssignValuesFromOtherBill(getBill());
+        cb.setBilledBill(originalBill);
+        cb.copy(originalBill);
+        cb.setReferenceBill(originalBill.getReferenceBill());
+        cb.invertAndAssignValuesFromOtherBill(originalBill);
 
-        cb.setPaymentScheme(getBill().getPaymentScheme());
+        cb.setPaymentScheme(originalBill.getPaymentScheme());
         //cb.setPaymentMethod(paymentMethod);
         cb.setBalance(0.0);
         cb.setCreatedAt(new Date());
@@ -4108,7 +4223,9 @@ public class PharmacyBillSearch implements Serializable {
         newlyCreatedCancellationBill.setDeptId(deptId);
         newlyCreatedCancellationBill.setReferenceBill(issue);
         getBillFacade().edit(newlyCreatedCancellationBill);
-        billService.createBillFinancialDetailsForPharmacyBill(newlyCreatedCancellationBill);
+        // No createBillFinancialDetailsForPharmacyBill call here: reAddToStock() already wrote the
+        // inverted (positive) finance details, and that call rewrote the purchase and retail values
+        // negative on a CANCELLATION. The direct-issue cancel removed the same call for #18144 (#26965).
 
         issue.setCancelled(true);
         issue.setCancelledBill(newlyCreatedCancellationBill);
@@ -6782,13 +6899,39 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     /**
+     * Fixed part of the transfer request search query, without the optional
+     * filters and the ORDER BY clause.
+     * <p>
+     * The cancellation time and canceller come from the cancel bill through
+     * LEFT JOINs. A literal NULL as a constructor argument makes EclipseLink
+     * fail when it prepares the query, so none is used.
+     */
+    static String buildTransferRequestSearchJpql() {
+        // 8-param constructor: (billId, deptId, createdAt, fromDepartmentName,
+        // creatorName, cancelled, cancelledAt, cancellerName).
+        return "SELECT new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
+                + "b.id, b.deptId, b.createdAt, "
+                + "COALESCE(b.toDepartment.name, ''), "
+                + "COALESCE(creatorPerson.name, ''), "
+                + "b.cancelled, "
+                + "canBill.createdAt, COALESCE(canCreatorPerson.name, '')) "
+                + "FROM Bill b "
+                + "LEFT JOIN b.creater creater "
+                + "LEFT JOIN creater.webUserPerson creatorPerson "
+                + "LEFT JOIN b.cancelledBill canBill "
+                + "LEFT JOIN canBill.creater canCreator "
+                + "LEFT JOIN canCreator.webUserPerson canCreatorPerson "
+                + "WHERE b.billType = :bt "
+                + "AND b.createdAt BETWEEN :fd AND :td "
+                + "AND b.department = :dep "
+                + "AND b.retired = false";
+    }
+
+    /**
      * Fetches PharmacyTransferRequest bills as lightweight DTOs.
      * <p>
-     * Uses COALESCE on the creator name (nullable LEFT JOIN) so that bills
-     * whose creator has no linked Person record are still included.
-     * Cancellation date and canceller details are intentionally omitted from
-     * the list view to avoid multi-hop nullable LEFT JOINs; users can open the
-     * bill via the View action to see full cancellation information.
+     * Uses COALESCE on the creator and canceller names (nullable LEFT JOINs) so
+     * that bills without a linked Person record are still included.
      *
      * @param maxResult maximum rows to return; 0 or negative means unlimited
      */
@@ -6800,22 +6943,7 @@ public class PharmacyBillSearch implements Serializable {
         m.put("td", searchController.getToDate());
         m.put("dep", sessionController.getLoggedUser().getDepartment());
 
-        // 8-param constructor: (billId, deptId, createdAt, fromDepartmentName,
-        // creatorName, cancelled, cancelledAt, cancellerName).
-        // NULL literal for cancelledAt; '' for cancellerName — list view shows
-        // only the cancelled badge; full details available via View action.
-        String sql = "SELECT new com.divudi.core.data.dto.PharmacyTransferRequestListDTO("
-                + "b.id, b.deptId, b.createdAt, "
-                + "COALESCE(b.toDepartment.name, ''), "
-                + "COALESCE(creatorPerson.name, ''), "
-                + "b.cancelled, NULL, '') "
-                + "FROM Bill b "
-                + "LEFT JOIN b.creater creater "
-                + "LEFT JOIN creater.webUserPerson creatorPerson "
-                + "WHERE b.billType = :bt "
-                + "AND b.createdAt BETWEEN :fd AND :td "
-                + "AND b.department = :dep "
-                + "AND b.retired = false";
+        String sql = buildTransferRequestSearchJpql();
 
         if (searchController.getSearchKeyword().getBillNo() != null
                 && !searchController.getSearchKeyword().getBillNo().trim().isEmpty()) {

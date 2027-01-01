@@ -1796,7 +1796,8 @@ public class FinancialTransactionController implements Serializable {
 
     public void selectNetFloatDetails() {
 
-        List<BillTypeAtomic> billTypes = financialReportByPayments.getBillTypesForFloatCollected();
+        // A copy: the report keeps its own list
+        List<BillTypeAtomic> billTypes = new ArrayList<>(financialReportByPayments.getBillTypesForFloatCollected());
         billTypes.addAll(financialReportByPayments.getBillTypesForFloatHandover());
         List<Payment> allPayments = paymentsFromShiftSratToNow;
         List<Payment> selectedPayments = new ArrayList<>();

@@ -57,7 +57,7 @@
 
             <div class="col-auto">
                 <!--                <p:outputLabel for="ChequeDate" value="Cheque Date:"/>-->
-                <p:calendar id="ChequeDate" placeholder="Cheque Date" value="#{cc.attrs.paymentMethodData.cheque.date}" pattern="#{sessionController.applicationPreference.longDateFormat}"
+                <p:calendar id="ChequeDate" placeholder="Cheque Date" value="#{cc.attrs.paymentMethodData.cheque.date}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}"
                             required="true"
                             requiredMessage="Cheque Date is required"  >
                     <p:tooltip value="Select the date of the cheque."/>

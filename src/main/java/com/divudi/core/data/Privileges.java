@@ -140,6 +140,10 @@ public enum Privileges {
     InwardAdministration("Inward Administration"),
     InwardFormTemplateAdmin("Inward Form Template Admin"),
     InwardFormFill("Inward Form Fill"),
+    ClinicalFormFill("Clinical Forms - Fill"),
+    ClinicalFormViewRestricted("Clinical Forms - View and Fill Restricted Forms"),
+    ClinicalFormFinalise("Clinical Forms - Finalise"),
+    ClinicalFormPrint("Clinical Forms - Print"),
     InwardAdditionalPrivilages("Inward Additional Privileges"),
     InwardBillSearch("Inward Bill Search"),
     InwardBillItemSearch("Inward Bill Item Search"),
@@ -1776,6 +1780,10 @@ public enum Privileges {
             case InwardPackageChange:
             case InwardFormTemplateAdmin:
             case InwardFormFill:
+            case ClinicalFormFill:
+            case ClinicalFormViewRestricted:
+            case ClinicalFormFinalise:
+            case ClinicalFormPrint:
             case InwardSettleFinalBill:
             case InwardFinalBillCreateVersion:
             case InwardFinalBillSetConfirmed:

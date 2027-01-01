@@ -185,12 +185,43 @@
 
                         </h:panelGrid>
 
-                        <p:commandButton
-                            value="Generate"
-                            icon="fas fa-cogs"
-                            action="#{inwardInvoiceJournalController.generateReport()}"
-                            ajax="false"
-                            class="ui-button-success m-1" />
+                        <!-- ===== Actions: Generate, then exports ===== -->
+                        <div class="d-flex flex-wrap align-items-center gap-1 mt-1">
+                            <p:commandButton
+                                value="Generate"
+                                icon="fas fa-cogs"
+                                title="Generate the report"
+                                action="#{inwardInvoiceJournalController.generateReport()}"
+                                ajax="false"
+                                class="ui-button-success" />
+                            <h:panelGroup rendered="#{inwardInvoiceJournalController.reportRows != null}">
+                                <p:commandButton value="Print"
+                                                 icon="fas fa-print"
+                                                 title="Print the results"
+                                                 class="ui-button-info me-1"
+                                                 ajax="false">
+                                    <p:printer target="tblReport" />
+                                </p:commandButton>
+                                <p:commandButton value="Excel"
+                                                 icon="fas fa-file-excel"
+                                                 title="Download as Excel"
+                                                 class="ui-button-success"
+                                                 ajax="false">
+                                    <p:dataExporter type="xlsx"
+                                                    target="tblReport"
+                                                    fileName="Inpatient_Invoice_Journal" />
+                                </p:commandButton>
+                                <p:commandButton value="PDF"
+                                                 icon="fas fa-file-pdf"
+                                                 title="Download as PDF"
+                                                 class="ui-button-danger mx-1"
+                                                 ajax="false">
+                                    <p:dataExporter type="pdf"
+                                                    target="tblReport"
+                                                    fileName="Inpatient_Invoice_Journal" />
+                                </p:commandButton>
+                            </h:panelGroup>
+                        </div>
 
                     </p:panel>
 
@@ -199,33 +230,7 @@
                              rendered="#{inwardInvoiceJournalController.reportRows != null}">
 
                         <f:facet name="header">
-                            <div class="d-flex justify-content-between align-items-center">
-                                <h:outputText value="Results" />
-                                <div>
-                                    <p:commandButton value="Print"
-                                                     icon="fas fa-print"
-                                                     class="ui-button-info me-1"
-                                                     ajax="false">
-                                        <p:printer target="tblReport" />
-                                    </p:commandButton>
-                                    <p:commandButton value="Excel"
-                                                     icon="fas fa-file-excel"
-                                                     class="ui-button-success"
-                                                     ajax="false">
-                                        <p:dataExporter type="xlsx"
-                                                        target="tblReport"
-                                                        fileName="Inpatient_Invoice_Journal" />
-                                    </p:commandButton>
-                                    <p:commandButton value="PDF"
-                                                     icon="fas fa-file-pdf"
-                                                     class="ui-button-danger mx-1"
-                                                     ajax="false">
-                                        <p:dataExporter type="pdf"
-                                                        target="tblReport"
-                                                        fileName="Inpatient_Invoice_Journal" />
-                                    </p:commandButton>
-                                </div>
-                            </div>
+                            <h:outputText value="Results" />
                         </f:facet>
 
                         <!-- Column Visibility Settings - Subtle placement, same pattern as pharmacy_grn_return_request.xhtml -->
@@ -271,6 +276,12 @@
                                     <p:selectBooleanCheckbox value="#{userSettingsController.inwardInvoiceJournalCreditCompanyNameVisible}" itemLabel="Credit Company">
                                         <p:ajax update="tblReport panelColumnToggler" />
                                     </p:selectBooleanCheckbox>
+                                    <p:selectBooleanCheckbox value="#{userSettingsController.inwardInvoiceJournalPatientBalanceVisible}" itemLabel="Patient Balance">
+                                        <p:ajax update="tblReport panelColumnToggler" />
+                                    </p:selectBooleanCheckbox>
+                                    <p:selectBooleanCheckbox value="#{userSettingsController.inwardInvoiceJournalRefundVisible}" itemLabel="Refund (Already Deducted)">
+                                        <p:ajax update="tblReport panelColumnToggler" />
+                                    </p:selectBooleanCheckbox>
                                 </div>
                             </p:panel>
                         </div>
@@ -298,6 +309,7 @@
                         </style>
                         <p:dataTable
                             id="tblReport"
+                            styleClass="p-datatable-sm"
                             value="#{inwardInvoiceJournalController.reportRows}"
                             var="row"
                             emptyMessage="No records found"
@@ -514,6 +526,48 @@
                                 </f:facet>
                             </p:column>
 
+                            <!-- ===== Post final bill payments (shown only when the result has one) ===== -->
+                            <p:column headerText="Post Final Payment"
+                                      style="text-align:right; white-space:nowrap;"
+                                      rendered="#{inwardInvoiceJournalController.anyPostFinalPayment}">
+                                <h:outputText value="#{row.postFinalPayment}">
+                                    <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText value="#{inwardInvoiceJournalController.grandTotalPostFinalPayment}">
+                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+
+                            <!-- ===== Net Total less the payment columns; negative means a refund is due ===== -->
+                            <p:column headerText="Patient Balance"
+                                      style="text-align:right; white-space:nowrap;"
+                                      rendered="#{userSettingsController.inwardInvoiceJournalPatientBalanceVisible}">
+                                <h:outputText value="#{row.patientBalance}">
+                                    <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText value="#{inwardInvoiceJournalController.grandTotalPatientBalance}">
+                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+
+                            <!-- ===== For information: already deducted in the payment columns, so not part of the row sum ===== -->
+                            <p:column headerText="Refund (Already Deducted)"
+                                      style="text-align:right; white-space:nowrap;"
+                                      rendered="#{userSettingsController.inwardInvoiceJournalRefundVisible}">
+                                <h:outputText value="#{row.refundTotal}">
+                                    <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                </h:outputText>
+                                <f:facet name="footer">
+                                    <h:outputText value="#{inwardInvoiceJournalController.grandTotalRefund}">
+                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                    </h:outputText>
+                                </f:facet>
+                            </p:column>
+
                             <p:column headerText="Credit Company" style="white-space:nowrap;"
                                       rendered="#{userSettingsController.inwardInvoiceJournalCreditCompanyNameVisible}">
                                 <h:outputText value="#{row.creditCompanyName}" />
@@ -581,6 +635,23 @@
                                     &#160;&#160;&#160;
                                     <h:outputText value="Grand Total Credit Company Due: " styleClass="fw-bold" />
                                     <h:outputText value="#{inwardInvoiceJournalController.grandTotalCreditCompanyDue}">
+                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                    </h:outputText>
+                                    &#160;&#160;&#160;
+                                    <h:panelGroup rendered="#{inwardInvoiceJournalController.anyPostFinalPayment}">
+                                        <h:outputText value="Grand Total Post Final Payment: " styleClass="fw-bold" />
+                                        <h:outputText value="#{inwardInvoiceJournalController.grandTotalPostFinalPayment}">
+                                            <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                        </h:outputText>
+                                        &#160;&#160;&#160;
+                                    </h:panelGroup>
+                                    <h:outputText value="Grand Total Patient Balance: " styleClass="fw-bold" />
+                                    <h:outputText value="#{inwardInvoiceJournalController.grandTotalPatientBalance}">
+                                        <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
+                                    </h:outputText>
+                                    &#160;&#160;&#160;
+                                    <h:outputText value="Grand Total Refund (Already Deducted): " styleClass="fw-bold" />
+                                    <h:outputText value="#{inwardInvoiceJournalController.grandTotalRefund}">
                                         <f:convertNumber minFractionDigits="2" maxFractionDigits="2" />
                                     </h:outputText>
                                 </div>

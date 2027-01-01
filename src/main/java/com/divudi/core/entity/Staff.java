@@ -20,7 +20,6 @@ import com.divudi.core.entity.hr.StaffCategory;
 import com.divudi.core.entity.hr.StaffEmployment;
 import java.io.Serializable;
 import java.util.Date;
-import javax.persistence.Basic;
 import javax.persistence.CascadeType;
 import javax.persistence.Entity;
 import javax.persistence.EnumType;
@@ -41,6 +40,7 @@ import javax.persistence.Transient;
  *
  * @author buddhika
  */
+// All simple fields of this class are loaded together with the staff member. Do not set one to FetchType.LAZY.
 @Inheritance
 @Entity
 public class Staff implements Serializable, IdentifiableWithNameOrCode {
@@ -97,7 +97,6 @@ public class Staff implements Serializable, IdentifiableWithNameOrCode {
     String retireComments;
     String staffCode;
     @Lob
-    @Basic(fetch = FetchType.LAZY)
     byte[] baImage = new byte[1];
     String fileName;
     String fileType;

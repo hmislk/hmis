@@ -42,16 +42,16 @@
                         </h:panelGrid>
 
                         <p:panelGrid columns="3">
-                            <p:commandButton ajax="false" value="Process" action="#{inwardReportController1.processInwardCharges()}"   ></p:commandButton>
-                            <p:commandButton ajax="false" value="Excel" >
+                            <p:commandButton ajax="false" value="Process" class="ui-button-warning" icon="fa fa-cogs" action="#{inwardReportController1.processInwardCharges()}"   ></p:commandButton>
+                            <p:commandButton ajax="false" value="Excel" class="ui-button-success" icon="fa fa-file-excel" >
                                 <p:dataExporter target="tbl1,tbl2,tbl3,tbl4" type="xlsx" fileName="inward_charge" >
                                 </p:dataExporter>
                             </p:commandButton>
-                            <p:commandButton ajax="false" value="Back" action="inward_report_bht_income_by_caregories"/>
+                            <p:commandButton ajax="false" value="Back" class="ui-button-info ui-button-outlined" icon="fa fa-arrow-left" action="inward_report_bht_income_by_caregories"/>
                         </p:panelGrid>
 
 
-                        <p:dataTable id="tbl1" value="#{inwardReportController1.billItemAdimissionFee}" var="rm" rowIndexVar="i" paginator="true" rows="10" rowsPerPageTemplate="5,10,15,20" >
+                        <p:dataTable id="tbl1" styleClass="p-datatable-sm" value="#{inwardReportController1.billItemAdimissionFee}" var="rm" rowIndexVar="i" paginator="true" rows="10" rowsPerPageTemplate="5,10,15,20" >
 
                             <f:facet name="header">
 
@@ -108,13 +108,13 @@
                                     <h:outputLabel value="Created At"/> 
                                 </f:facet>
                                 <h:outputLabel value="#{rm.createdAt}" >
-                                    <f:convertDateTime pattern=" dd mm yyyy hh:mm"/>
+                                    <f:convertDateTime pattern=" dd MM yyyy hh:mm"/>
                                 </h:outputLabel>
                             </p:column>
 
                         </p:dataTable>
 
-                        <p:dataTable id="tbl2" value="#{inwardReportController1.billItemMediciene}" var="rm" rowIndexVar="i" rows="10" rowsPerPageTemplate="5,10,15,20" paginator="true">
+                        <p:dataTable id="tbl2" styleClass="p-datatable-sm" value="#{inwardReportController1.billItemMediciene}" var="rm" rowIndexVar="i" rows="10" rowsPerPageTemplate="5,10,15,20" paginator="true">
                             <f:facet name="header">
                                 <p:outputLabel value="Medicine" />
                             </f:facet>
@@ -152,13 +152,13 @@
                                     <h:outputLabel value="Created At"/> 
                                 </f:facet>
                                 <h:outputLabel value="#{rm.createdAt}" >
-                                    <f:convertDateTime pattern=" dd mm yyyy hh:mm"/>
+                                    <f:convertDateTime pattern=" dd MM yyyy hh:mm"/>
                                 </h:outputLabel>
                             </p:column>
 
                         </p:dataTable>
 
-                        <p:dataTable id="tbl3" value="#{inwardReportController1.billItemGeneralIssuing}" var="rm" rowIndexVar="i" paginator="true" rows="10" rowsPerPageTemplate="5,10,15,20">
+                        <p:dataTable id="tbl3" styleClass="p-datatable-sm" value="#{inwardReportController1.billItemGeneralIssuing}" var="rm" rowIndexVar="i" paginator="true" rows="10" rowsPerPageTemplate="5,10,15,20">
                             <f:facet name="header">
                                 <p:outputLabel value="General Issuing" />  
                             </f:facet>
@@ -197,13 +197,13 @@
                                     <h:outputLabel value="Created At"/> 
                                 </f:facet>
                                 <h:outputLabel value="#{rm.createdAt}" >
-                                    <f:convertDateTime pattern=" dd mm yyyy hh:mm"/>
+                                    <f:convertDateTime pattern=" dd MM yyyy hh:mm"/>
                                 </h:outputLabel>
                             </p:column>
 
                         </p:dataTable>
 
-                        <p:dataTable id="tbl4" value="#{inwardReportController1.billItemOutSide}" var="rm" rowIndexVar="i" paginator="true" rows="10" rowsPerPageTemplate="5,10,15,20">
+                        <p:dataTable id="tbl4" styleClass="p-datatable-sm" value="#{inwardReportController1.billItemOutSide}" var="rm" rowIndexVar="i" paginator="true" rows="10" rowsPerPageTemplate="5,10,15,20">
                             <f:facet name="header">
                                <p:outputLabel value="Out Side" />
                             </f:facet>
@@ -242,7 +242,7 @@
                                     <h:outputLabel value="Created At"/> 
                                 </f:facet>
                                 <h:outputLabel value="#{rm.createdAt}" >
-                                    <f:convertDateTime pattern=" dd mm yyyy hh:mm"/>
+                                    <f:convertDateTime pattern=" dd MM yyyy hh:mm"/>
                                 </h:outputLabel>
                             </p:column>
 
