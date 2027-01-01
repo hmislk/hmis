@@ -2,6 +2,7 @@ package com.divudi.bean.common;
 
 import com.divudi.bean.channel.ChannelReportController;
 import com.divudi.core.data.BillTypeAtomic;
+import com.divudi.core.data.ChannelDoctorPaymentLine;
 import com.divudi.core.data.ReportTemplateRow;
 import com.divudi.core.data.ReportTemplateRowBundle;
 import com.divudi.core.entity.Bill;
@@ -490,6 +491,9 @@ public class ExcelController {
             case "ChannelBookingsCancellation":
             case "ChannelBookingsRefunds":
                 return addDataToExcelForChannelBookingsCancellation(dataSheet, startRow, addingBundle);
+            case "CashierDetailChannelDoctorPayments":
+            case "CashierDetailChannelDoctorPaymentsCancel":
+                return addDataToExcelForChannelDoctorPaymentsDetailed(dataSheet, startRow, addingBundle);
             case "cashierSummaryOpd":
             case "OutpatientCreditSettling":
             case "OutpatientCreditSettlingCancel":
@@ -844,6 +848,127 @@ public class ExcelController {
             startRow - 1,
             0,
             10));
+        }
+
+        return startRow;
+    }
+
+    private static final String[] CHANNEL_DOCTOR_PAYMENT_METHOD_LABELS = {"Cash", "Card", "Credit", "Staff Welfare", "Voucher", "IOU",
+        "Agent", "Cheque", "Slip", "eWallet", "Patient Deposit", "Patient Points", "Online Settlement"};
+
+    private boolean[] channelDoctorPaymentMethodFlags(ReportTemplateRowBundle b) {
+        return new boolean[]{b.isHasCashTransaction(), b.isHasCardTransaction(), b.isHasCreditTransaction(),
+            b.isHasStaffWelfareTransaction(), b.isHasVoucherTransaction(), b.isHasIouTransaction(),
+            b.isHasAgentTransaction(), b.isHasChequeTransaction(), b.isHasSlipTransaction(),
+            b.isHasEWalletTransaction(), b.isHasPatientDepositTransaction(), b.isHasPatientPointsTransaction(),
+            b.isHasOnlineSettlementTransaction()};
+    }
+
+    private double[] channelDoctorPaymentMethodValues(ReportTemplateRow r) {
+        return new double[]{r.getCashValue(), r.getCardValue(), r.getCreditValue(), r.getStaffWelfareValue(),
+            r.getVoucherValue(), r.getIouValue(), r.getAgentValue(), r.getChequeValue(), r.getSlipValue(),
+            r.getEwalletValue(), r.getPatientDepositValue(), r.getPatientPointsValue(), r.getOnlineSettlementValue()};
+    }
+
+    private double[] channelDoctorPaymentMethodTotals(ReportTemplateRowBundle b) {
+        return new double[]{b.getCashValue(), b.getCardValue(), b.getCreditValue(), b.getStaffWelfareValue(),
+            b.getVoucherValue(), b.getIouValue(), b.getAgentValue(), b.getChequeValue(), b.getSlipValue(),
+            b.getEwalletValue(), b.getPatientDepositValue(), b.getPatientPointsValue(), b.getOnlineSettlementValue()};
+    }
+
+    /**
+     * Writes channel doctor payments for the Cashier Detail report: one row
+     * for each payment bill, then the booking lines that the bill paid. The
+     * footer totals come from the payment bill rows only.
+     */
+    private int addDataToExcelForChannelDoctorPaymentsDetailed(XSSFSheet dataSheet, int startRow, ReportTemplateRowBundle addingBundle) {
+        if (addingBundle.getReportTemplateRows() == null || addingBundle.getReportTemplateRows().isEmpty()) {
+            return startRow;
+        }
+        boolean[] flags = channelDoctorPaymentMethodFlags(addingBundle);
+
+        Row titleRow = dataSheet.createRow(startRow++);
+        titleRow.createCell(0).setCellValue(addingBundle.getName());
+        dataSheet.addMergedRegion(new CellRangeAddress(startRow - 1, startRow - 1, 0, 18));
+
+        Row headerRow = dataSheet.createRow(startRow++);
+        int colIndex = 0;
+        for (String header : new String[]{"Serial", "Date & Time", "Bill No", "Bill Type", "Doctor", "Net Total"}) {
+            headerRow.createCell(colIndex++).setCellValue(header);
+        }
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) {
+                headerRow.createCell(colIndex++).setCellValue(CHANNEL_DOCTOR_PAYMENT_METHOD_LABELS[i]);
+            }
+        }
+
+        CellStyle dateTimeStyle = dataSheet.getWorkbook().createCellStyle();
+        dateTimeStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd HH:mm"));
+        CellStyle dateStyle = dataSheet.getWorkbook().createCellStyle();
+        dateStyle.setDataFormat(dataSheet.getWorkbook().getCreationHelper().createDataFormat().getFormat("yyyy-MM-dd"));
+
+        int serialNumber = 1;
+        for (ReportTemplateRow row : addingBundle.getReportTemplateRows()) {
+            Bill bill = row.getBill();
+            Row excelRow = dataSheet.createRow(startRow++);
+            colIndex = 0;
+            excelRow.createCell(colIndex++).setCellValue(serialNumber++);
+            Cell dateCell = excelRow.createCell(colIndex++);
+            if (bill != null && bill.getCreatedAt() != null) {
+                dateCell.setCellValue(bill.getCreatedAt());
+                dateCell.setCellStyle(dateTimeStyle);
+            }
+            excelRow.createCell(colIndex++).setCellValue(bill != null && bill.getDeptId() != null ? bill.getDeptId() : "");
+            excelRow.createCell(colIndex++).setCellValue(bill != null && bill.getBillTypeAtomic() != null ? bill.getBillTypeAtomic().getLabel() : "");
+            excelRow.createCell(colIndex++).setCellValue(row.getStaff() != null && row.getStaff().getPerson() != null
+                    ? row.getStaff().getPerson().getNameWithTitle() : "");
+            excelRow.createCell(colIndex++).setCellValue(bill != null ? bill.getNetTotal() : 0.0);
+            double[] values = channelDoctorPaymentMethodValues(row);
+            for (int i = 0; i < flags.length; i++) {
+                if (flags[i]) {
+                    excelRow.createCell(colIndex++).setCellValue(values[i]);
+                }
+            }
+
+            if (!row.getChannelDoctorPaymentLines().isEmpty()) {
+                Row lineHeaderRow = dataSheet.createRow(startRow++);
+                int lineCol = 1;
+                for (String header : new String[]{"Booking Bill No", "Session", "Session Date", "App No", "Patient", "Fee", "Paid"}) {
+                    lineHeaderRow.createCell(lineCol++).setCellValue(header);
+                }
+                for (ChannelDoctorPaymentLine line : row.getChannelDoctorPaymentLines()) {
+                    Row lineRow = dataSheet.createRow(startRow++);
+                    lineCol = 1;
+                    lineRow.createCell(lineCol++).setCellValue(line.getBookingBillNo() != null ? line.getBookingBillNo() : "");
+                    lineRow.createCell(lineCol++).setCellValue(line.getSessionName() != null ? line.getSessionName() : "");
+                    Cell sessionDateCell = lineRow.createCell(lineCol++);
+                    if (line.getSessionDate() != null) {
+                        sessionDateCell.setCellValue(line.getSessionDate());
+                        sessionDateCell.setCellStyle(dateStyle);
+                    }
+                    Cell appNoCell = lineRow.createCell(lineCol++);
+                    if (line.getAppointmentNo() != null) {
+                        appNoCell.setCellValue(line.getAppointmentNo());
+                    }
+                    lineRow.createCell(lineCol++).setCellValue(line.getPatientName() != null ? line.getPatientName() : "");
+                    lineRow.createCell(lineCol++).setCellValue(line.getFeeName() != null ? line.getFeeName() : "");
+                    lineRow.createCell(lineCol++).setCellValue(line.getPaidValue());
+                }
+            }
+        }
+
+        Row footerRow = dataSheet.createRow(startRow++);
+        colIndex = 0;
+        footerRow.createCell(colIndex++).setCellValue("Total");
+        for (int i = 0; i < 4; i++) {
+            footerRow.createCell(colIndex++).setCellValue("");
+        }
+        footerRow.createCell(colIndex++).setCellValue(addingBundle.getTotal() != null ? addingBundle.getTotal() : 0.0);
+        double[] totals = channelDoctorPaymentMethodTotals(addingBundle);
+        for (int i = 0; i < flags.length; i++) {
+            if (flags[i]) {
+                footerRow.createCell(colIndex++).setCellValue(totals[i]);
+            }
         }
 
         return startRow;
