@@ -591,8 +591,7 @@
                                                 <div class="row" >
                                                     <div class="col-6" >
 
-                                                        <p:dataTable value="#{patientEncounterController.encounters}" var="visit"
-                                                                     rowStyleClass="#{visit.parentEncounter ne null ? 'd-none' : ''}">
+                                                        <p:dataTable value="#{patientEncounterController.encounters}" var="visit">
 
                                                             <p:column headerText="OPD Visits" >
 
@@ -611,8 +610,6 @@
                                                                         rendered="#{webUserController.hasPrivilege('ClinicalFormFill') and visit.patientEncounterType ne 'Admission'}">
                                                                     <f:param name="id" value="#{visit.id}" />
                                                                 </h:link>
-                                                                <h:outputText value="#{visit.name}" styleClass="me-2"
-                                                                              rendered="#{visit.parentEncounter ne null and not empty visit.name}" />
 
                                                                 <!-- Display comments with icon -->
                                                                 <h:outputText value="#{visit.comments}" rendered="#{not empty visit.comments}" styleClass="ml-2">
