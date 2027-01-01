@@ -348,6 +348,8 @@ public class GrnController implements Serializable {
 
     public String navigateToEditGrn() {
         clear();
+        // The GRN keeps its own purchase order; null when it has none
+        setApproveBill(getCurrentGrnBillPre().getReferenceBill());
         billItems = getCurrentGrnBillPre().getBillItems();
         invoiceDate = getCurrentGrnBillPre().getInvoiceDate();
         invoiceNumber = getCurrentGrnBillPre().getInvoiceNumber();
@@ -2118,7 +2120,9 @@ public class GrnController implements Serializable {
         // Set basic bill information
         getCurrentGrnBillPre().setBillDate(new Date());
         getCurrentGrnBillPre().setBillTime(new Date());
-        getCurrentGrnBillPre().setReferenceBill(getApproveBill());
+        if (approveBill != null && approveBill.getId() != null) {
+            getCurrentGrnBillPre().setReferenceBill(approveBill);
+        }
         
         // Set invoice date if provided
         if (invoiceDate != null) {
@@ -2311,7 +2315,7 @@ public class GrnController implements Serializable {
         Payment p = createPayment(getCurrentGrnBillPre(), getCurrentGrnBillPre().getPaymentMethod());
 
         // Check if Purchase Order is fully received and update fullyIssued status
-        if (getApproveBill() != null && !getApproveBill().isFullyIssued()) {
+        if (approveBill != null && approveBill.getId() != null && !approveBill.isFullyIssued()) {
             if (isPurchaseOrderFullyReceived(getApproveBill())) {
                 getApproveBill().setFullyIssued(true);
                 getApproveBill().setFullyIssuedAt(new Date());
