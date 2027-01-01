@@ -37,6 +37,18 @@ public class PaymentMethodValue implements Serializable {
     @Temporal(javax.persistence.TemporalType.TIMESTAMP)
     private Date retiredAt;
 
+    public PaymentMethodValue() {
+    }
+
+    /**
+     * Used by the JPQL constructor query of All Cashier Summary
+     * (CashierReportController.userBillTotalsWithPaymentMethods).
+     */
+    public PaymentMethodValue(PaymentMethod paymentMethod, double amount) {
+        this.paymentMethod = paymentMethod;
+        this.amount = amount;
+    }
+
     public Long getId() {
         return id;
     }
