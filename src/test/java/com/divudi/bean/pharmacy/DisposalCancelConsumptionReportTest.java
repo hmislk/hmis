@@ -232,6 +232,10 @@ class DisposalCancelConsumptionReportTest {
         reportController.processStockConsumptionDto();
 
         assertEquals(4, reportController.getStockConsumptionItemDtos().size());
+        double[] quantities = {-10, 2, 3, 1};
+        for (int i = 0; i < quantities.length; i++) {
+            assertEquals(quantities[i], reportController.getStockConsumptionItemDtos().get(i).getQty(), 0.001);
+        }
         // 10 issued, less 2 returned, 3 and 1 cancelled
         assertEquals(4 * 5.0, reportController.getDtoStockConsumptionPurchaseTotal(), 0.001);
         assertEquals(4 * 6.0, reportController.getDtoStockConsumptionCostTotal(), 0.001);

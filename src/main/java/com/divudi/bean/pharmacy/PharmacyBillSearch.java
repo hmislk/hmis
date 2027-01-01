@@ -1376,13 +1376,36 @@ public class PharmacyBillSearch implements Serializable {
             return;
         }
 
+        // Hardening: lock, then read the stored bill, then check it.
+        final Long billId = getBill().getId();
+        ReentrantLock lock = ISSUE_CANCEL_LOCKS.computeIfAbsent(billId, k -> new ReentrantLock());
+        lock.lock();
         try {
+            Bill fresh = getBillFacade().findWithoutCache(billId);
+            if (fresh == null) {
+                JsfUtil.addErrorMessage("No Bill Found");
+                return;
+            }
+            if (fresh.isCancelled() || fresh.getCancelledBill() != null) {
+                // Show the page as cancelled; nothing is saved.
+                getBill().setCancelled(true);
+                JsfUtil.addErrorMessage(ISSUE_ALREADY_CANCELLED_MESSAGE);
+                return;
+            }
+            if (checkIssueReturn(fresh)) {
+                JsfUtil.addErrorMessage("Issue Bill had been Returned. You can't cancel the bill.");
+                return;
+            }
+            // Cancel the stored bill read just now.
+            bill = fresh;
             createCancellationBill();
             JsfUtil.addSuccessMessage("Canceled");
             printPreview = true;
         } catch (Exception e) {
+            LOGGER.log(Level.SEVERE, "The cancel of disposal issue bill " + billId + " failed", e);
             JsfUtil.addErrorMessage("Failed to cancel the bill: " + e.getMessage());
-            // Log the exception
+        } finally {
+            lock.unlock();
         }
     }
 
