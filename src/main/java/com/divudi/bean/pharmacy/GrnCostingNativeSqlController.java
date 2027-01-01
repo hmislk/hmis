@@ -567,37 +567,11 @@ public class GrnCostingNativeSqlController implements Serializable {
                     null);
 
             // createDraftBill() now also persists fromInstitution/referenceInstitution
-            // (see above) -- re-apply the remaining header fields
-            // already entered in memory (mirrors
-            // PurchaseOrderRequestNativeSqlController.saveRequestWithoutMessage()).
-            Institution fromInst = getCurrentGrnBillPre().getFromInstitution();
-            Institution refInst = getCurrentGrnBillPre().getReferenceInstitution();
-            PaymentMethod pm = getCurrentGrnBillPre().getPaymentMethod();
-            int creditDuration = getCurrentGrnBillPre().getCreditDuration();
-            double discount = getCurrentGrnBillPre().getDiscount();
-            DepartmentType deptType = getCurrentGrnBillPre().getDepartmentType();
-            boolean consignment = getCurrentGrnBillPre().isConsignment();
-            String invoiceNumber = getCurrentGrnBillPre().getInvoiceNumber();
-            Date invoiceDate = getCurrentGrnBillPre().getInvoiceDate();
-            List<BillItem> pendingItems = getCurrentGrnBillPre().getBillItems();
-            List<BillItem> pendingExpenses = getCurrentGrnBillPre().getBillExpenses();
-            Bill purchaseOrder = getCurrentGrnBillPre().getReferenceBill();
-
-            // Detached: in the transaction of a new GRN, a managed bill would
-            // also write the page's lines at commit, beside the native rows.
+            // (see above). Detached: in the transaction of a new GRN, a managed
+            // bill would also write the page's lines at commit, beside the native
+            // rows.
             Bill reloaded = grnCostingNativeSqlService.findDetachedBill(newBillId);
-            reloaded.setReferenceBill(purchaseOrder);
-            reloaded.setFromInstitution(fromInst);
-            reloaded.setReferenceInstitution(refInst);
-            reloaded.setPaymentMethod(pm);
-            reloaded.setCreditDuration(creditDuration);
-            reloaded.setDiscount(discount);
-            reloaded.setDepartmentType(deptType);
-            reloaded.setConsignment(consignment);
-            reloaded.setInvoiceNumber(invoiceNumber);
-            reloaded.setInvoiceDate(invoiceDate);
-            reloaded.setBillItems(pendingItems);
-            reloaded.setBillExpenses(pendingExpenses);
+            copyEnteredHeader(getCurrentGrnBillPre(), reloaded);
             currentGrnBillPre = reloaded;
         }
 
@@ -658,6 +632,28 @@ public class GrnCostingNativeSqlController implements Serializable {
         BillFinanceDetails bfd = getCurrentGrnBillPre().getBillFinanceDetails();
         grnCostingNativeSqlService.saveBillFinanceDetails(billId, bfd);
 
+    }
+
+    /**
+     * Puts the header values that are only in memory onto the new copy of a
+     * draft that was just created (mirrors
+     * PurchaseOrderRequestNativeSqlController.saveRequestWithoutMessage()).
+     */
+    static void copyEnteredHeader(Bill entered, Bill reloaded) {
+        reloaded.setReferenceBill(entered.getReferenceBill());
+        reloaded.setFromInstitution(entered.getFromInstitution());
+        reloaded.setReferenceInstitution(entered.getReferenceInstitution());
+        reloaded.setPaymentMethod(entered.getPaymentMethod());
+        reloaded.setCreditDuration(entered.getCreditDuration());
+        reloaded.setDiscount(entered.getDiscount());
+        reloaded.setDepartmentType(entered.getDepartmentType());
+        reloaded.setConsignment(entered.isConsignment());
+        reloaded.setInvoiceNumber(entered.getInvoiceNumber());
+        reloaded.setInvoiceDate(entered.getInvoiceDate());
+        reloaded.setComments(entered.getComments());
+        reloaded.setChequeRefNo(entered.getChequeRefNo());
+        reloaded.setBillItems(entered.getBillItems());
+        reloaded.setBillExpenses(entered.getBillExpenses());
     }
 
     // synchronized: the Finalize button on pharmacy_grn_costing_native.xhtml has only a
