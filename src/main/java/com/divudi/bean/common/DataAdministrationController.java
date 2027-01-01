@@ -59,6 +59,9 @@ import com.divudi.entity.pharmacy.StockVarientBillItem;
 import com.divudi.entity.pharmacy.UserStock;
 import com.divudi.entity.pharmacy.UserStockContainer;
 import com.divudi.facade.AbstractFacade;
+import com.divudi.facade.AuditDatabaseFacade;
+import com.divudi.facade.DatabaseMigrationFacade;
+import com.divudi.service.DatabaseMigrationVersionCheckService;
 import com.divudi.facade.BillSessionFacade;
 import com.divudi.facade.CashBookEntryFacade;
 import com.divudi.facade.CashBookFacade;
@@ -210,6 +213,16 @@ public class DataAdministrationController implements Serializable {
 
     @EJB
     ItemFacade itemFacade;
+    @EJB
+    AuditDatabaseFacade auditDatabaseFacade;
+    @EJB
+    private DatabaseMigrationFacade databaseMigrationFacade;
+    @EJB
+    private DatabaseMigrationVersionCheckService databaseMigrationVersionCheckService;
+    @Inject
+    private WebUserController webUserController;
+    @Inject
+    private ConfigOptionApplicationController configOptionApplicationController;
     @EJB
     CategoryFacade categoryFacade;
     @EJB
@@ -707,6 +720,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void checkMissingFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         suggestedSql = "";
         List<EntityFieldError> entityFieldErrors = new ArrayList<>();
 
@@ -754,6 +770,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void generateAlterStatementFromCreateTableStatement() {
+        if (!requireAdmin()) {
+            return;
+        }
         alterSql = generateAlterStatements(createdSql);
         suggestedSql = alterSql;
     }
@@ -764,6 +783,9 @@ public class DataAdministrationController implements Serializable {
 
         // Extract the table name
         String tableName = extractTableName(createTableSql);
+        if (tableName == null) {
+            return "-- Could not read a table name and column list from the CREATE TABLE statement.\n";
+        }
 
         // Extract column definitions
         List<String> columnDefinitions = extractColumnDefinitions(createTableSql);
@@ -791,58 +813,45 @@ public class DataAdministrationController implements Serializable {
         return result.toString();
     }
 
-    private String extractTableName(String sql) {
-        sql = sql.trim();
-        String upperSql = sql.toUpperCase();
-        int createIndex = upperSql.indexOf("CREATE TABLE");
-        int startIndex = createIndex + "CREATE TABLE".length();
-        // Skip any whitespace after 'CREATE TABLE'
-        while (Character.isWhitespace(sql.charAt(startIndex))) {
-            startIndex++;
+    /**
+     * @return the table name of a CREATE TABLE statement, or {@code null} when
+     * the text has no CREATE TABLE, no table name or no "(".
+     */
+    static String extractTableName(String sql) {
+        if (sql == null) {
+            return null;
         }
+        sql = sql.trim();
+        int createIndex = sql.toUpperCase().indexOf("CREATE TABLE");
+        if (createIndex < 0) {
+            return null;
+        }
+        int startIndex = createIndex + "CREATE TABLE".length();
         int endIndex = sql.indexOf("(", startIndex);
+        if (endIndex < 0) {
+            return null;
+        }
         String tableName = sql.substring(startIndex, endIndex).trim();
+        tableName = tableName.replaceFirst("(?i)^IF\\s+NOT\\s+EXISTS\\s+", "");
         // Remove backticks or quotes if present
-        tableName = tableName.replaceAll("[`\"']", "");
-        return tableName;
+        tableName = tableName.replaceAll("[`\"']", "").trim();
+        return tableName.isEmpty() ? null : tableName;
     }
 
     private List<String> extractColumnDefinitions(String sql) {
         List<String> columns = new ArrayList<>();
-        int start = sql.indexOf("(");
-        int end = sql.lastIndexOf(")");
-        String columnsSection = sql.substring(start + 1, end);
-
-        String[] definitions = columnsSection.split(",");
-        for (String def : definitions) {
-            def = def.trim();
-            // Skip constraints
-            if (def.toUpperCase().startsWith("PRIMARY KEY")
-                    || def.toUpperCase().startsWith("FOREIGN KEY")
-                    || def.toUpperCase().startsWith("CONSTRAINT")
-                    || def.toUpperCase().startsWith("UNIQUE")
-                    || def.toUpperCase().startsWith("CHECK")) {
-                continue;
+        for (String def : splitTopLevelDefinitions(sql)) {
+            if (!isConstraintDefinition(def)) {
+                columns.add(def);
             }
-            columns.add(def);
         }
         return columns;
     }
 
     private List<String> extractConstraintDefinitions(String sql) {
         List<String> constraints = new ArrayList<>();
-        int start = sql.indexOf("(");
-        int end = sql.lastIndexOf(")");
-        String columnsSection = sql.substring(start + 1, end);
-
-        String[] definitions = columnsSection.split(",");
-        for (String def : definitions) {
-            def = def.trim();
-            if (def.toUpperCase().startsWith("PRIMARY KEY")
-                    || def.toUpperCase().startsWith("FOREIGN KEY")
-                    || def.toUpperCase().startsWith("CONSTRAINT")
-                    || def.toUpperCase().startsWith("UNIQUE")
-                    || def.toUpperCase().startsWith("CHECK")) {
+        for (String def : splitTopLevelDefinitions(sql)) {
+            if (isConstraintDefinition(def)) {
                 constraints.add(def);
             }
         }
@@ -867,6 +876,9 @@ public class DataAdministrationController implements Serializable {
     }
 
     public void runSqlToCreateFields() {
+        if (!requireAdmin()) {
+            return;
+        }
         // Adjust the split pattern based on your actual SQL string format
         // Assuming statements end with semicolons
         String[] sqlStatements = suggestedSql.split(";");
@@ -893,6 +905,687 @@ public class DataAdministrationController implements Serializable {
         // Update the execution feedback
         executionFeedback = executionResults.toString();
     }
+
+    // <editor-fold defaultstate="collapsed" desc="Update Database button">
+    // Wiki DDL version tracking
+    private static final String WIKI_DDL_RAW_URL = "https://raw.githubusercontent.com/wiki/hmislk/hmis/files/createDDL.sql";
+
+    private static final String CONFIG_KEY_DDL_VERSION = "DATABASE_DDL_VERSION";
+
+    // Full DDL fetched server-side from the wiki raw file. Deliberately NOT
+    // bound to any form input: the script is ~650 KB, which URL-encodes past
+    // Grizzly's max form POST size (GRIZZLY0205 "Post too large"), so it must
+    // never be rendered into a textarea that a full-form submit would echo back.
+    private String wikiFetchedDdl;
+
+    private String wikiFetchedDdlInfo;
+
+    private String wikiDdlVersion;
+
+    private String allCreateStetements;
+
+    // Database selection and results for both databases
+    private boolean runOnMainDatabase = true;
+
+    private boolean runOnAuditDatabase = true;
+
+    private String mainDatabaseExecutionFeedback;
+
+    private String auditDatabaseExecutionFeedback;
+
+    /**
+     * MySQL vendor codes that mean the change is already in the database:
+     * 1050 table exists, 1060 duplicate column, 1061 duplicate key name,
+     * 1068 multiple primary key, 1022 duplicate key, 1826 duplicate foreign key.
+     * 1062 duplicate entry counts as "already exists" only for an appended
+     * INSERT (a sequence row inserted before); an ALTER that fails on
+     * duplicate data is a real failure.
+     */
+    private static final java.util.Set<Integer> ALREADY_EXISTS_ERROR_CODES
+            = new java.util.HashSet<>(java.util.Arrays.asList(1050, 1060, 1061, 1068, 1022, 1826));
+
+    private static final java.util.regex.Pattern STATEMENT_START
+            = java.util.regex.Pattern.compile("(?i)^(ALTER|INSERT|CREATE|SET|UPDATE|DELETE|DROP|TRUNCATE)\\s.*");
+
+    private static final java.util.regex.Pattern HARMFUL_WORD
+            = java.util.regex.Pattern.compile("(?i)\\b(drop|truncate|delete|update)\\b");
+
+    private static final java.util.regex.Pattern FOREIGN_KEY_STATEMENT
+            = java.util.regex.Pattern.compile("(?is)^\\s*ALTER\\s+TABLE\\s+.*\\bFOREIGN\\s+KEY\\b.*");
+
+    /**
+     * Hardening, tracked under #26862. Refuses unless the session has a normally
+     * logged-in user holding the Admin privilege.
+     */
+    protected boolean requireAdmin() {
+        boolean loggedIn = sessionController != null
+                && sessionController.isLogged()
+                && sessionController.getLoggedUser() != null
+                && sessionController.getLoggedUser().getId() != null;
+        if (loggedIn && webUserController.hasPrivilege("Admin")) {
+            return true;
+        }
+        JsfUtil.addErrorMessage("You are not allowed to do this. Log in as an administrator.");
+        return false;
+    }
+
+    /**
+     * Fetch the full DDL script server-side from the wiki's raw file URL into
+     * {@link #wikiFetchedDdl}. This exists because pasting the ~650 KB script
+     * into the DDL textarea makes the browser POST exceed the server's max
+     * form POST size (GRIZZLY0205 "Post too large") — the server downloading
+     * it directly involves no large browser POST at all.
+     */
+    public void loadDdlFromWiki() {
+        if (!requireAdmin()) {
+            return;
+        }
+        executionFeedback = "";
+        mainDatabaseExecutionFeedback = "";
+        auditDatabaseExecutionFeedback = "";
+        wikiFetchedDdl = null;
+        wikiFetchedDdlInfo = null;
+        java.net.HttpURLConnection conn = null;
+        try {
+            java.net.URL url = new java.net.URL(WIKI_DDL_RAW_URL);
+            conn = (java.net.HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(10000);
+            conn.setReadTimeout(60000);
+            conn.setRequestProperty("User-Agent", "HMIS-Schema-Checker/1.0");
+            int status = conn.getResponseCode();
+            if (status != 200) {
+                executionFeedback = "Could not download DDL from wiki (HTTP " + status + "). URL: " + WIKI_DDL_RAW_URL;
+                JsfUtil.addErrorMessage(executionFeedback);
+                return;
+            }
+            StringBuilder sb = new StringBuilder();
+            try (java.io.BufferedReader reader = new java.io.BufferedReader(
+                    new java.io.InputStreamReader(conn.getInputStream(), java.nio.charset.StandardCharsets.UTF_8))) {
+                char[] buffer = new char[8192];
+                int read;
+                while ((read = reader.read(buffer)) != -1) {
+                    sb.append(buffer, 0, read);
+                }
+            }
+            String ddl = sb.toString();
+            if (ddl.trim().isEmpty() || !ddl.toUpperCase().contains("CREATE TABLE")) {
+                executionFeedback = "Downloaded file from wiki contains no CREATE TABLE statements — not applying.";
+                JsfUtil.addErrorMessage(executionFeedback);
+                return;
+            }
+            wikiFetchedDdl = ddl;
+            int createCount = splitCreateTableParts(ddl).size();
+            wikiFetchedDdlInfo = "Loaded from wiki: " + ddl.length() + " characters, "
+                    + createCount + " CREATE TABLE statements. Click 'Update Database' to apply.";
+            executionFeedback = wikiFetchedDdlInfo;
+            JsfUtil.addSuccessMessage(wikiFetchedDdlInfo);
+        } catch (Exception e) {
+            executionFeedback = "Failed to download DDL from wiki: " + getExceptionMessage(e)
+                    + " — if this server has no internet access, download " + WIKI_DDL_RAW_URL
+                    + " on another machine and apply it in smaller parts, or increase the server's max POST size.";
+            JsfUtil.addErrorMessage(executionFeedback);
+        } finally {
+            if (conn != null) {
+                conn.disconnect();
+            }
+        }
+    }
+
+    /**
+     * Single-click path: downloads the latest DDL from the wiki and applies it
+     * to both the main and audit databases, with no manual database-selection
+     * checkboxes or paste-a-snippet option. Requires an Admin user.
+     */
+    public void loadDdlFromWikiAndUpdateBothDatabases() {
+        if (!requireAdmin()) {
+            return;
+        }
+        allCreateStetements = "";
+        runOnMainDatabase = true;
+        runOnAuditDatabase = true;
+        loadDdlFromWiki();
+        if (wikiFetchedDdl == null || wikiFetchedDdl.trim().isEmpty()) {
+            // loadDdlFromWiki() already set executionFeedback with the specific
+            // download error — do not overwrite it with the generic "DDL content
+            // is empty" message from createTablesAndFieldsForAllCreateStatements().
+            return;
+        }
+        createTablesAndFieldsForAllCreateStatements();
+    }
+
+    private String getEffectiveDdl() {
+        if (allCreateStetements != null && !allCreateStetements.trim().isEmpty()) {
+            return allCreateStetements;
+        }
+        return wikiFetchedDdl;
+    }
+
+    public void createTablesAndFieldsForAllCreateStatements() {
+        if (!requireAdmin()) {
+            return;
+        }
+        // Clear previous execution feedback
+        executionFeedback = "";
+        mainDatabaseExecutionFeedback = "";
+        auditDatabaseExecutionFeedback = "";
+
+        // Require DDL content — do not mark schema current if nothing to apply
+        String ddl = getEffectiveDdl();
+        boolean hasDdl = ddl != null && !ddl.trim().isEmpty();
+        if (!hasDdl) {
+            executionFeedback = "DDL content is empty. Click 'Load Latest DDL from Wiki', or paste the createDDL.jdbc contents into the 'DDL Content' field, before clicking Update Database.";
+            mainDatabaseExecutionFeedback = executionFeedback;
+            auditDatabaseExecutionFeedback = executionFeedback;
+            return;
+        }
+
+        // Run on both databases if enabled
+        boolean executionPerformed = false;
+        int realFailures = 0;
+        if (runOnMainDatabase) {
+            realFailures += createTablesOnDatabase(itemFacade, "Main Database");
+            executionPerformed = true;
+        }
+        if (runOnAuditDatabase) {
+            realFailures += createTablesOnDatabase(auditDatabaseFacade, "Audit Database");
+            executionPerformed = true;
+        }
+        if (realFailures > 0) {
+            // Do not save the DDL version and do not clear the pending state:
+            // the schema is still missing something.
+            notifyError(realFailures + " statements failed. The database is not marked as up to date. See Execution Feedback.");
+            return;
+        }
+        markSchemaAsCurrentSilently(executionPerformed);
+    }
+
+    public String fetchWikiDdlVersion() {
+        return databaseMigrationVersionCheckService.fetchWikiDdlVersion();
+    }
+
+    private void markSchemaAsCurrentSilently(boolean executionPerformed) {
+        if (!executionPerformed) {
+            return;
+        }
+        try {
+            String version = fetchWikiDdlVersion();
+            if (version != null) {
+                saveVersionAndMarkMigrationComplete(version);
+                wikiDdlVersion = version;
+                notifySuccess("Migration applied and schema marked up to date (version " + version + ").");
+            }
+        } catch (Exception e) {
+            // Schema operations succeeded; version tracking is secondary — swallow silently
+        }
+    }
+
+    static boolean isAlreadyExistsError(Throwable throwable) {
+        return isAlreadyExistsError(throwable, false);
+    }
+
+    static boolean isAlreadyExistsError(Throwable throwable, boolean insertStatement) {
+        Throwable t = throwable;
+        int depth = 0;
+        while (t != null && depth++ < 10) {
+            if (t instanceof java.sql.SQLException) {
+                int code = ((java.sql.SQLException) t).getErrorCode();
+                if (ALREADY_EXISTS_ERROR_CODES.contains(code) || (insertStatement && code == 1062)) {
+                    return true;
+                }
+            }
+            t = t.getCause();
+        }
+        return false;
+    }
+
+    static boolean isInsertStatement(String sql) {
+        return sql != null && sql.trim().toUpperCase().startsWith("INSERT");
+    }
+
+    static boolean isAddPrimaryKeyStatement(String sql) {
+        return sql != null && sql.trim().toUpperCase().matches("(?s)ALTER\\s+TABLE\\s+\\S+\\s+ADD\\s+PRIMARY\\s+KEY\\b.*");
+    }
+
+    /**
+     * True when the table already has a primary key. When the check itself
+     * fails, answers false so the ADD runs and is judged as before.
+     */
+    protected boolean tableHasPrimaryKey(String databaseName, String tableName) {
+        try {
+            if ("Main Database".equals(databaseName)) {
+                return databaseMigrationFacade.tableHasPrimaryKey(tableName);
+            }
+            return auditDatabaseFacade.tableHasPrimaryKey(tableName);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    protected void notifyError(String message) {
+        JsfUtil.addErrorMessage(message);
+    }
+
+    protected void notifySuccess(String message) {
+        JsfUtil.addSuccessMessage(message);
+    }
+
+    protected void saveVersionAndMarkMigrationComplete(String version) {
+        configOptionApplicationController.saveShortTextOption(CONFIG_KEY_DDL_VERSION, version);
+    }
+
+    /**
+     * @return the number of statements that failed for a reason other than
+     * "already exists".
+     */
+    int createTablesOnDatabase(AbstractFacade<?> facade, String databaseName) {
+        int realFailures = 0;
+        StringBuilder executionResults = new StringBuilder();
+        executionResults.append("=== ").append(databaseName).append(" ===<br/>");
+
+        int skippedForeignKeys = 0;
+        // Comments are dropped by the shared splitter. Other text before the first
+        // CREATE TABLE is not run; it counts as one real failure.
+        if (!textBeforeFirstCreateTable(getEffectiveDdl()).isEmpty()) {
+            realFailures++;
+            executionResults.append("<br/>Statements before the first CREATE TABLE were not run.");
+        }
+        if (hasUnterminatedBlockComment(getEffectiveDdl())) {
+            realFailures++;
+            executionResults.append("<br/>An unterminated /* comment was found; the text after it was not run.");
+        }
+        for (String createText : splitCreateTableParts(getEffectiveDdl())) {
+            // The wiki DDL has the CREATE TABLE lines first and then standalone
+            // ALTER and INSERT lines, so one part can hold more than one statement.
+            List<String> partStatements = splitPartIntoStatements(createText);
+            String createStatement = partStatements.get(0);
+            boolean malformedCreate = extractTableName(createStatement) == null;
+            if (malformedCreate) {
+                // Counted once; the CREATE and the generated ALTER work are skipped,
+                // the statements appended to this part still go through the checks below.
+                realFailures++;
+                executionResults.append("<br/>Skipped malformed CREATE TABLE statement (no table name or column list): ")
+                        .append(createStatement);
+            }
+
+            try {
+                // First execute the CREATE TABLE outside JTA (DDL causes implicit MySQL commit
+                // which desyncs the JTA transaction manager if run via EntityManager)
+                if (!malformedCreate) {
+                    try {
+                        executeDdlForDatabase(databaseName, createStatement);
+                        executionResults.append("<br/>Successfully executed: ").append(createStatement);
+                    } catch (Exception e) {
+                        if (isAlreadyExistsError(e)) {
+                            executionResults.append("<br/>CREATE TABLE failed (already exists): ").append(getExceptionMessage(e));
+                        } else {
+                            realFailures++;
+                            executionResults.append("<br/>CREATE TABLE failed: ").append(getExceptionMessage(e));
+                        }
+                    }
+                }
+
+                // Run every following statement of the part (ALTER, INSERT) on its own
+                for (int i = 1; i < partStatements.size(); i++) {
+                    String extra = partStatements.get(i);
+                    if (isForeignKeyStatement(extra)) {
+                        // Foreign key constraint lines are skipped, as before.
+                        skippedForeignKeys++;
+                        continue;
+                    }
+                    if (!isAllowedAppendedStatement(extra)) {
+                        realFailures++;
+                        executionResults.append("<br/>Rejected statement: ").append(extra);
+                        continue;
+                    }
+                    try {
+                        executeDdlForDatabase(databaseName, extra);
+                        executionResults.append("<br/>Successfully executed: ").append(extra);
+                    } catch (Exception e) {
+                        if (!isAlreadyExistsError(e, isInsertStatement(extra))) {
+                            realFailures++;
+                        }
+                        executionResults.append("<br/>Failed to execute: ").append(extra);
+                        executionResults.append("<br/>Error: ").append(getExceptionMessage(e));
+                    }
+                }
+
+                // Proceed with ALTER logic
+                String tableName = extractTableName(createStatement);
+                if (malformedCreate || tableName == null || tableName.isEmpty()) {
+                    continue;
+                }
+
+                String alterSql = generateAlterStatements(createStatement);
+
+                String[] sqlStatements = alterSql.split(";");
+                Boolean tableHasPk = null;
+                for (String sql : sqlStatements) {
+                    sql = sql.trim();
+                    if (sql.isEmpty()) {
+                        continue;
+                    }
+                    if (isAddPrimaryKeyStatement(sql)) {
+                        if (tableHasPk == null) {
+                            tableHasPk = tableHasPrimaryKey(databaseName, tableName);
+                        }
+                        if (tableHasPk) {
+                            executionResults.append("<br/>Skipped (primary key already exists): ").append(sql);
+                            continue;
+                        }
+                    }
+
+                    try {
+                        if (isValidSqlStatement(sql)) {
+                            executeDdlForDatabase(databaseName, sql);
+                            executionResults.append("<br/>Successfully executed: ").append(sql);
+                        } else {
+                            executionResults.append("<br/>Rejected potentially harmful SQL: ").append(sql);
+                        }
+                    } catch (Exception e) {
+                        if (!isAlreadyExistsError(e)) {
+                            realFailures++;
+                        }
+                        executionResults.append("<br/>Failed to execute: ").append(sql);
+                        executionResults.append("<br/>Error: ").append(getExceptionMessage(e));
+                    }
+                }
+            } catch (Exception e) {
+                e.printStackTrace();
+                realFailures++;
+                executionResults.append("<br/>Error processing create statement: ").append(getExceptionMessage(e));
+            }
+        }
+
+        if (skippedForeignKeys > 0) {
+            executionResults.append("<br/>").append(skippedForeignKeys).append(" foreign key statements skipped");
+        }
+
+        String databaseResult = executionResults.toString();
+
+        // Store results based on database type
+        if (databaseName.equals("Main Database")) {
+            mainDatabaseExecutionFeedback = databaseResult;
+        } else {
+            auditDatabaseExecutionFeedback = databaseResult;
+        }
+
+        // Update the combined execution feedback
+        if (executionFeedback.isEmpty()) {
+            executionFeedback = databaseResult;
+        } else {
+            executionFeedback += "<br/><br/>" + databaseResult;
+        }
+        return realFailures;
+    }
+
+    /**
+     * Split text that starts with one CREATE TABLE into its statements: the
+     * CREATE TABLE (it may span lines; line breaks are kept) and each following line that starts a
+     * new statement. A trailing semicolon is removed from the added statements.
+     */
+    static List<String> splitPartIntoStatements(String part) {
+        List<String> statements = new ArrayList<>();
+        StringBuilder current = new StringBuilder();
+        char quote = 0; // quote still open at the start of a line
+        for (String line : part.split("\\r?\\n", -1)) {
+            if (quote != 0) {
+                // inside a quoted literal: keep the line exactly as it is
+                current.append('\n').append(line);
+            } else {
+                String trimmed = line.trim();
+                if (trimmed.isEmpty()) {
+                    continue;
+                }
+                if (current.length() > 0 && STATEMENT_START.matcher(trimmed).matches()) {
+                    statements.add(current.toString().trim());
+                    current.setLength(0);
+                }
+                if (current.length() > 0) {
+                    // Keep the line break: a "-- comment" must end at its own line.
+                    current.append('\n');
+                }
+                current.append(trimmed);
+                line = trimmed;
+            }
+            quote = quoteOpenAtEnd(line, quote);
+        }
+        if (current.length() > 0) {
+            statements.add(current.toString().trim());
+        }
+        for (int i = 1; i < statements.size(); i++) {
+            String st = statements.get(i);
+            while (st.endsWith(";")) {
+                st = st.substring(0, st.length() - 1).trim();
+            }
+            statements.set(i, st);
+        }
+        return statements;
+    }
+
+    /** The quote character still open at the end of the line, or 0. */
+    private static char quoteOpenAtEnd(String line, char quote) {
+        for (int i = 0; i < line.length(); i++) {
+            char c = line.charAt(i);
+            if (quote != 0) {
+                if (c == '\\' && quote != '`' && i + 1 < line.length()) {
+                    i++;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            }
+        }
+        return quote;
+    }
+
+    static boolean isForeignKeyStatement(String sql) {
+        return FOREIGN_KEY_STATEMENT.matcher(sql).matches();
+    }
+
+    private boolean isAllowedAppendedStatement(String sql) {
+        String lower = sql.trim().toLowerCase();
+        boolean allowedStart = lower.startsWith("alter table")
+                || lower.startsWith("insert into")
+                || lower.startsWith("create index")
+                || lower.startsWith("create unique index")
+                || lower.startsWith("set foreign_key_checks");
+        return allowedStart && !HARMFUL_WORD.matcher(sql).find();
+    }
+
+    // Add this method to validate SQL statements
+    private boolean isValidSqlStatement(String sql) {
+        sql = sql.trim().toLowerCase();
+        // Only allow CREATE TABLE, ALTER TABLE statements, and setting foreign key checks
+        return (sql.startsWith("create table")
+                || sql.startsWith("alter table")
+                || sql.startsWith("set foreign_key_checks"))
+                && !sql.contains("drop")
+                && !sql.contains("truncate")
+                && !sql.contains("delete")
+                && !sql.contains("update");
+    }
+
+    /**
+     * Execute a DDL statement on the correct database (main or audit) using the
+     * native JDBC path that bypasses JTA. This avoids the MySQL implicit-commit
+     * desync that occurs when DDL runs through an EntityManager inside a JTA
+     * transaction.
+     */
+    protected void executeDdlForDatabase(String databaseName, String sql) throws Exception {
+        if ("Main Database".equals(databaseName)) {
+            databaseMigrationFacade.executeDdlNative(sql);
+        } else {
+            auditDatabaseFacade.executeDdlNative(sql);
+        }
+    }
+
+    /**
+     * Remove SQL comments that are outside quotes: "-- " and "#" to the end of
+     * the line, and block comments including MySQL "/*! ... *&#47;" blocks. Line breaks are
+     * kept. Text inside ', " or ` is not changed. A backslash escapes the next
+     * character inside ' and " only (MySQL does not do this inside backticks).
+     */
+    static String stripSqlComments(String sql) {
+        return stripSqlComments(sql, null);
+    }
+
+    private static String stripSqlComments(String sql, boolean[] unterminated) {
+        if (sql == null) {
+            return "";
+        }
+        StringBuilder out = new StringBuilder(sql.length());
+        char quote = 0;
+        int n = sql.length();
+        for (int i = 0; i < n; i++) {
+            char c = sql.charAt(i);
+            if (quote != 0) {
+                out.append(c);
+                if (c == '\\' && quote != '`' && i + 1 < n) {
+                    out.append(sql.charAt(++i));
+                } else if (c == quote) {
+                    quote = 0;
+                }
+                continue;
+            }
+            if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+                out.append(c);
+            } else if (c == '#'
+                    || (c == '-' && i + 1 < n && sql.charAt(i + 1) == '-'
+                    && (i + 2 >= n || Character.isWhitespace(sql.charAt(i + 2))))) {
+                while (i + 1 < n && sql.charAt(i + 1) != '\n' && sql.charAt(i + 1) != '\r') {
+                    i++;
+                }
+            } else if (c == '/' && i + 1 < n && sql.charAt(i + 1) == '*') {
+                int close = sql.indexOf("*/", i + 2);
+                if (close < 0 && unterminated != null) {
+                    unterminated[0] = true;
+                }
+                i = close < 0 ? n : close + 1;
+                out.append(' ');
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * @return true when the text has a block comment that is opened and never
+     * closed; everything after it is dropped by {@link #stripSqlComments}.
+     */
+    static boolean hasUnterminatedBlockComment(String sql) {
+        boolean[] flag = new boolean[1];
+        stripSqlComments(sql, flag);
+        return flag[0];
+    }
+
+    /**
+     * Split DDL text on CREATE TABLE after comments are removed. Every result
+     * starts with "CREATE TABLE" and is not empty. Text before the first
+     * CREATE TABLE is dropped here; Update Database reports it through
+     * {@link #textBeforeFirstCreateTable}. This one method is used by Update Database, the
+     * table picker and the single-table load, so all three see the same parts.
+     */
+    static String textBeforeFirstCreateTable(String ddl) {
+        String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE", -1);
+        // a bare ";" left behind by a stripped /*!40101 ... */; header is not a statement
+        return rawParts[0].replace(";", " ").trim();
+    }
+
+    static List<String> splitCreateTableParts(String ddl) {
+        List<String> result = new ArrayList<>();
+        // limit -1 keeps a trailing empty section; an empty section after a
+        // CREATE TABLE keyword is kept so Update Database reports it as malformed.
+        String[] rawParts = stripSqlComments(ddl).split("(?i)CREATE TABLE", -1);
+        for (int i = 1; i < rawParts.length; i++) {
+            result.add(("CREATE TABLE " + rawParts[i].trim()).trim());
+        }
+        return result;
+    }
+
+    private List<String> splitTopLevelDefinitions(String sql) {
+        List<String> parts = new ArrayList<>();
+        int start = sql.indexOf("(");
+        int end = sql.lastIndexOf(")");
+        String section = sql.substring(start + 1, end);
+
+        StringBuilder current = new StringBuilder();
+        int parens = 0;
+        char quote = 0;
+
+        boolean escaped = false;
+        char[] chars = section.toCharArray();
+        for (int i = 0; i < chars.length; i++) {
+            char c = chars[i];
+            if (quote == 0 && c == '-' && i + 1 < chars.length && chars[i + 1] == '-'
+                    && (i + 2 >= chars.length || Character.isWhitespace(chars[i + 2]))) {
+                // "-- comment": skip to the end of the line (a comma inside it is not a separator)
+                while (i + 1 < chars.length && chars[i + 1] != '\n') {
+                    i++;
+                }
+                continue;
+            }
+            if (quote == 0 && (c == '\n' || c == '\r' || c == '\t')) {
+                c = ' ';
+            }
+            if (quote != 0) {
+                if (escaped) {
+                    escaped = false;
+                } else if (c == '\\' && quote != '`') {
+                    escaped = true;
+                } else if (c == quote) {
+                    quote = 0;
+                }
+            } else if (c == '\'' || c == '"' || c == '`') {
+                quote = c;
+            } else if (c == '(') {
+                parens++;
+            } else if (c == ')') {
+                parens--;
+            }
+
+            if (c == ',' && parens == 0 && quote == 0) {
+                parts.add(current.toString().trim());
+                current.setLength(0);
+            } else {
+                current.append(c);
+            }
+        }
+        if (current.toString().trim().length() > 0) {
+            parts.add(current.toString().trim());
+        }
+        return parts;
+    }
+
+    private boolean isConstraintDefinition(String def) {
+        String upper = def.toUpperCase();
+        return upper.startsWith("PRIMARY KEY")
+                || upper.startsWith("FOREIGN KEY")
+                || upper.startsWith("CONSTRAINT")
+                || upper.startsWith("UNIQUE")
+                || upper.startsWith("CHECK");
+    }
+
+    private String getExceptionMessage(Throwable throwable) {
+        if (throwable == null) {
+            return "Unknown exception";
+        }
+        return throwable.getMessage() != null ? throwable.getMessage() : throwable.getClass().getName();
+    }
+
+    /** Display-only text: feedback with HTML line-break markers turned into newlines. */
+    private static String feedbackAsPlainText(String feedback) {
+        return feedback == null ? null : feedback.replaceAll("(?i)<br\\s*/?>", "\n");
+    }
+
+    public String getExecutionFeedbackText() {
+        return feedbackAsPlainText(executionFeedback);
+    }
+
+    // </editor-fold>
 
     public void addBillFeesToProfessionalCancelBills() {
         List<Bill> bs;

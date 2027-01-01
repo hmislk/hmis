@@ -13,6 +13,7 @@
     <!-- IMPLEMENTATION -->
     <cc:implementation>
         <h:form class="w-100" style="border: 1px solid red;">
+            <p:messages showDetail="true" />
             <p:panelGrid columns="2" class="mt-1 w-100" style="border: 10px green;">
                 <f:facet name="header">
                     <i class="fa fa-search"/>
@@ -24,6 +25,15 @@
                         value="Check Missing Fields"  
                         class="w-25"
                         />
+                    <p:commandButton
+                        value="Update Database"
+                        icon="fa fa-database"
+                        styleClass="ui-button-success ml-2"
+                        title="Downloads the latest DDL from the wiki and applies it to the main and audit databases"
+                        process="@this"
+                        partialSubmit="true"
+                        update="@form"
+                        action="#{dataAdministrationController.loadDdlFromWikiAndUpdateBothDatabases}" />
 
                 </f:facet>
                 <p:outputLabel value="Errors" ></p:outputLabel>
@@ -60,12 +70,10 @@
                     action="#{dataAdministrationController.runSqlToCreateFields}" ></p:commandButton>
 
                 <p:outputLabel value="Execution Feedback" ></p:outputLabel>
-                <p:inputTextarea
-                    rows="6"
-                    autoResize="false"
-                    value="#{dataAdministrationController.executionFeedback}" 
-                    readonly="true"
-                    class="w-100"/>
+                <!-- Not an input: the full update log is too large to post back with the form. -->
+                <h:panelGroup layout="block" style="white-space: pre-wrap; max-height: 30em; overflow: auto;">
+                    <h:outputText value="#{dataAdministrationController.executionFeedbackText}" />
+                </h:panelGroup>
             </p:panelGrid>
         </h:form>
     </cc:implementation>
