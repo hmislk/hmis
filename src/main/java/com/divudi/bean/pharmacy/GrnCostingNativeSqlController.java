@@ -652,7 +652,6 @@ public class GrnCostingNativeSqlController implements Serializable {
         reloaded.setInvoiceDate(entered.getInvoiceDate());
         reloaded.setComments(entered.getComments());
         reloaded.setChequeRefNo(entered.getChequeRefNo());
-        reloaded.setTax(entered.getTax());
         reloaded.setBillItems(entered.getBillItems());
         reloaded.setBillExpenses(entered.getBillExpenses());
     }

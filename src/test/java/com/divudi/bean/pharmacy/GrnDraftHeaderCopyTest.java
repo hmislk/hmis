@@ -18,18 +18,16 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class GrnDraftHeaderCopyTest {
 
     @Test
-    void commentChequeReferenceAndBillTaxStayOnTheNewCopy() {
+    void commentAndChequeReferenceStayOnTheNewCopy() {
         Bill entered = new BilledBill();
         entered.setComments("Two boxes damaged");
         entered.setChequeRefNo("REF-1");
-        entered.setTax(12.5);
 
         Bill copy = new BilledBill();
         GrnCostingNativeSqlController.copyEnteredHeader(entered, copy);
 
         assertEquals("Two boxes damaged", copy.getComments());
         assertEquals("REF-1", copy.getChequeRefNo());
-        assertEquals(12.5, copy.getTax());
     }
 
     @Test
