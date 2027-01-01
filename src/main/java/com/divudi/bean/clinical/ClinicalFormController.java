@@ -210,18 +210,75 @@ public class ClinicalFormController implements Serializable {
             errorMessage = "You do not have permission to see this form.";
             return;
         }
-        printForms.add(buildPrintForm(entry));
+        PrintForm main = buildPrintForm(entry);
+        List<PrintForm> childBlocks = new ArrayList<>();
         if (entry.getParentEntry() == null) {
             for (PatientFormEntry child : listChildEntries(entry)) {
                 if (isHidden(child.getDesignComponent())) {
                     PrintForm notice = new PrintForm();
                     notice.restricted = true;
-                    printForms.add(notice);
+                    childBlocks.add(notice);
                 } else {
-                    printForms.add(buildPrintForm(child));
+                    childBlocks.add(buildPrintForm(child));
                 }
             }
         }
+        int split = childBlocks.isEmpty() ? -1 : splitIndexForChildForms(main, childBlocks);
+        if (split <= 0 || split >= main.sections.size()) {
+            printForms.add(main);
+            printForms.addAll(childBlocks);
+            return;
+        }
+        // Numbered sections: the child forms go between the sections of the
+        // parent form (1, then 2A to 2F, then 3), as on the paper form.
+        PrintForm head = new PrintForm();
+        head.entry = entry;
+        head.sections = new ArrayList<>(main.sections.subList(0, split));
+        head.showFooter = false;
+        PrintForm tail = new PrintForm();
+        tail.entry = entry;
+        tail.sections = new ArrayList<>(main.sections.subList(split, main.sections.size()));
+        tail.continued = true;
+        printForms.add(head);
+        printForms.addAll(childBlocks);
+        printForms.add(tail);
+    }
+
+    /**
+     * Index of the first section of the parent form that comes after the child
+     * forms, by the number at the start of the titles. -1 when the titles have
+     * no such numbers: the child forms then follow the whole parent form.
+     */
+    private int splitIndexForChildForms(PrintForm main, List<PrintForm> childBlocks) {
+        Integer childNumber = null;
+        for (PrintForm c : childBlocks) {
+            if (c.entry != null && c.entry.getDesignComponent() != null) {
+                childNumber = leadingNumber(c.entry.getDesignComponent().getName());
+                break;
+            }
+        }
+        if (childNumber == null) {
+            return -1;
+        }
+        for (int i = 0; i < main.sections.size(); i++) {
+            Integer n = leadingNumber(main.sections.get(i).getTitle());
+            if (n != null && n > childNumber) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private static Integer leadingNumber(String text) {
+        if (text == null) {
+            return null;
+        }
+        String t = text.trim();
+        int end = 0;
+        while (end < t.length() && end < 6 && Character.isDigit(t.charAt(end))) {
+            end++;
+        }
+        return end == 0 ? null : Integer.valueOf(t.substring(0, end));
     }
 
     private boolean loadVisitFamily() {
@@ -348,6 +405,13 @@ public class ClinicalFormController implements Serializable {
     }
     // </editor-fold>
 
+    /**
+     * Called by the page while a form has text that is not saved, so that the
+     * session does not end under the user. It does nothing else.
+     */
+    public void keepAlive() {
+    }
+
     // <editor-fold defaultstate="collapsed" desc="Open form">
     public void startForm() {
         if (!checkPageAccess()) {
@@ -380,6 +444,11 @@ public class ClinicalFormController implements Serializable {
                 showDraft(clinicalFormService.loadEntry(open.getId()));
                 selectedFormId = null;
                 JsfUtil.addSuccessMessage("This visit already has this form. It is open now.");
+                return;
+            }
+            List<DesignComponent> childForms = clinicalFormService.listChildForms(form);
+            if (!childForms.isEmpty() && clinicalFormService.isParentEntryFinalised(topVisit, childForms.get(0))) {
+                JsfUtil.addErrorMessage("This form is finalised for this visit. Start a new visit for a new review.");
                 return;
             }
         } else if (clinicalFormService.isParentEntryFinalised(topVisit, form)) {
@@ -1219,6 +1288,16 @@ public class ClinicalFormController implements Serializable {
         private PatientFormEntry entry;
         private List<FormSection> sections = new ArrayList<>();
         private boolean restricted;
+        private boolean showFooter = true;
+        private boolean continued;
+
+        public boolean isShowFooter() {
+            return showFooter;
+        }
+
+        public boolean isContinued() {
+            return continued;
+        }
 
         public PatientFormEntry getEntry() {
             return entry;

@@ -41,6 +41,15 @@
                     }
                     $(document).on('input change', '[id="formVisit:panelOpenForm"]', cfMarkDirty);
                     $(document).on('click', '[id="formVisit:panelOpenForm"] .ui-chkbox, [id="formVisit:panelOpenForm"] .ui-radiobutton, [id="formVisit:panelOpenForm"] .ui-selectmanybutton, [id="formVisit:panelOpenForm"] .ui-selectonebutton, [id="formVisit:panelOpenForm"] .ui-rating, [id="formVisit:panelOpenForm"] .ui-toggleswitch', cfMarkDirty);
+                    // A form with text that is not saved keeps the session alive
+                    // (one small request each 5 minutes, for 8 hours at most).
+                    window.cfKeepAliveCount = 0;
+                    window.setInterval(function () {
+                        if (window.cfDirty && window.cfKeepAliveCount < 96 && typeof cfKeepAlive === 'function') {
+                            window.cfKeepAliveCount++;
+                            cfKeepAlive();
+                        }
+                    }, 300000);
                     window.addEventListener('beforeunload', function (e) {
                         if (window.cfDirty) {
                             e.preventDefault();
@@ -53,6 +62,10 @@
                 <!-- Enter in a one-line input must not submit the form -->
                 <h:form id="formVisit"
                         onkeydown="if (event.key === 'Enter' &amp;&amp; event.target.tagName === 'INPUT') { event.preventDefault(); return false; }">
+
+                    <p:remoteCommand name="cfKeepAlive" id="rcKeepAlive"
+                                     actionListener="#{clinicalFormController.keepAlive()}"
+                                     process="@this" update="@none" global="false" ignoreAutoUpdate="true" />
 
                     <h:panelGroup layout="block" styleClass="alert alert-danger m-2"
                                   rendered="#{clinicalFormController.errorMessage ne null}">
@@ -134,7 +147,7 @@
                                 <!-- Forms of the selected visit -->
                                 <h:panelGroup id="panelEntries" layout="block">
                                     <p:panel header="Forms of this visit: #{clinicalFormController.visitLabel(clinicalFormController.selectedVisit)}">
-                                        <p:dataTable id="tblEntries"
+                                        <p:dataTable id="tblEntries" reflow="true"
                                                      value="#{clinicalFormController.entryRows}" var="row"
                                                      emptyMessage="No forms for this visit">
                                             <p:column headerText="Form">
@@ -358,7 +371,11 @@
                                                                                                 pattern="dd MMM yyyy" showButtonPanel="true" navigator="true"
                                                                                                 styleClass="w-100" inputStyleClass="w-100"
                                                                                                 disabled="#{clinicalFormController.isReadOnly(fld)}"
-                                                                                                rendered="#{fld.componentPresentationType eq 'Calendar'}" />
+                                                                                                rendered="#{fld.componentPresentationType eq 'Calendar'}">
+                                                                                        <!-- A day picked in the calendar counts as a change; no request is sent -->
+                                                                                        <p:ajax event="dateSelect" process="@none" update="@none" global="false"
+                                                                                                onstart="cfMarkDirty(); return false;" />
+                                                                                    </p:calendar>
 
                                                                                     <p:selectBooleanCheckbox value="#{fld.booleanValue}"
                                                                                                              disabled="#{clinicalFormController.isReadOnly(fld)}"

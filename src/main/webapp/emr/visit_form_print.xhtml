@@ -18,7 +18,12 @@
         <style type="text/css">
             @page {
                 size: A5 portrait;
-                margin: 9mm;
+                margin: 9mm 9mm 12mm 9mm;
+                @bottom-right {
+                    content: "Page " counter(page) " of " counter(pages);
+                    font-family: Arial, Helvetica, sans-serif;
+                    font-size: 8pt;
+                }
             }
             body {
                 font-family: Arial, Helvetica, sans-serif;
@@ -68,6 +73,23 @@
                 white-space: pre-wrap;
                 overflow-wrap: anywhere;
             }
+            /* The patient line is the header of one page-wide table, so the
+               browser repeats it at the top of every printed page. */
+            table.pageTable {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 0;
+            }
+            table.pageTable > thead > tr > th,
+            table.pageTable > tbody > tr > td {
+                border: none;
+                padding: 0;
+                background: none;
+                font-weight: normal;
+            }
+            table.pageTable > tbody > tr {
+                break-inside: auto;
+            }
             table {
                 width: 100%;
                 border-collapse: collapse;
@@ -90,6 +112,8 @@
                 break-inside: avoid;
             }
             .footer {
+                break-before: avoid;
+                break-inside: avoid;
                 border-top: 0.5pt solid #555;
                 margin-top: 2mm;
                 padding-top: 1mm;
@@ -137,12 +161,21 @@
                     <button type="button" id="btnPrintPage" title="Print this form" onclick="window.print();">Print</button>
                 </div>
 
+                <table class="pageTable">
+                <thead><tr><th>
                 <div class="patientLine">
                     <div class="patientName">
                         <h:outputText value="#{clinicalFormController.encounter.patient.person.nameWithTitle}" />
                     </div>
                     <div>
-                        <h:outputText value="Age: #{clinicalFormController.encounter.patient.age}" />
+                        <h:outputText value="#{clinicalFormController.encounter.patient.person.sex} | "
+                                      rendered="#{clinicalFormController.encounter.patient.person.sex ne null}" />
+                        <h:outputText value="Born: " rendered="#{clinicalFormController.encounter.patient.person.dob ne null}" />
+                        <h:outputText value="#{clinicalFormController.encounter.patient.person.dob}"
+                                      rendered="#{clinicalFormController.encounter.patient.person.dob ne null}">
+                            <f:convertDateTime pattern="dd MMM yyyy" />
+                        </h:outputText>
+                        <h:outputText value=" | Age: #{clinicalFormController.encounter.patient.age}" />
                         <h:outputText value=" | PHN: #{clinicalFormController.encounter.patient.phn}"
                                       rendered="#{not empty clinicalFormController.encounter.patient.phn}" />
                         <h:outputText value=" | #{clinicalFormController.topVisit.department.name}" />
@@ -152,6 +185,8 @@
                         </h:outputText>
                     </div>
                 </div>
+                </th></tr></thead>
+                <tbody><tr><td>
 
                 <ui:repeat value="#{clinicalFormController.printForms}" var="form">
 
@@ -162,6 +197,7 @@
                     <h:panelGroup layout="block" styleClass="formBlock" rendered="#{not form.restricted}">
                         <div class="formTitle">
                             <h:outputText value="#{form.entry.designComponent.name}" />
+                            <h:outputText value=" (continued)" rendered="#{form.continued}" />
                         </div>
 
                         <ui:repeat value="#{form.sections}" var="section">
@@ -206,12 +242,12 @@
                             </ui:repeat>
                         </ui:repeat>
 
-                        <h:panelGroup layout="block" styleClass="field" rendered="#{not empty form.entry.comments}">
+                        <h:panelGroup layout="block" styleClass="field" rendered="#{form.showFooter and not empty form.entry.comments}">
                             <h:outputText styleClass="label" value="Comments: " />
                             <h:outputText styleClass="value" value="#{form.entry.comments}" />
                         </h:panelGroup>
 
-                        <div class="footer">
+                        <h:panelGroup layout="block" styleClass="footer" rendered="#{form.showFooter}">
                             <div>
                                 <h:outputText value="Filled by #{clinicalFormController.userName(form.entry.creater)}" />
                                 <h:outputText value=" | Last saved by #{clinicalFormController.userName(form.entry.editor ne null ? form.entry.editor : form.entry.creater)} on " />
@@ -228,9 +264,11 @@
                             <h:panelGroup layout="block" styleClass="draft" rendered="#{not form.entry.finalised}">
                                 <h:outputText value="DRAFT: not finalised" />
                             </h:panelGroup>
-                        </div>
+                        </h:panelGroup>
                     </h:panelGroup>
                 </ui:repeat>
+                </td></tr></tbody>
+                </table>
             </h:panelGroup>
         </div>
     </h:body>

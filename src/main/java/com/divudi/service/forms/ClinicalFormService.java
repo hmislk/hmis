@@ -55,7 +55,7 @@ public class ClinicalFormService {
     private static final String NOT_FOUND_MESSAGE = "This form was not found. It may have been removed.";
     public static final String PARENT_EXISTS_MESSAGE = "This visit already has this form. Open it.";
     public static final String PARENT_FINALISED_MESSAGE = "The parent form of this visit is finalised. "
-            + "Start a new parent form first.";
+            + "Start a new visit for a new review.";
 
     @EJB
     private DesignComponentFacade designComponentFacade;

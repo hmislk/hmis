@@ -591,7 +591,8 @@
                                                 <div class="row" >
                                                     <div class="col-6" >
 
-                                                        <p:dataTable value="#{patientEncounterController.encounters}" var="visit">
+                                                        <p:dataTable value="#{patientEncounterController.encounters}" var="visit"
+                                                                     rowStyleClass="#{visit.parentEncounter ne null ? 'd-none' : ''}">
 
                                                             <p:column headerText="OPD Visits" >
 
