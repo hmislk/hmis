@@ -116,6 +116,8 @@
                                     <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.billedBill.createdAt}" rendered="#{bookingController.selectedBillSession.bill.cancelled==true or bookingController.selectedBillSession.bill.refunded==true}">
                                         <f:convertDateTime pattern="dd/MMM/yyyy - hh:mm a"  ></f:convertDateTime>
                                     </p:outputLabel> 
+                                    <p:outputLabel style="color: red" value="Cancel/Refund Comment" rendered="#{not empty (bookingController.selectedBillSession.bill.cancelled ? bookingController.selectedBillSession.bill.cancelledBill.discountCommentText : bookingController.selectedBillSession.bill.refundedBill.discountCommentText)}"/>
+                                    <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.cancelled ? bookingController.selectedBillSession.bill.cancelledBill.discountCommentText : bookingController.selectedBillSession.bill.refundedBill.discountCommentText}" rendered="#{not empty (bookingController.selectedBillSession.bill.cancelled ? bookingController.selectedBillSession.bill.cancelledBill.discountCommentText : bookingController.selectedBillSession.bill.refundedBill.discountCommentText)}"/>
                                 </h:panelGrid>                            
                             </p:panel>
 
@@ -184,6 +186,8 @@
                                     <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.cancelledBill.createdAt}" >
                                         <f:convertDateTime pattern="dd/MMM/yyyy - hh:mm a"  ></f:convertDateTime>
                                     </p:outputLabel> 
+                                    <p:outputLabel style="color: red" value="Cancel Comment" rendered="#{not empty bookingController.selectedBillSession.bill.cancelledBill.discountCommentText}"/>
+                                    <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.cancelledBill.discountCommentText}" rendered="#{not empty bookingController.selectedBillSession.bill.cancelledBill.discountCommentText}"/>
                                 </h:panelGrid>
 
                                 <h:panelGrid columns="2" rendered="#{bookingController.selectedBillSession.bill.refunded}">
@@ -200,6 +204,8 @@
                                     <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.refundedBill.createdAt}" >
                                         <!--                                        <f:convertNumber pattern="dd/MMM/yyyy - hh:mm a"  ></f:convertNumber>-->
                                     </p:outputLabel> 
+                                    <p:outputLabel style="color: red" value="Refund Comment" rendered="#{not empty bookingController.selectedBillSession.bill.refundedBill.discountCommentText}"/>
+                                    <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.refundedBill.discountCommentText}" rendered="#{not empty bookingController.selectedBillSession.bill.refundedBill.discountCommentText}"/>
                                 </h:panelGrid>
 
                             </p:panel>
@@ -250,6 +256,8 @@
                                     <p:outputLabel value="#{bookingController.selectedBillSession.bill.paidBill.createdAt}" rendered="#{bookingController.selectedBillSession.bill.paidBill ne null}"> 
                                         <f:convertDateTime pattern="dd MMM yyyy - hh:mm a" ></f:convertDateTime>
                                     </p:outputLabel>
+                                    <p:outputLabel style="color: red" value="Cancel/Refund Comment" rendered="#{not empty (bookingController.selectedBillSession.bill.cancelled ? bookingController.selectedBillSession.bill.cancelledBill.discountCommentText : bookingController.selectedBillSession.bill.refundedBill.discountCommentText)}"/>
+                                    <p:outputLabel style="color: red" value="#{bookingController.selectedBillSession.bill.cancelled ? bookingController.selectedBillSession.bill.cancelledBill.discountCommentText : bookingController.selectedBillSession.bill.refundedBill.discountCommentText}" rendered="#{not empty (bookingController.selectedBillSession.bill.cancelled ? bookingController.selectedBillSession.bill.cancelledBill.discountCommentText : bookingController.selectedBillSession.bill.refundedBill.discountCommentText)}"/>
                                 </h:panelGrid>                            
                             </p:panel>
 

@@ -526,6 +526,40 @@
                             </h:outputLabel>
                         </td>
                     </tr>
+                    <h:panelGroup rendered="#{not empty c5RefBill.discountCommentText}">
+                        <tr>
+                            <td>
+                                <h:outputLabel value="Comment" ></h:outputLabel>
+                            </td>
+                            <td>
+                                <p:spacer width="10" ></p:spacer>
+                            </td>
+                            <td>
+                                <h:outputLabel value=":" ></h:outputLabel>
+                            </td>
+                            <td>
+                                <h:outputLabel value="#{c5RefBill.discountCommentText}"></h:outputLabel>
+                            </td>
+                        </tr>
+                    </h:panelGroup>
+                </h:panelGroup>
+
+                <!-- A cancelled bill: the comment entered on the Cancel tab -->
+                <h:panelGroup rendered="#{cc.attrs.bill.cancelled eq true and not empty cc.attrs.bill.cancelledBill.discountCommentText}">
+                    <tr>
+                        <td>
+                            <h:outputLabel value="Comment" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <p:spacer width="10" ></p:spacer>
+                        </td>
+                        <td>
+                            <h:outputLabel value=":" ></h:outputLabel>
+                        </td>
+                        <td>
+                            <h:outputLabel value="#{cc.attrs.bill.cancelledBill.discountCommentText}"></h:outputLabel>
+                        </td>
+                    </tr>
                 </h:panelGroup>
 
                 <tr>

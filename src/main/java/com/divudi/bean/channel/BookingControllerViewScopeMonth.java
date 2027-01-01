@@ -7706,7 +7706,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         rb.setBillTime(bd);
         rb.setCreatedAt(bd);
         rb.setBilledBill(bill);
-        rb.setComments(comment);
+        rb.setComments(commentR);
         rb.setCreater(getSessionController().getLoggedUser());
         rb.setDepartment(getSessionController().getDepartment());
         rb.setInstitution(getSessionController().getInstitution());
@@ -7757,7 +7757,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         rb.setBillTime(bd);
         rb.setCreatedAt(bd);
         rb.setBilledBill(bill);
-        rb.setComments(comment);
+        rb.setComments(commentR);
         rb.setCreater(getSessionController().getLoggedUser());
         rb.setDepartment(getSessionController().getDepartment());
         rb.setInstitution(getSessionController().getInstitution());
@@ -7808,7 +7808,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         rb.setBillTime(bd);
         rb.setCreatedAt(bd);
         rb.setBilledBill(bill);
-        rb.setComments(comment);
+        rb.setComments(commentR);
         rb.setCreater(getSessionController().getLoggedUser());
         rb.setDepartment(getSessionController().getDepartment());
         rb.setInstitution(getSessionController().getInstitution());
@@ -7858,7 +7858,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         rb.setBillTime(bd);
         rb.setCreatedAt(bd);
         rb.setBilledBill(bill);
-        rb.setComments(comment);
+        rb.setComments(commentR);
         rb.setCreater(getSessionController().getLoggedUser());
         rb.setDepartment(getSessionController().getDepartment());
         rb.setInstitution(getSessionController().getInstitution());
