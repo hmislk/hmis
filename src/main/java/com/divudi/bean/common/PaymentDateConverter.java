@@ -24,9 +24,11 @@ import org.primefaces.util.MessageFactory;
  * (p:calendar and p:datePicker bound to a java.util.Date).
  * <p>
  * It parses as PrimeFaces does (same pattern, locale, time zone, not lenient),
- * with two differences: a year typed with exactly two digits always means 20yy,
- * and any other year outside 1900 to 2100 is refused. Text after a year below
- * 100 is refused too.
+ * with these differences: a year outside 1900 to 2100 is refused, and so is a
+ * year of two digits or below 100 with text after it. When the box's pattern has
+ * a long year ("yyyy"), a year typed with exactly two digits always means 20yy.
+ * A pattern with "yy" shows only two digits of a saved year, so there the century
+ * is the one PrimeFaces picks, and a saved 1999 date stays 1999.
  */
 @FacesConverter("paymentDateConverter")
 public class PaymentDateConverter implements Converter {
@@ -75,26 +77,56 @@ public class PaymentDateConverter implements Converter {
     }
 
     static Date parse(String text, String pattern, Locale locale, TimeZone timeZone) throws ParseException {
-        SimpleDateFormat format = new SimpleDateFormat(withShortYear(pattern), locale);
+        boolean longYear = hasLongYear(pattern);
+        SimpleDateFormat format = new SimpleDateFormat(longYear ? withShortYear(pattern) : pattern, locale);
         format.setLenient(false);
         format.setTimeZone(timeZone);
-        // Two digits always mean 20yy, not the default window around today.
-        Calendar century = new GregorianCalendar(timeZone, locale);
-        century.clear();
-        century.set(2000, Calendar.JANUARY, 1);
-        format.set2DigitYearStart(century.getTime());
+        if (longYear) {
+            // Two digits always mean 20yy, not the default window around today.
+            format.set2DigitYearStart(startOfYear(2000, locale, timeZone));
+        }
         return format.parse(text);
     }
 
+    private static Date startOfYear(int year, Locale locale, TimeZone timeZone) {
+        Calendar calendar = new GregorianCalendar(timeZone, locale);
+        calendar.clear();
+        calendar.set(year, Calendar.JANUARY, 1);
+        return calendar.getTime();
+    }
+
     /**
-     * True when the component's own pattern reads a year below 100 and leaves
-     * text unread, as in "31 Dec 20 26". That year is only a part of what was
-     * typed, so it must not get a century.
+     * True when the pattern shows the whole year: three or more "y" letters
+     * outside quoted text.
+     */
+    static boolean hasLongYear(String pattern) {
+        boolean quoted = false;
+        int run = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char c = pattern.charAt(i);
+            if (c == '\'') {
+                quoted = !quoted;
+            }
+            run = !quoted && c == 'y' ? run + 1 : 0;
+            if (run > 2) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True when the component's own pattern reads a short year and leaves text
+     * unread, as in "31 Dec 20 26". That year is only a part of what was typed,
+     * so it must not get a century.
      */
     static boolean isTextAfterShortYear(String text, String pattern, Locale locale, TimeZone timeZone) {
         // Lenient, so that a year "00" is read too; the strict check is in parse().
         SimpleDateFormat format = new SimpleDateFormat(pattern, locale);
         format.setTimeZone(timeZone);
+        // For "yy" patterns: put two digits in the years 1 to 100, so that they
+        // stay apart from a year typed in full.
+        format.set2DigitYearStart(startOfYear(1, locale, timeZone));
         ParsePosition position = new ParsePosition(0);
         Date date = format.parse(text, position);
         if (date == null || position.getIndex() >= text.length()) {
@@ -102,7 +134,7 @@ public class PaymentDateConverter implements Converter {
         }
         Calendar calendar = new GregorianCalendar(timeZone, locale);
         calendar.setTime(date);
-        return calendar.get(Calendar.ERA) == GregorianCalendar.BC || calendar.get(Calendar.YEAR) < 100;
+        return calendar.get(Calendar.ERA) == GregorianCalendar.BC || calendar.get(Calendar.YEAR) <= 100;
     }
 
     static boolean isYearAllowed(Date date, Locale locale, TimeZone timeZone) {

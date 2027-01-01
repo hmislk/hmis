@@ -14,8 +14,10 @@ import org.primefaces.component.calendar.CalendarRenderer;
 import org.primefaces.component.datepicker.DatePicker;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class PaymentDateConverterTest {
 
@@ -87,9 +89,31 @@ class PaymentDateConverterTest {
         assertEquals(date(2050, 12, 31), convert(calendar(LONG_DATE), "31 Dec 50"));
         assertEquals(date(2000, 1, 1), convert(calendar(LONG_DATE), "1 Jan 00"));
         assertEquals(date(2099, 12, 31), convert(calendar(LONG_DATE), "31 Dec 99"));
-        assertEquals(date(2099, 12, 31), convert(calendar("dd/MM/yy"), "31/12/99"));
         assertEquals(date(1950, 12, 31), convert(calendar(LONG_DATE), "31 Dec 1950"));
         assertEquals(date(1999, 12, 31), convert(calendar(LONG_DATE), "31 Dec 1999"));
+    }
+
+    @Test
+    void twoDigitYearPatternKeepsTheCenturyThatPrimeFacesPicks() {
+        PrimeFacesParser primeFaces = new PrimeFacesParser();
+        UICalendar calendar = calendar("dd MMM yy");
+        for (Date saved : new Date[]{date(1999, 12, 31), date(2026, 12, 31)}) {
+            String shown = converter.getAsString(null, calendar, saved);
+            assertEquals(saved, convert(calendar, shown), shown);
+            assertEquals(primeFaces.parse(calendar, shown), convert(calendar, shown), shown);
+        }
+        assertEquals(date(2050, 12, 31), convert(calendar(LONG_DATE), "31 Dec 50"));
+    }
+
+    @Test
+    void textAfterATwoDigitYearIsRefusedForTwoDigitYearPatterns() {
+        for (String text : new String[]{"31/12/20 26", "31/12/20-26", "31/12/26.", "31/12/00 x", "31/12/01 x",
+            "31/12/99 x"}) {
+            assertYearRefused("dd/MM/yy", text);
+        }
+        assertEquals(date(2026, 12, 31), convert(calendar("dd/MM/yy"), "31/12/2026 abc"));
+        assertEquals(new PrimeFacesParser().parse(calendar("dd/MM/yy"), "31/12/2026 abc"),
+                convert(calendar("dd/MM/yy"), "31/12/2026 abc"));
     }
 
     @Test
@@ -179,6 +203,9 @@ class PaymentDateConverterTest {
         assertEquals("yy-MM-dd HH:mm", PaymentDateConverter.withShortYear("yyyy-MM-dd HH:mm"));
         assertEquals("dd 'yyyy' yy", PaymentDateConverter.withShortYear("dd 'yyyy' yyyy"));
         assertEquals("yyyyMMdd", PaymentDateConverter.withShortYear("yyyyMMdd"));
+        assertTrue(PaymentDateConverter.hasLongYear(LONG_DATE));
+        assertFalse(PaymentDateConverter.hasLongYear("dd MMM yy"));
+        assertFalse(PaymentDateConverter.hasLongYear("dd 'yyyy' yy"));
     }
 
     @Test
