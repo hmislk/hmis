@@ -2,6 +2,7 @@ package com.divudi.core.entity;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -216,5 +217,147 @@ class PersonAgeSettersKeepBirthDateTest {
         p.fillDobFromAgeComponentsIfMissing();
 
         assertEquals(TODAYS[0].minusYears(years).minusMonths(months).minusDays(days), new LocalDate(p.getDob()));
+    }
+
+    @Test
+    void noBirthDateAndNoAgeWritesNothing() {
+        fixToday(TODAYS[0]);
+        for (Integer empty : new Integer[]{null, 0}) {
+            Person p = new Person();
+            p.setAgeYearsComponent(empty);
+            p.calDobFromAge();
+            p.setAgeMonthsComponent(empty);
+            p.calDobFromAge();
+            p.setAgeDaysComponent(empty);
+            p.calDobFromAge();
+            assertNull(p.getDob());
+        }
+    }
+
+    @Test
+    void correctedMonthsReplaceTheTypedMonths() {
+        for (LocalDate today : TODAYS) {
+            fixToday(today);
+            Person p = new Person();
+            p.setAgeMonthsComponent(14);
+            assertEquals(today.minusMonths(14), new LocalDate(p.getDob()));
+            // The other boxes are not drawn again, so the box must still show 14
+            assertEquals(14, (int) p.getAgeMonthsComponent());
+            assertEquals(0, (int) p.getAgeYearsComponent());
+
+            p.setAgeMonthsComponent(2);
+            assertEquals(today.minusMonths(2), new LocalDate(p.getDob()));
+
+            // Save sends the whole form
+            p.setAgeYearsComponent(null);
+            p.setAgeMonthsComponent(2);
+            p.setAgeDaysComponent(null);
+            assertEquals(today.minusMonths(2), new LocalDate(p.getDob()));
+        }
+    }
+
+    @Test
+    void emptiedBoxesKeepAStoredBirthDate() {
+        fixToday(TODAYS[0]);
+        LocalDate birth = new LocalDate(2000, 5, 15);
+        Person p = bornOn(birth);
+        p.setAgeMonthsComponent(null);
+        p.setAgeDaysComponent(null);
+        p.setAgeYearsComponent(26);
+        p.setAgeMonthsComponent(null);
+        p.setAgeDaysComponent(null);
+        p.calDobFromAge();
+        assertEquals(birth, new LocalDate(p.getDob()));
+    }
+
+    @Test
+    void typedAgeThatIsDeletedAgainGivesBackTheEarlierBirthDate() {
+        fixToday(TODAYS[0]);
+        LocalDate birth = new LocalDate(1996, 2, 29);
+        Person stored = bornOn(birth);
+        stored.setAgeYearsComponent(2);
+        stored.setAgeYearsComponent(null);
+        assertEquals(birth, new LocalDate(stored.getDob()));
+
+        Person noDate = new Person();
+        noDate.setAgeYearsComponent(5);
+        noDate.setAgeYearsComponent(null);
+        assertNull(noDate.getDob());
+    }
+
+    @Test
+    void zeroMonthsAndDaysStillGiveWholeYears() {
+        fixToday(TODAYS[0]);
+        Person p = bornOn(new LocalDate(2000, 5, 15));
+        p.setAgeMonthsComponent(0);
+        p.setAgeDaysComponent(0);
+        assertEquals(TODAYS[0].minusYears(26), new LocalDate(p.getDob()));
+    }
+
+    @Test
+    void aChosenBirthDateReplacesTheTypedAge() {
+        fixToday(TODAYS[0]);
+        Person p = new Person();
+        p.setAgeMonthsComponent(14);
+        p.setDob(new LocalDate(2000, 5, 15).toDate());
+        assertEquals(26, (int) p.getAgeYearsComponent());
+        assertEquals(7, (int) p.getAgeMonthsComponent());
+        p.setAgeMonthsComponent(null);
+        assertEquals(new LocalDate(2000, 5, 15), new LocalDate(p.getDob()));
+    }
+
+    @Test
+    void anAgeDeletedAfterASaveGivesBackTheSavedBirthDate() {
+        fixToday(TODAYS[0]);
+        Person p = bornOn(new LocalDate(2000, 5, 15));
+        p.setAgeYearsComponent(25);
+        p.endTypedAge();
+        p.setAgeYearsComponent(24);
+        p.setAgeYearsComponent(null);
+        assertEquals(new LocalDate(2001, 5, 15), new LocalDate(p.getDob()));
+    }
+
+    @Test
+    void aPhoneNumberTypedInAnAgeBoxGivesBackTheBirthDate() {
+        fixToday(TODAYS[0]);
+        LocalDate born = new LocalDate(2000, 5, 15);
+        for (int box = 0; box < 3; box++) {
+            Person p = bornOn(born);
+            Person noDate = new Person();
+            // The box sends each digit
+            for (int typed : new int[]{0, 7, 71, 711, 7110, 71100, 711000, 7110000, 71100000, 711000005}) {
+                setBox(p, box, typed);
+                setBox(noDate, box, typed);
+            }
+            assertEquals(born, new LocalDate(p.getDob()), "box " + box);
+            assertEquals(26, p.getAgeYearsComponent());
+            assertNull(noDate.getDob(), "box " + box);
+        }
+    }
+
+    @Test
+    void anAgeBoxTakesNoNumberBelowZeroOrAboveTheHighestAge() {
+        fixToday(TODAYS[0]);
+        LocalDate born = new LocalDate(2000, 5, 15);
+        for (int box = 0; box < 3; box++) {
+            for (int typed : new int[]{-1, 54901, Integer.MAX_VALUE, Integer.MIN_VALUE}) {
+                Person p = bornOn(born);
+                setBox(p, box, typed);
+                assertEquals(born, new LocalDate(p.getDob()), "box " + box + " number " + typed);
+            }
+        }
+        Person oldest = new Person();
+        oldest.setAgeYearsComponent(150);
+        assertEquals(new LocalDate(1876, 12, 28).toDate(), oldest.getDob());
+    }
+
+    private static void setBox(Person p, int box, int typed) {
+        if (box == 0) {
+            p.setAgeYearsComponent(typed);
+        } else if (box == 1) {
+            p.setAgeMonthsComponent(typed);
+        } else {
+            p.setAgeDaysComponent(typed);
+        }
     }
 }

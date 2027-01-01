@@ -51,21 +51,22 @@
                                 <p:outputLabel value="Age :"  class="form-label" />
                                 <div class="row">
                                     <div class="col-md-4">
+                                        <h:outputScript library="js" name="age-boxes.js" />
                                         <p:inputText autocomplete="off" id="year" placeholder="Years"
                                                      value="#{cc.attrs.patient.person.ageYearsComponent}" class="form-control" >
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                            <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                         </p:inputText>
                                     </div>
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="month" placeholder="months" class="form-control"
                                                      value="#{cc.attrs.patient.person.ageMonthsComponent}">
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                            <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                         </p:inputText>
                                     </div>
                                     <div class="col-md-4">
                                         <p:inputText autocomplete="off" id="day" placeholder="days"
                                                      value="#{cc.attrs.patient.person.ageDaysComponent}" class="form-control" >
-                                            <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                            <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                         </p:inputText>
                                     </div>
                                 </div>

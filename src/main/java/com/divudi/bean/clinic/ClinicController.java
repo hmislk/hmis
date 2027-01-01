@@ -8445,6 +8445,7 @@ public class ClinicController implements Serializable, ControllerWithPatientView
         } else {
             patientFacade.edit(patient);
         }
+        patient.getPerson().endTypedAge();
     }
 
     /**

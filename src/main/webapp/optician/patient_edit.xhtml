@@ -105,21 +105,22 @@
                                             <p:outputLabel value="Age:"  class="form-label" />
                                             <div class="row">
                                                 <div class="col-md-4">
+                                                    <h:outputScript library="js" name="age-boxes.js" />
                                                     <p:inputText autocomplete="off" id="year" placeholder="Years"
                                                                  value="#{patientController.current.person.ageYearsComponent}" class="form-control" >
-                                                        <p:ajax event="keyup" process="@this" update="calNewPtDob" />
+                                                        <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                                     </p:inputText>
                                                 </div>
                                                 <div class="col-md-4">
                                                     <p:inputText autocomplete="off" id="month" placeholder="months" class="form-control" 
                                                                  value="#{patientController.current.person.ageMonthsComponent}">
-                                                        <f:ajax event="blur" execute="@this" render="calNewPtDob"/>
+                                                        <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                                     </p:inputText>
                                                 </div>
                                                 <div class="col-md-4">
                                                     <p:inputText autocomplete="off" id="day" placeholder="days"
                                                                  value="#{patientController.current.person.ageDaysComponent}" class="form-control" >
-                                                        <f:ajax event="blur" execute="@this" render="calNewPtDob" />
+                                                        <p:ajax event="input" process="@this" update="calNewPtDob" onstart="ageBoxSends(cfg)" />
                                                     </p:inputText> 
                                                 </div>
                                             </div>
@@ -130,6 +131,7 @@
                                                         pattern="#{sessionController.applicationPreference.longDateFormat}" style="border: none; padding: 0px;" 
                                                         maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control" >
                                                 <p:ajax event="dateSelect" process="calNewPtDob" update="year month day" />
+                                                <p:ajax event="change" process="@this" update="year month day" />
                                             </p:calendar>
                                         </div>
                                     </div>

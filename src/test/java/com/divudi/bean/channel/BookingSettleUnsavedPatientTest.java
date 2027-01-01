@@ -3,6 +3,10 @@ package com.divudi.bean.channel;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BilledBill;
 import com.divudi.core.entity.Patient;
+import com.divudi.core.entity.Person;
+import com.divudi.core.facade.PatientFacade;
+import com.divudi.core.facade.PersonFacade;
+import java.util.Date;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -62,6 +66,30 @@ class BookingSettleUnsavedPatientTest {
         saved.setId(9L);
         saved.setPerson(new com.divudi.core.entity.Person());
         assertNull(BookingControllerViewScope.newPatientErrorForChange(saved));
+    }
+
+    @Test
+    void afterASaveAnEmptiedAgeBoxKeepsTheSavedBirthDate() {
+        BookingControllerViewScope booking = new BookingControllerViewScope();
+        booking.setPersonFacade(new PersonFacade() {
+            @Override
+            public void edit(Person entity) {
+            }
+        });
+        booking.setPatientFacade(new PatientFacade() {
+            @Override
+            public void edit(Patient entity) {
+            }
+        });
+        Patient page = new Patient();
+        page.setId(9L);
+        page.setPerson(new Person());
+        page.getPerson().setId(10L);
+        page.getPerson().setAgeYearsComponent(30);
+        Date savedDob = page.getPerson().getDob();
+        booking.saveSelected(page);
+        page.getPerson().setAgeYearsComponent(null);
+        assertEquals(savedDob, page.getPerson().getDob());
     }
 
     @Test
