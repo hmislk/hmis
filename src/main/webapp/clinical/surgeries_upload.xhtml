@@ -10,15 +10,10 @@
                 xmlns:p="http://primefaces.org/ui">
     <ui:define name="item">
 
-        <h:form >
-
-
-        </h:form>
-
         <div class="container-fluid" >
             <div class="card" >
                 <div class="card-header" >
-                    <h2>Upload surgeries</h2>
+                    <h:outputText value="Upload surgeries" styleClass="fw-bold"/>
                 </div>
                 <div class="card-body" >
                     <h:form enctype="multipart/form-data">
@@ -28,6 +23,8 @@
                         <p:commandButton 
                             icon="fa fa-upload"
                             value="Upload"
+                            styleClass="ui-button-success"
+                            title="Check the sheet and save the surgeries"
                             action="#{dataUploadController.uploadSurgeries()}"
                             ajax="false"/>
 
@@ -46,7 +43,7 @@
                         </h:panelGroup>
                     </h:form>
 
-                    <table class="table">
+                    <table class="table table-sm mt-3">
                         <thead>
                             <tr>
                                 <th>Column</th>
@@ -97,42 +94,40 @@
             </div>
         </div>
 
-        <div class="row" >
+        <div class="row mt-3" >
             <div class="col-6" >
-                <h1>Uploaded Items</h1>
-                <p:dataTable id="tbl" value="#{dataUploadController.surgeries}" var="item" >
-                    <p:column >
-                        #{item.name}
+                <p:dataTable id="tbl" value="#{dataUploadController.surgeries}" var="item" styleClass="p-datatable-sm" >
+                    <f:facet name="header">
+                        <h:outputText value="Uploaded Items"/>
+                    </f:facet>
+                    <p:column headerText="Name">
+                        <h:outputText value="#{item.name}"/>
                     </p:column>
-                    <p:column >
-                        #{item.institution.name}
+                    <p:column headerText="Institution">
+                        <h:outputText value="#{item.institution.name}"/>
                     </p:column>
-                    <p:column >
-                        #{item.department.name}
+                    <p:column headerText="Department">
+                        <h:outputText value="#{item.department.name}"/>
                     </p:column>
-                    <p:column >
-                        
-                        #{item.total}
+                    <p:column headerText="Total">
+                        <h:outputText value="#{item.total}"/>
                     </p:column>
-
                 </p:dataTable>
             </div>
             <div class="col-6" >
-                <h1>Skipped Items</h1>
-                <p:dataTable id="tbl2" value="#{dataUploadController.surgeriesToSkiped}" var="item" >
-                    <p:column >
-                        #{item.name}
+                <p:dataTable id="tbl2" value="#{dataUploadController.surgeriesToSkiped}" var="item" styleClass="p-datatable-sm" >
+                    <f:facet name="header">
+                        <h:outputText value="Skipped Items"/>
+                    </f:facet>
+                    <p:column headerText="Name">
+                        <h:outputText value="#{item.name}"/>
                     </p:column>
-                    <p:column >
-                        #{item.total}
+                    <p:column headerText="Total">
+                        <h:outputText value="#{item.total}"/>
                     </p:column>
-
                 </p:dataTable>
             </div>
         </div>
-
-
-
 
     </ui:define>
 </ui:composition>
