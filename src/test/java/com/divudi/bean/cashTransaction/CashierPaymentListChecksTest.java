@@ -2,6 +2,7 @@ package com.divudi.bean.cashTransaction;
 
 import com.divudi.bean.RecordingFacesContext;
 import com.divudi.bean.common.BillController;
+import com.divudi.bean.common.IouBillController;
 import com.divudi.bean.common.SessionController;
 import com.divudi.core.data.BillType;
 import com.divudi.core.data.BillTypeAtomic;
@@ -11,6 +12,7 @@ import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.WebUser;
+import com.divudi.core.entity.cashTransaction.DenominationTransaction;
 import com.divudi.ejb.BillNumberGenerator;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -23,12 +25,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * Record Income and Record Expenses need a payment to settle (#27584). A cheque
- * row needs a cheque date (#27585).
+ * row needs a cheque date (#27585). Remove takes the selected row (#27589).
  */
 class CashierPaymentListChecksTest {
 
@@ -213,6 +216,90 @@ class CashierPaymentListChecksTest {
                 () -> controller.addPaymentToShiftEndFundBill());
         assertChequeRefused(BillType.WithdrawalFundBill, null,
                 () -> controller.addPaymentToWithdrawalFundBill());
+    }
+
+    @Test
+    void removeTakesTheSelectedRowOfTwoNewRows() {
+        for (int selected = 0; selected < 2; selected++) {
+            newBill(BillType.SUPPLEMENTARY_INCOME, BillTypeAtomic.SUPPLEMENTARY_INCOME);
+            List<Payment> rows = controller.getCurrentBillPayments();
+            rows.add(payment(PaymentMethod.Cash, 100));
+            rows.add(payment(PaymentMethod.Card, 200));
+            Payment kept = rows.get(1 - selected);
+            controller.setRemovingPayment(rows.get(selected));
+
+            controller.removePayment();
+
+            assertEquals(1, rows.size());
+            assertSame(kept, rows.get(0));
+            assertEquals(kept.getPaidValue(), controller.getCurrentBill().getTotal());
+            assertEquals(kept.getPaidValue(), controller.getCurrentBill().getNetTotal());
+        }
+    }
+
+    @Test
+    void removeMovesTheShiftStartDenominationsToARowWhichStays() {
+        newBill(BillType.ShiftStartFundBill, null);
+        List<Payment> rows = controller.getCurrentBillPayments();
+        Payment first = payment(PaymentMethod.Cash, 100);
+        Payment last = payment(PaymentMethod.Cash, 200);
+        rows.add(first);
+        rows.add(last);
+        DenominationTransaction denomination = new DenominationTransaction();
+        denomination.setPayment(last);
+        controller.setDenominationTransactions(new ArrayList<>(Arrays.asList(denomination)));
+
+        controller.setRemovingPayment(last);
+        controller.removePayment();
+        assertSame(first, denomination.getPayment());
+
+        controller.setRemovingPayment(first);
+        controller.removePayment();
+        assertNull(denomination.getPayment());
+    }
+
+    @Test
+    void removeFromTheDepositTakesTheSelectedRowAndGivesBackItsOriginal() {
+        for (int selected = 0; selected < 2; selected++) {
+            newBill(BillType.DepositFundBill, BillTypeAtomic.FUND_DEPOSIT_BILL);
+            List<Payment> available = new ArrayList<>();
+            controller.setDepositableNonCashPayments(available);
+            List<Payment> rows = controller.getCurrentBillPayments();
+            for (double value : new double[]{100, 200}) {
+                Payment row = payment(PaymentMethod.Cheque, value);
+                row.setReferancePayment(payment(PaymentMethod.Cheque, value));
+                rows.add(row);
+            }
+            Payment removed = rows.get(selected);
+            Payment kept = rows.get(1 - selected);
+
+            controller.removeNonCashPaymentFromDepositBill(removed);
+
+            assertEquals(1, rows.size());
+            assertSame(kept, rows.get(0));
+            assertEquals(1, available.size());
+            assertSame(removed.getReferancePayment(), available.get(0));
+            assertEquals(kept.getPaidValue(), controller.getCurrentBill().getTotal());
+        }
+    }
+
+    @Test
+    void removeFromTheIouSettlementTakesTheSelectedRow() {
+        for (int selected = 0; selected < 2; selected++) {
+            IouBillController iou = new IouBillController();
+            iou.setSettlingIuos(new ArrayList<>(Arrays.asList(payment(PaymentMethod.IOU, 300))));
+            List<Payment> rows = iou.getPaymentsForsettlingIuos();
+            rows.add(payment(PaymentMethod.Cash, 100));
+            rows.add(payment(PaymentMethod.Cash, 200));
+            Payment kept = rows.get(1 - selected);
+            iou.setRemovingPayment(rows.get(selected));
+
+            iou.removePayment();
+
+            assertEquals(1, rows.size());
+            assertSame(kept, rows.get(0));
+            assertEquals(kept.getPaidValue(), iou.getCurrent().getTotal());
+        }
     }
 
     private void assertChequeRefused(BillType billType, BillTypeAtomic billTypeAtomic, Runnable add) {
