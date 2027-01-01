@@ -52,6 +52,9 @@ public class FormApiService {
         List<DesignComponent> forms = designComponentFacade.findByJpql(jpql, params);
         List<FormTemplateDto> result = new ArrayList<>();
         for (DesignComponent dc : forms) {
+            if (isRestrictedForm(dc)) {
+                continue;
+            }
             int fieldCount = countFields(dc);
             result.add(toTemplateDto(dc, fieldCount));
         }
@@ -336,6 +339,9 @@ public class FormApiService {
         List<PatientFormEntry> entries = patientFormEntryFacade.findByJpql(jpql, params);
         List<FormEntryDto> result = new ArrayList<>();
         for (PatientFormEntry e : entries) {
+            if (isRestrictedForm(e.getDesignComponent())) {
+                continue;
+            }
             result.add(toEntryDto(e));
         }
         return result;
@@ -343,7 +349,7 @@ public class FormApiService {
 
     public List<FormValueDto> listValuesForEntry(Long entryId) {
         PatientFormEntry entry = patientFormEntryFacade.find(entryId);
-        if (entry == null || entry.isRetired()) {
+        if (entry == null || entry.isRetired() || isRestrictedForm(entry.getDesignComponent())) {
             throw new FormApiException("Entry not found: " + entryId);
         }
         String jpql = "SELECT cc FROM CaptureComponent cc WHERE cc.retired = false AND cc.patientFormEntry = :entry ORDER BY cc.id";
@@ -360,6 +366,12 @@ public class FormApiService {
     // -------------------------------------------------------------------------
     // Private helpers
     // -------------------------------------------------------------------------
+
+    // Restricted clinic forms (#27576) are not given out by this API
+    private static boolean isRestrictedForm(DesignComponent form) {
+        return form != null && (form.isRestricted()
+                || (form.getParent() != null && form.getParent().isRestricted()));
+    }
 
     private int countFields(DesignComponent form) {
         String jpql = "SELECT COUNT(d) FROM DesignComponent d WHERE d.retired = false AND d.dataEntryForm = :form";

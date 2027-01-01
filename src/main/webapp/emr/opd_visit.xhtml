@@ -74,6 +74,15 @@
                                     <f:setPropertyActionListener target="#{letterController.patientEncounter}" value="${patientEncounterController.current}" />
                                 </p:commandButton>
                                 <p:commandButton
+                                    id="btnVisitForms"
+                                    value="Forms"
+                                    title="Clinical forms of this visit"
+                                    icon="fa fa-file-medical"
+                                    class="ui-button-info ui-button-outlined"
+                                    ajax="false"
+                                    rendered="#{webUserController.hasPrivilege('ClinicalFormFill') and patientEncounterController.current.id ne null}"
+                                    action="#{clinicalFormController.navigateToVisitForms(patientEncounterController.current)}"/>
+                                <p:commandButton
                                     value="Search"
                                     title="Patient Search"
                                     icon="fas fa-search"
