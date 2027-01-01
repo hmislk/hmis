@@ -2706,8 +2706,14 @@ public class PatientEncounterController implements Serializable {
     public List<PatientEncounter> fillPatientEncounters(Patient patient, Integer count) {
         Map m = new HashMap();
         m.put("p", patient);
+        m.put("child", PatientEncounterType.ClinicVisit);
+        // The child visits of the clinical forms are opened from their parent visit. They are left out
+        // here, before the count is applied. Other encounters with a parent, such as the admission of
+        // a baby, stay in the list. An old encounter can have no type.
         String sql;
-        sql = "Select e from PatientEncounter e where e.patient=:p order by e.id desc";
+        sql = "Select e from PatientEncounter e where e.patient=:p"
+                + " and (e.parentEncounter is null or e.patientEncounterType is null or e.patientEncounterType<>:child)"
+                + " order by e.id desc";
         if (count != null) {
             return getFacade().findByJpql(sql, m, count);
         } else {
