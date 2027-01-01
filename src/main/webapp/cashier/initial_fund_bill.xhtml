@@ -13,20 +13,26 @@
                 <h:form>
                     <p:panel > 
                         <f:facet name="header">
-                            <i class="fa fa-money-bill-wave mt-2"/>
-                            <p:outputLabel value="Start Shift" class="mx-2 mt-2"></p:outputLabel>
-                            <p:commandButton 
-                                icon="pi pi-play"
-                                class="ui-button-success"
-                                value="Start Shift" 
-                                style="float: right"
-                                ajax="false" 
-                                action="#{financialTransactionController.settleInitialFundBill()}" >
-                            </p:commandButton>
-                            <h:panelGroup style="float: right;" class="mx-3" rendered="#{configOptionApplicationController.getBooleanValueByKey('Allow Comment for Shift Start', true)}" >
-                                <p:outputLabel value="Comment" class="mx-2"></p:outputLabel>
-                                <p:inputText value="#{financialTransactionController.currentBill.comments}" ></p:inputText>
-                            </h:panelGroup>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i class="fa fa-money-bill-wave"/>
+                                    <p:outputLabel value="Start Shift"></p:outputLabel>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:panelGroup styleClass="d-flex align-items-center gap-2" layout="block" rendered="#{configOptionApplicationController.getBooleanValueByKey('Allow Comment for Shift Start', true)}" >
+                                        <p:outputLabel value="Comment"></p:outputLabel>
+                                        <p:inputText value="#{financialTransactionController.currentBill.comments}" ></p:inputText>
+                                    </h:panelGroup>
+                                    <p:commandButton
+                                        icon="fas fa-play"
+                                        class="ui-button-success"
+                                        value="Start Shift"
+                                        style="min-width:120px"
+                                        ajax="false"
+                                        action="#{financialTransactionController.settleInitialFundBill()}" >
+                                    </p:commandButton>
+                                </div>
+                            </div>
                         </f:facet>
 
                         <div class="row">
@@ -59,7 +65,7 @@
                                             icon="fa fa-plus"
                                             class="ui-button-success"
                                             process="btnAdd cmdPayment paymentDetails"
-                                            update="tblPayments totals cmdPayment paymentDetails "
+                                            update="tblPayments totals cmdPayment paymentDetails :growl"
                                             action="#{financialTransactionController.addPaymentToInitialFundBill()}" >
                                         </p:commandButton>
                                     </f:facet>
@@ -100,7 +106,7 @@
                                                                 <p:ajax process="@this" ></p:ajax>
                                                             </p:selectOneMenu>
 
-                                                            <p:calendar class="mx-2" value="#{financialTransactionController.currentPayment.chequeDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" id="ChequeDate">                            
+                                                            <p:calendar class="mx-2" value="#{financialTransactionController.currentPayment.chequeDate}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}" id="ChequeDate">                            
                                                                 <p:ajax process="@this" ></p:ajax>
                                                             </p:calendar>
                                                         </div>
@@ -122,7 +128,7 @@
                                                                 </p:inputText>
                                                             </div> 
                                                             <div class="col-md-7">
-                                                                <p:dataTable   
+                                                                <p:dataTable styleClass="p-datatable-sm"   
                                                                     value="#{financialTransactionController.denominationTransactions}" 
                                                                     var="deno" 
                                                                     rendered="#{configOptionApplicationController.getBooleanValueByKey('Allow to Denomination for shift Starting Process',false)}" >
@@ -159,7 +165,7 @@
                                                                 <p:commandButton 
                                                                     value="Update" 
                                                                     class="mt-2 ui-button-info" 
-                                                                    icon="pi pi-refresh" 
+                                                                    icon="fas fa-sync" 
                                                                     style="float: right;"
                                                                     rendered="#{configOptionApplicationController.getBooleanValueByKey('Allow to Denomination for shift Starting Process',false)}"
                                                                     process="@this"
@@ -216,7 +222,7 @@
                                 </h:panelGroup>
                             </f:facet>
 
-                            <p:dataTable id="tblPayments" value="#{financialTransactionController.currentBillPayments}" var="bp" >
+                            <p:dataTable styleClass="p-datatable-sm" id="tblPayments" value="#{financialTransactionController.currentBillPayments}" var="bp" >
                                 <p:column headerText="Payment Method" width="20%">
                                     <h:outputText value="#{bp.paymentMethod}" ></h:outputText>
                                 </p:column>

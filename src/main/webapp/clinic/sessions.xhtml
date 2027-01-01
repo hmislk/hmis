@@ -654,7 +654,7 @@
                                                             <p:outputLabel id="lblChequeDate" value="Cheque Date" />
                                                         </p:column>
                                                         <p:column>
-                                                            <p:calendar class="mx-2" size="38" id="ChequeDate" value="#{clinicController.paymentMethodData.cheque.date}" pattern="dd MMMM yyyy" />
+                                                            <p:calendar class="mx-2" size="38" id="ChequeDate" value="#{clinicController.paymentMethodData.cheque.date}" converter="paymentDateConverter" pattern="dd MMMM yyyy" />
                                                         </p:column>
                                                     </p:row>
                                                 </p:panelGrid>
@@ -718,7 +718,7 @@
                                                             <p:outputLabel id="slipLblDate" value="Slip Date" />
                                                         </p:column>
                                                         <p:column>
-                                                            <p:datePicker class="w-100" showTime="true" showButtonBar="true" timeInput="true" id="date" value="#{clinicController.paymentMethodData.slip.date}" pattern="dd MMMM yyyy" />
+                                                            <p:calendar class="w-100" showButtonPanel="true" id="date" value="#{clinicController.paymentMethodData.slip.date}" converter="paymentDateConverter" pattern="dd MMMM yyyy" />
                                                         </p:column>
                                                     </p:row>
                                                 </p:panelGrid>
