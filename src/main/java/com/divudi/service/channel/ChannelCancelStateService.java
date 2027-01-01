@@ -39,6 +39,25 @@ public class ChannelCancelStateService {
      * @return the message to show, or null when the cancel may go on
      */
     public String refusal(BillSession onPage, boolean withPaidSession) {
+        String closed = closedRefusal(onPage, withPaidSession);
+        if (closed != null) {
+            return closed;
+        }
+        return channelService.isDoctorPaidForCancel(onPage) ? DOCTOR_PAID_MESSAGE : null;
+    }
+
+    /**
+     * Call it under the lock of the booking, before the first write of a refund. The same checks as for
+     * a cancel, without the doctor payment: a refund has no such rule.
+     *
+     * @return the message to show, or null when the refund may go on
+     */
+    public String refundRefusal(BillSession onPage, boolean withPaidSession) {
+        return closedRefusal(onPage, withPaidSession);
+    }
+
+    /** The saved booking is cancelled, refunded, moved or changed since the page was opened. */
+    private String closedRefusal(BillSession onPage, boolean withPaidSession) {
         Bill pageBill = onPage.getBill();
         Object[] booking = row("select b.cancelled, b.refunded, pb.id, pb.cancelled, pb.refunded"
                 + " from Bill b left join b.paidBill pb where b.id = :id", pageBill.getId());
@@ -72,7 +91,7 @@ public class ChannelCancelStateService {
         if (session[2] != null) {
             return ChannelRescheduleRules.RESCHEDULED_AWAY_MESSAGE;
         }
-        return channelService.isDoctorPaidForCancel(onPage) ? DOCTOR_PAID_MESSAGE : null;
+        return null;
     }
 
     /**

@@ -4134,6 +4134,22 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
     }
 
+    /**
+     * Runs the writes of a refund under the lock of the booking, the one that Settle and Cancel hold.
+     * The saved booking is checked first; when it cannot be refunded, the message is shown and nothing is written.
+     */
+    private boolean refundUnderLock(BillSession selected, boolean withPaidSession, Runnable writes) {
+        synchronized (settleLock(selected.getBill().getId())) {
+            String refusal = channelCancelStateService.refundRefusal(selected, withPaidSession);
+            if (refusal != null) {
+                JsfUtil.addErrorMessage(refusal);
+                return false;
+            }
+            writes.run();
+            return true;
+        }
+    }
+
     private boolean errorCheckCancelling() {
         if (getBillSession() == null) {
             return true;
@@ -9488,7 +9504,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
 
-        refund(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession().getBill().getBillFees(), getBillSession());
+        BillSession selected = getBillSession();
+        if (!refundUnderLock(selected, false, () -> refund(selected.getBill(), selected.getBillItem(), selected.getBill().getBillFees(), selected))) {
+            return;
+        }
         commentR = null;
     }
 
@@ -9519,7 +9538,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
             return;
         }
 
-        refund(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession().getBill().getBillFees(), getBillSession());
+        BillSession selected = getBillSession();
+        if (!refundUnderLock(selected, false, () -> refund(selected.getBill(), selected.getBillItem(), selected.getBill().getBillFees(), selected))) {
+            return;
+        }
 
         refundPaymentMethod = null;
         commentR = null;
@@ -9607,7 +9629,10 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
         }
 
         //refund1(getBillSession().getPaidBillSession().getBill(), getBillSession().getPaidBillSession().getBillItem(), getBillSession().getBill().getBillFees(), getBillSession().getPaidBillSession());
-        refund(getBillSession().getBill(), getBillSession().getBillItem(), getBillSession().getBill().getBillFees(), getBillSession());
+        BillSession selected = getBillSession();
+        if (!refundUnderLock(selected, true, () -> refund(selected.getBill(), selected.getBillItem(), selected.getBill().getBillFees(), selected))) {
+            return;
+        }
         commentR = null;
 //        bookingController.fillBillSessions();
     }
