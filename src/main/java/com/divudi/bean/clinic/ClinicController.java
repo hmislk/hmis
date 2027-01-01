@@ -8002,7 +8002,15 @@ public class ClinicController implements Serializable, ControllerWithPatientView
     }
 
     public void calculateSelectedBillSessionTotal() {
-        PaymentSchemeDiscount paymentSchemeDiscount = priceMatrixController.fetchChannellingMemberShipDiscount(paymentMethod, paymentScheme, getSelectedSessionInstance().getOriginatingSession().getCategory());
+        SessionInstance session = getSelectedSessionInstance();
+        if (session == null || session.getOriginatingSession() == null) {
+            // The payment method can change before a session is selected.
+            feeTotalForSelectedBill = 0.0;
+            feeDiscountForSelectedBill = 0.0;
+            feeNetTotalForSelectedBill = 0.0;
+            return;
+        }
+        PaymentSchemeDiscount paymentSchemeDiscount = priceMatrixController.fetchChannellingMemberShipDiscount(paymentMethod, paymentScheme, session.getOriginatingSession().getCategory());
         feeTotalForSelectedBill = 0.0;
         feeDiscountForSelectedBill = 0.0;
         feeNetTotalForSelectedBill = 0.0;
