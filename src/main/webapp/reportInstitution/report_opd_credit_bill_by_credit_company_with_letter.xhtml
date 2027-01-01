@@ -14,50 +14,46 @@
         <h:form >
 
             <p:panel>
-                <f:facet name="header" >
-                    <p:outputLabel value="Report By Bill (With Letter)"/> 
-                    <br />
-                    </f:facet>
-                
-                    <h:panelGrid columns="2" class="my-2" >
+                <f:facet name="header">
+                    <h:outputText value="Report By Bill (With Letter)"/>
+                </f:facet>
 
-                        <h:outputLabel value="From Date"/>
-                        <p:calendar class="w-100 mx-4" inputStyleClass="w-100" id="frmDate" value="#{creditSummeryController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  >
-                        </p:calendar>
+                <h:panelGrid columns="8" styleClass="w-100 form-grid">
+                    <p:outputLabel value="From Date" for="frmDate"/>
+                    <p:calendar styleClass="w-100" inputStyleClass="w-100" id="frmDate" value="#{creditSummeryController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                    <p:spacer width="20"/>
+                    <p:outputLabel value="To Date" for="toDate"/>
+                    <p:calendar styleClass="w-100" inputStyleClass="w-100" id="toDate" value="#{creditSummeryController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                    <p:spacer width="20"/>
+                    <p:outputLabel value="Credit Company" for="creditCom"/>
+                    <p:autoComplete styleClass="w-100" inputStyleClass="w-100" id="creditCom" forceSelection="true" value="#{creditSummeryController.institution}"
+                                    completeMethod="#{creditCompanyController.completeCredit}" var="ix" itemLabel="#{ix.name}" itemValue="#{ix}" size="30"/>
 
-                        <h:outputLabel value="To Date"/>
-                        <p:calendar class="w-100 mx-4" inputStyleClass="w-100 my-1" id="toDate" value="#{creditSummeryController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  >
-                        </p:calendar>
-                        <h:outputLabel value="Credit Company"/>
-                        <p:autoComplete class="w-100 mx-4" inputStyleClass="w-100" id="creditCom" forceSelection="true" value="#{creditSummeryController.institution}" 
-                                        completeMethod="#{creditCompanyController.completeCredit}" var="ix" itemLabel="#{ix.name}" itemValue="#{ix}" size="30"  style="width: 400px;">
+                    <p:outputLabel value="VAT Reg. No" for="vatRegNo"/>
+                    <p:inputText styleClass="w-100" id="vatRegNo" value="#{creditSummeryController.vatRegNo}" autocomplete="off"/>
+                    <p:spacer width="20"/>
+                    <p:outputLabel value="Invoice No" for="invoiceNo"/>
+                    <p:inputText styleClass="w-100" id="invoiceNo" value="#{creditSummeryController.invoceNo}" autocomplete="off"/>
+                    <p:spacer width="20"/>
+                    <p:outputLabel value="With Footer" for="withFooter"/>
+                    <p:selectBooleanCheckbox id="withFooter" value="#{creditSummeryController.withFooter}"/>
+                </h:panelGrid>
 
-                        </p:autoComplete>
-                        <h:outputLabel value="VAT Reg. No"/>
-                        <p:inputText class="w-100 mx-4 my-1" value="#{creditSummeryController.vatRegNo}" autocomplete="off" />
-                        <h:outputLabel value="Invoice No"/>
-                        <p:inputText class="w-100 mx-4" value="#{creditSummeryController.invoceNo}" autocomplete="off" />
-                        <h:outputLabel value="With Footer"/>
-                        <p:selectBooleanCheckbox class="w-100 mx-4 my-1" value="#{creditSummeryController.withFooter}" />
-                    </h:panelGrid>
-                <h:panelGrid columns="5" class="my-2" >
-                        <p:commandButton class="ui-button-warning" icon="fas fa-cogs" id="btnRefresh" value="Process" ajax="false"   action="#{creditSummeryController.createCreditDueTable}" />
-                        <p:defaultCommand target="btnRefresh"/>
+                <div class="d-flex flex-wrap">
+                    <p:commandButton styleClass="ui-button-success m-1" icon="fas fa-cogs" id="btnRefresh" value="Process" ajax="false" action="#{creditSummeryController.createCreditDueTable}"/>
+                    <p:defaultCommand target="btnRefresh"/>
 
-                        <p:commandButton class="ui-button-info mx-2" icon="fas fa-print" ajax="false" value="Print" >
-                            <p:printer target="panelPrint" />
-                        </p:commandButton>
-                        <p:commandButton class="ui-button-success" icon="fas fa-file-excel" actionListener="#{creditSummeryController.createCreditDueTable}" ajax="false" value="Excel" >
-                            <p:dataExporter type="xlsx" target="safrin" fileName="credit_dep_by_bill"  />
-                        </p:commandButton>
-
-                    </h:panelGrid>
-                
-
-            </p:panel>    
+                    <p:commandButton styleClass="ui-button-info m-1" icon="fas fa-file-excel" actionListener="#{creditSummeryController.createCreditDueTable}" ajax="false" value="Excel">
+                        <p:dataExporter type="xlsx" target="safrin" fileName="credit_dep_by_bill"/>
+                    </p:commandButton>
+                    <p:commandButton styleClass="ui-button-warning m-1" icon="fas fa-print" ajax="false" value="Print">
+                        <p:printer target="panelPrint"/>
+                    </p:commandButton>
+                </div>
+            </p:panel>
             <p:panel id="panelPrint" styleClass="noBorder summeryBorder">
 
-                <p:dataTable id="safrin" value="#{creditSummeryController.creditBills}" var="b" >  
+                <p:dataTable id="safrin" value="#{creditSummeryController.creditBills}" var="b" styleClass="p-datatable-sm">
                     <f:facet name="header">
                         <h:outputLabel value="#{creditSummeryController.institution.name}" style="white-space: pre-line"/>
                         <h:outputLabel value="&emsp; Report By Bill"/>
@@ -140,21 +136,23 @@
 
             </p:panel>
 
-            <p:panel >
-                <p:commandButton class="ui-button-info" icon="fas fa-print" value="Print" ajax="false" action="#">
-                    <p:printer target="gpBillPreviewPaysheet" ></p:printer>
-                </p:commandButton>
-                <p:commandButton class="ui-button-info mx-2" icon="fas fa-print" value="Print(Tax Invoice)" ajax="false" action="#">
-                    <p:printer target="gpBillPreviewPaysheet2" ></p:printer>
-                </p:commandButton>
-                <p:panel   id="gpBillPreviewPaysheet"  styleClass="noBorder summeryBorder">
-                    <cre:credit_letter bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
+            <h:panelGroup layout="block" rendered="#{not empty creditSummeryController.creditBills}">
+                <p:panel >
+                    <p:commandButton styleClass="ui-button-warning" icon="fas fa-print" value="Print" ajax="false" action="#">
+                        <p:printer target="gpBillPreviewPaysheet" ></p:printer>
+                    </p:commandButton>
+                    <p:commandButton styleClass="ui-button-warning mx-2" icon="fas fa-print" value="Print(Tax Invoice)" ajax="false" action="#">
+                        <p:printer target="gpBillPreviewPaysheet2" ></p:printer>
+                    </p:commandButton>
+                    <p:panel   id="gpBillPreviewPaysheet"  styleClass="noBorder summeryBorder">
+                        <cre:credit_letter bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
+                    </p:panel>
+                    <p:spacer height="550" />
+                    <p:panel   id="gpBillPreviewPaysheet2"  styleClass="noBorder summeryBorder">
+                        <cre:credit_letter_vat_invoice bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
+                    </p:panel>
                 </p:panel>
-                <p:spacer height="550" />
-                <p:panel   id="gpBillPreviewPaysheet2"  styleClass="noBorder summeryBorder">
-                    <cre:credit_letter_vat_invoice bills="#{creditSummeryController.creditBills}" con="#{creditSummeryController}"/>
-                </p:panel>
-            </p:panel>
+            </h:panelGroup>
         </h:form>
     </ui:define>
 

@@ -17,71 +17,71 @@
 
                     <p:panel header="Dischrge Book" >
 
-                        <h:panelGrid columns="2" >
-
-                            <h:outputLabel value="From" ></h:outputLabel>
-                            <p:calendar value="#{inwardReportController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  ></p:calendar>
-                            <h:outputLabel value="To" ></h:outputLabel>
-                            <p:calendar value="#{inwardReportController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"  ></p:calendar>
-
-                            <h:outputLabel value="Date Basis" />
-                            <p:selectOneMenu value="#{inwardReportController.dateBasis}">
+                        <h:panelGrid columns="8" styleClass="w-100 form-grid">
+                            <p:outputLabel value="From" for="fromDate"/>
+                            <p:calendar id="fromDate" styleClass="w-100" inputStyleClass="w-100" value="#{inwardReportController.fromDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                            <p:spacer width="20"/>
+                            <p:outputLabel value="To" for="toDate"/>
+                            <p:calendar id="toDate" styleClass="w-100" inputStyleClass="w-100" value="#{inwardReportController.toDate}" pattern="#{sessionController.applicationPreference.longDateTimeFormat}"/>
+                            <p:spacer width="20"/>
+                            <p:outputLabel value="Date Basis" for="dateBasis"/>
+                            <p:selectOneMenu id="dateBasis" styleClass="w-100" value="#{inwardReportController.dateBasis}">
                                 <f:selectItem itemValue="dischargeDate" itemLabel="Discharge Date" />
                                 <f:selectItem itemValue="admissionDate" itemLabel="Admission Date" />
                             </p:selectOneMenu>
 
-                            <p:outputLabel value="Admission Type"/>
-                            <p:selectOneMenu value="#{inwardReportController.admissionType}">
+                            <p:outputLabel value="Admission Type" for="admissionType"/>
+                            <p:selectOneMenu id="admissionType" styleClass="w-100" value="#{inwardReportController.admissionType}">
                                 <f:selectItem itemLabel="All Admission Type"/>
                                 <f:selectItems  value="#{inwardReportController.admissionty}" var="myItem" 
                                                 itemValue="#{myItem}" itemLabel="#{myItem.name}"></f:selectItems>
                             </p:selectOneMenu>
-
-                            <h:outputLabel value="BHT Type : " ></h:outputLabel>
-                            <p:selectOneMenu   id="cmbBhtType" value="#{inwardReportController.paymentMethod}"  >
-                                <f:selectItem itemLabel="All BHT Types" />                           
+                            <p:spacer width="20"/>
+                            <p:outputLabel value="BHT Type" for="cmbBhtType"/>
+                            <p:selectOneMenu id="cmbBhtType" styleClass="w-100" value="#{inwardReportController.paymentMethod}">
+                                <f:selectItem itemLabel="All BHT Types" />
                                 <f:selectItems value="#{enumController.paymentMethodForAdmission}" />
                             </p:selectOneMenu>
-
-
-                            <h:outputLabel value="Company Name : " style="min-width: 100px;"  />  
-                            <p:autoComplete id="acCreditCompany" forceSelection="true" style="text-align: right;"
-                                            value="#{inwardReportController.institution}"  
-                                            completeMethod="#{creditCompanyController.completeCredit}" 
-                                            var="ix" itemLabel="#{ix.name}" 
-                                            itemValue="#{ix}" size="30" >  
+                            <p:spacer width="20"/>
+                            <p:outputLabel value="Company Name" for="acCreditCompany"/>
+                            <p:autoComplete id="acCreditCompany" styleClass="w-100" inputStyleClass="w-100" forceSelection="true"
+                                            value="#{inwardReportController.institution}"
+                                            completeMethod="#{creditCompanyController.completeCredit}"
+                                            var="ix" itemLabel="#{ix.name}"
+                                            itemValue="#{ix}" size="30">
                                 <f:ajax event="itemSelect" execute="@this"  ></f:ajax>
                             </p:autoComplete>
-                            <h:outputLabel value="Vat Reg. No"/>
-                            <p:inputText value="#{inwardReportController.vatRegNo}" autocomplete="off" />
-                            <h:outputLabel value="Invoice No"/>
-                            <p:inputText value="#{inwardReportController.invoceNo}" autocomplete="off" />
-                            <h:outputLabel value="With Footer"/>
-                            <p:selectBooleanCheckbox value="#{inwardReportController.withFooter}" />
 
+                            <p:outputLabel value="Vat Reg. No" for="vatRegNo"/>
+                            <p:inputText id="vatRegNo" styleClass="w-100" value="#{inwardReportController.vatRegNo}" autocomplete="off"/>
+                            <p:spacer width="20"/>
+                            <p:outputLabel value="Invoice No" for="invoiceNo"/>
+                            <p:inputText id="invoiceNo" styleClass="w-100" value="#{inwardReportController.invoceNo}" autocomplete="off"/>
+                            <p:spacer width="20"/>
+                            <p:outputLabel value="With Footer" for="withFooter"/>
+                            <p:selectBooleanCheckbox id="withFooter" value="#{inwardReportController.withFooter}"/>
                         </h:panelGrid>
 
-                        <h:panelGrid columns="4">                            
-                            <p:commandButton ajax="false" value="Process All"
-                                             action="#{inwardReportController.fillDischargeBookPaymentFinalizedNoChanges()}" 
-                                              ></p:commandButton>
+                        <div class="d-flex flex-wrap">
+                            <p:commandButton id="btnProcessAll" styleClass="ui-button-success m-1" icon="fas fa-cogs" ajax="false" value="Process All"
+                                             action="#{inwardReportController.fillDischargeBookPaymentFinalizedNoChanges()}"/>
+                            <p:defaultCommand target="btnProcessAll"/>
 
-                            <p:commandButton ajax="false" value="Process Due Only"
-                                             action="#{inwardReportController.fillDischargeBookPaymentFinalizedNoChangesOnlyDue()}" 
-                                              ></p:commandButton>
+                            <p:commandButton styleClass="ui-button-success m-1" icon="fas fa-filter" ajax="false" value="Process Due Only"
+                                             action="#{inwardReportController.fillDischargeBookPaymentFinalizedNoChangesOnlyDue()}"/>
 
-                            <p:commandButton value="Print" ajax="false" action="#" >
-                                <p:printer target="gpBillPreview" ></p:printer>
+                            <p:commandButton ajax="false" value="Excel" icon="fas fa-file-excel" styleClass="ui-button-info noPrintButton m-1">
+                                <p:dataExporter type="xlsx" target="tbl" fileName="Detailed_Transfer_Listing"  />
                             </p:commandButton>
 
-                            <p:commandButton ajax="false" value="Excel" styleClass="noPrintButton" style="float: right;"  >
-                                <p:dataExporter type="xlsx" target="tbl" fileName="Detailed_Transfer_Listing"  />
-                            </p:commandButton>  
-                        </h:panelGrid>
+                            <p:commandButton styleClass="ui-button-warning m-1" icon="fas fa-print" value="Print" ajax="false" action="#">
+                                <p:printer target="gpBillPreview" />
+                            </p:commandButton>
+                        </div>
 
 
                         <h:panelGroup id="gpBillPreview">
-                            <p:dataTable id="tbl" styleClass="noBorder normalFont" 
+                            <p:dataTable id="tbl" styleClass="noBorder normalFont p-datatable-sm" 
                                          value="#{inwardReportController.patientEncounters}" var="i" rowIndexVar="in">
                                 <f:facet name="header">
                                     <h:outputLabel value="Inward Discharge Details "/>
@@ -240,11 +240,11 @@
                             </p:dataTable>
                         </h:panelGroup>
                     </p:panel>
-                    <p:panel rendered="#{inwardReportController.institution ne null}">
-                        <p:commandButton value="Print" ajax="false" action="#">
+                    <p:panel rendered="#{inwardReportController.institution ne null and not empty inwardReportController.patientEncounters}">
+                        <p:commandButton styleClass="ui-button-warning" icon="fas fa-print" value="Print" ajax="false" action="#">
                             <p:printer target="gpBillPreviewPaysheet" ></p:printer>
                         </p:commandButton>
-                        <p:commandButton value="Print(Tax Invoice)" ajax="false" action="#">
+                        <p:commandButton styleClass="ui-button-warning mx-2" icon="fas fa-print" value="Print(Tax Invoice)" ajax="false" action="#">
                             <p:printer target="gpBillPreviewPaysheet2" ></p:printer>
                         </p:commandButton>
                         <p:panel   id="gpBillPreviewPaysheet"  styleClass="noBorder summeryBorder">
