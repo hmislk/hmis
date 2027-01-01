@@ -24,6 +24,12 @@ class InwardFinalBillPrintAmountsTest {
     private static Bill bill(BillItem... lines) {
         Bill b = new BilledBill();
         b.setBillItems(new ArrayList<>(Arrays.asList(lines)));
+        double discount = 0;
+        for (BillItem line : lines) {
+            line.setBill(b);
+            discount += line.getChargeTypeDiscount();
+        }
+        b.setDiscount(discount);
         return b;
     }
 
@@ -59,7 +65,8 @@ class InwardFinalBillPrintAmountsTest {
 
     @Test
     void fullDiscountPrintsZero() {
-        assertEquals(0.0, InwardFinalBillPrintAmounts.lineAmount(line(InwardChargeType.AdmissionFee, 7500, 7500)));
+        assertEquals(0.0, InwardFinalBillPrintAmounts.lineAmount(
+                bill(line(InwardChargeType.AdmissionFee, 7500, 7500)).getBillItems().get(0)));
     }
 
     @Test
@@ -89,5 +96,15 @@ class InwardFinalBillPrintAmountsTest {
         assertEquals(0.0, InwardFinalBillPrintAmounts.lineAmount(null));
         assertEquals(0.0, InwardFinalBillPrintAmounts.lineDiscountTotal(null));
         assertEquals(12.345, InwardFinalBillPrintAmounts.lessLineDiscounts(12.345, 0));
+    }
+
+    /** Edit Provisional Bill can lower the bill discount and leave the line discounts as they were. */
+    @Test
+    void billDiscountBelowTheLineDiscountsPrintsTheFullPrices() {
+        Bill b = bill(line(InwardChargeType.AdmissionFee, 10000, 1000));
+        b.setDiscount(0);
+        assertEquals(10000.0, InwardFinalBillPrintAmounts.lineAmount(b.getBillItems().get(0)));
+        assertEquals(0.0, InwardFinalBillPrintAmounts.lineDiscountTotal(b));
+        assertAddsUp(b, 10000, 0);
     }
 }

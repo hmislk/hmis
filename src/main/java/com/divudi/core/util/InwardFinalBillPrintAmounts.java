@@ -22,8 +22,28 @@ public final class InwardFinalBillPrintAmounts {
      * Doctor, assistant and technician lines list each person's fee, so they keep
      * the full price. A discount above the line's price takes the line to 0 only;
      * the rest stays in the Discount row. Cancelled bills hold negative values.
+     * 0 for every line when the bill's own discount no longer covers them.
      */
     public static double lineDiscount(BillItem line) {
+        return line == null || !billCoversLineDiscounts(line.getBill()) ? 0.0 : ownDiscount(line);
+    }
+
+    /**
+     * False when the bill's discount is less than the Type Discounts of its lines. The bill discount can
+     * be edited later without the lines; the Discount row would then print below zero.
+     */
+    private static boolean billCoversLineDiscounts(Bill bill) {
+        if (bill == null || bill.getBillItems() == null) {
+            return false;
+        }
+        double lines = 0.0;
+        for (BillItem line : bill.getBillItems()) {
+            lines += ownDiscount(line);
+        }
+        return Math.abs(lines) <= Math.abs(bill.getDiscount()) + 0.005;
+    }
+
+    private static double ownDiscount(BillItem line) {
         if (line == null || listsStaffFees(line.getInwardChargeType())) {
             return 0.0;
         }

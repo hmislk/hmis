@@ -100,6 +100,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -121,6 +122,8 @@ import java.util.function.ToDoubleFunction;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.EditableValueHolder;
+import javax.faces.component.UIComponent;
+import javax.faces.component.UIData;
 import javax.faces.component.UIViewRoot;
 import javax.faces.component.visit.VisitContext;
 import javax.faces.component.visit.VisitResult;
@@ -132,6 +135,7 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
 import org.primefaces.PrimeFaces;
+import org.primefaces.util.ComponentTraversalUtils;
 import org.primefaces.event.ReorderEvent;
 import org.primefaces.event.RowEditEvent;
 import org.primefaces.model.DefaultStreamedContent;
@@ -1029,7 +1033,56 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListener(ChargeItemTotal cit) {
-        runUnderTablesLock(() -> changeDiscountListenerUnderLock(cit));
+        runUnderTablesLock(() -> {
+            List<ChargeItemTotal> before = chargeItemTotals == null ? new ArrayList<>() : new ArrayList<>(chargeItemTotals);
+            changeDiscountListenerUnderLock(cit);
+            refreshChargeTypeRows(!sameRows(before, chargeItemTotals));
+        });
+    }
+
+    /** True when both lists hold the same row objects; a sort of the table does not count as a change. */
+    static boolean sameRows(List<ChargeItemTotal> before, List<ChargeItemTotal> after) {
+        if (after == null || before.size() != after.size()) {
+            return after == null && before.isEmpty();
+        }
+        Set<ChargeItemTotal> rows = Collections.newSetFromMap(new IdentityHashMap<>());
+        rows.addAll(before);
+        return rows.containsAll(after);
+    }
+
+    /**
+     * Refreshes the Charge Types table after a Type Discount change: the whole table when its rows
+     * changed (VAT row added or removed, admission reloaded), else only the cells of the VAT row, so
+     * that text the user types in another box stays.
+     */
+    private void refreshChargeTypeRows(boolean rowsChanged) {
+        FacesContext context = facesContextOrNull();
+        if (context == null || context.getViewRoot() == null) {
+            return;
+        }
+        UIComponent found = ComponentTraversalUtils.firstWithId("dList", context.getViewRoot());
+        if (!(found instanceof UIData)) {
+            return;
+        }
+        UIData table = (UIData) found;
+        int currentRow = table.getRowIndex();
+        try {
+            table.setRowIndex(-1);
+            if (rowsChanged) {
+                PrimeFaces.current().ajax().update(table.getClientId(context));
+                return;
+            }
+            for (int i = 0; i < table.getRowCount(); i++) {
+                table.setRowIndex(i);
+                if (table.isRowAvailable()
+                        && ((ChargeItemTotal) table.getRowData()).getInwardChargeType() == InwardChargeType.ComputedVAT) {
+                    String row = table.getClientId(context) + ":";
+                    PrimeFaces.current().ajax().update(row + "catTotal", row + "catNetTotal", row + "catAdj");
+                }
+            }
+        } finally {
+            table.setRowIndex(currentRow);
+        }
     }
 
     private void changeDiscountListenerUnderLock(ChargeItemTotal cit) {

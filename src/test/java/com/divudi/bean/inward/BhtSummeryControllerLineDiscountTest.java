@@ -188,6 +188,8 @@ class BhtSummeryControllerLineDiscountTest {
         line.setChargeTypeDiscount(500);
         Bill bill = new BilledBill();
         bill.setBillItems(new ArrayList<>(Arrays.asList(line)));
+        bill.setDiscount(500);
+        line.setBill(bill);
 
         assertEquals(7500.0, c.printedLineAmount(line));
         assertEquals(500.0, c.printedBillAmount(bill, 500));
@@ -196,5 +198,16 @@ class BhtSummeryControllerLineDiscountTest {
         assertEquals(7000.0, c.printedLineAmount(line));
         assertEquals(0.0, c.printedBillAmount(bill, 500));
         assertEquals(7500.0, line.getAdjustedValue(), "the saved value does not change");
+    }
+
+    @Test
+    void tableIsRefreshedOnlyWhenItsRowsChanged() {
+        ChargeItemTotal a = new ChargeItemTotal();
+        ChargeItemTotal b = new ChargeItemTotal();
+        List<ChargeItemTotal> before = Arrays.asList(a, b);
+        assertTrue(BhtSummeryController.sameRows(before, Arrays.asList(b, a)), "sorted");
+        assertFalse(BhtSummeryController.sameRows(before, Arrays.asList(a)), "VAT row removed");
+        assertFalse(BhtSummeryController.sameRows(before, Arrays.asList(a, b, new ChargeItemTotal())), "VAT row added");
+        assertFalse(BhtSummeryController.sameRows(before, Arrays.asList(new ChargeItemTotal(), new ChargeItemTotal())), "reloaded");
     }
 }
