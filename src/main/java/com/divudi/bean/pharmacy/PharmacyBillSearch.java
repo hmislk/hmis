@@ -641,6 +641,22 @@ public class PharmacyBillSearch implements Serializable {
         return "/pharmacy/pharmacy_reprint_bill_sale?faces-redirect=true";
     }
     
+    /**
+     * Opens one sale bill from a search row. It reads the bill once, fresh from the database,
+     * because native SQL can change a bill behind the shared cache. It does not go through
+     * {@link #setBillId(Long)}, which loads the bill as well.
+     */
+    public String navigatePharmacyReprintRetailBillById(Long id) {
+        billId = id;
+        bill = id == null ? null : billFacade.findWithoutCache(id);
+        if (bill == null) {
+            JsfUtil.addErrorMessage("No Bill Selected");
+            return null;
+        }
+        resetCancelPageState();
+        return "/pharmacy/pharmacy_reprint_bill_sale?faces-redirect=true";
+    }
+
     public String navigatePharmacyReturnRetailBill() {
         searchController.createReturnSaleBills();
         
