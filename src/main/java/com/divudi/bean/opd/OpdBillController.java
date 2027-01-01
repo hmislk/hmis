@@ -2303,6 +2303,15 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         }
     }
 
+    // A multi-bill settle that fails part-way must also retire the bills already completed for earlier
+    // departments/categories; otherwise their persisted items block the retry the error message asks for.
+    private void retireAllPartialBillsOnSettlementFailure(Bill failedBill, List<BillItem> failedBillItems) {
+        for (Bill b : getBills()) {
+            retirePartialBillOnSettlementFailure(b, b.getBillItems());
+        }
+        retirePartialBillOnSettlementFailure(failedBill, failedBillItems);
+    }
+
     private boolean processBillsByDepartment() {
         Set<Department> billDepts = new HashSet<>();
         for (BillEntry e : lstBillEntries) {
@@ -2313,6 +2322,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             Bill myBill = new BilledBill();
             myBill = saveBill(d, myBill);
             if (myBill == null) {
+                retireAllPartialBillsOnSettlementFailure(null, null);
                 return false;
             }
             List<BillEntry> tmp = new ArrayList<>();
@@ -2321,7 +2331,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 if (Objects.equals(prformingDept.getId(), d.getId())) {
                     BillItem bi = getBillBean().saveBillItemForOpdBill(myBill, e, getSessionController().getLoggedUser(), getBillFeeBundleEntrys());
                     if (!isPersistedBillItem(bi)) {
-                        retirePartialBillOnSettlementFailure(myBill, myBill.getBillItems());
+                        retireAllPartialBillsOnSettlementFailure(myBill, myBill.getBillItems());
                         JsfUtil.addErrorMessage("Failed to save bill items for department " + d.getName() + ". Please retry the bill settlement.");
                         return false;
                     }
@@ -2330,7 +2340,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 }
             }
             if (tmp.isEmpty()) {
-                retirePartialBillOnSettlementFailure(myBill, myBill.getBillItems());
+                retireAllPartialBillsOnSettlementFailure(myBill, myBill.getBillItems());
                 JsfUtil.addErrorMessage("No bill items were found for department " + d.getName() + ". Please retry the bill settlement.");
                 return false;
             }
@@ -2372,6 +2382,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 Bill newlyCreatedIndividualBill = new BilledBill();
                 newlyCreatedIndividualBill = saveBill(d, c, newlyCreatedIndividualBill); // Saving the bill for each Department and Category
                 if (newlyCreatedIndividualBill == null) {
+                    retireAllPartialBillsOnSettlementFailure(null, null);
                     return false;
                 }
                 List<BillEntry> tmp = new ArrayList<>();
@@ -2383,7 +2394,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                             && Objects.equals(billEntry.getBillItem().getItem().getCategory().getId(), c.getId())) {
                         BillItem bi = getBillBean().saveBillItem(newlyCreatedIndividualBill, billEntry, getSessionController().getLoggedUser());
                         if (!isPersistedBillItem(bi)) {
-                            retirePartialBillOnSettlementFailure(newlyCreatedIndividualBill, newlyCreatedIndividualBill.getBillItems());
+                            retireAllPartialBillsOnSettlementFailure(newlyCreatedIndividualBill, newlyCreatedIndividualBill.getBillItems());
                             JsfUtil.addErrorMessage("Failed to save bill items for department " + d.getName() + " and category " + c.getName() + ". Please retry the bill settlement.");
                             return false;
                         }
@@ -2392,7 +2403,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                     }
                 }
                 if (tmp.isEmpty()) {
-                    retirePartialBillOnSettlementFailure(newlyCreatedIndividualBill, newlyCreatedIndividualBill.getBillItems());
+                    retireAllPartialBillsOnSettlementFailure(newlyCreatedIndividualBill, newlyCreatedIndividualBill.getBillItems());
                     JsfUtil.addErrorMessage("No bill items were found for department " + d.getName() + " and category " + c.getName() + ". Please retry the bill settlement.");
                     return false;
                 }
@@ -2470,10 +2481,28 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
         return error;
     }
 
-    public String settleOpdBill() {
+    // synchronized: two overlapping Settle requests from the same session must not both pass the
+    // billSettlingStarted check before either sets it.
+    public synchronized String settleOpdBill() {
         AuditEvent audirEvent = auditEventController.createNewAuditEvent("Settle OPD Bill");
         if (billSettlingStarted) {
             auditEventController.failAuditEvent(audirEvent, "Failed due to already started OPD Bill Settling Process.");
+            return null;
+        }
+        // billSettlingStarted is reset when the first settle finishes, so a second Settle POST
+        // arriving just after it (double-click, Enter pressed twice) would otherwise settle the same,
+        // already-persisted bill items again: they get re-parented onto the new bills, fees are not
+        // recreated, and the patient is charged twice (issue #23968).
+        if (billEntriesAlreadySettled()) {
+            auditEventController.failAuditEvent(audirEvent, "Failed because the bill items were already settled in a previous request.");
+            // The browser renders the response of the last POST, so send the user to the print page
+            // of the bill that was already settled instead of back to an already-used billing screen.
+            if (billEntriesSettledIntoCurrentBatchBill()) {
+                return patientEncounter != null
+                        ? "/inward/inward_service_batch_bill_print?faces-redirect=true"
+                        : "/opd/opd_batch_bill_print?faces-redirect=true";
+            }
+            JsfUtil.addErrorMessage("This bill has already been settled. Please start a new bill.");
             return null;
         }
         billSettlingStarted = true;
@@ -2510,6 +2539,63 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             billSearch.fetchPatientInvestigationsAllowBypassSampleProcess(getBatchBill());
             return "/opd/opd_batch_bill_print?faces-redirect=true";
         }
+    }
+
+    // Retired items are left over from a failed partial settlement (retirePartialBillOnSettlementFailure),
+    // where the user is asked to retry - those must not be treated as "already settled".
+    private boolean billEntriesAlreadySettled() {
+        return hasSettledEntry(getLstBillEntries());
+    }
+
+    static boolean hasSettledEntry(List<BillEntry> entries) {
+        if (entries == null) {
+            return false;
+        }
+        for (BillEntry be : entries) {
+            if (be != null && be.getBillItem() != null && be.getBillItem().getId() != null
+                    && !be.getBillItem().isRetired()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // batchBill may still hold an older bill, so only treat it as "the bill just settled" when the
+    // persisted entries actually belong to it.
+    private boolean billEntriesSettledIntoCurrentBatchBill() {
+        return isRepeatedSettle(getBatchBill(), patient, getLstBillEntries());
+    }
+
+    // True only for a second Settle of the same bill: same patient, no new item, all saved items on that batch bill.
+    static boolean isRepeatedSettle(Bill bb, Patient billPatient, List<BillEntry> entries) {
+        if (bb == null || bb.getId() == null || !Objects.equals(idOf(bb.getPatient()), idOf(billPatient))) {
+            return false;
+        }
+        for (BillEntry be : entries) {
+            if (be == null || be.getBillItem() == null) {
+                continue;
+            }
+            if (be.getBillItem().getId() == null) {
+                return false;
+            }
+            if (be.getBillItem().isRetired()) {
+                continue;
+            }
+            Bill itemBill = be.getBillItem().getBill();
+            if (itemBill == null || itemBill.getBackwardReferenceBill() == null
+                    || !Objects.equals(itemBill.getBackwardReferenceBill().getId(), bb.getId())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    static boolean isSamePatient(Patient first, Patient second) {
+        return idOf(first) != null && idOf(first).equals(idOf(second));
+    }
+
+    private static Long idOf(Patient p) {
+        return p == null ? null : p.getId();
     }
 
     private boolean executeSettleBillActions() {
@@ -4365,6 +4451,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
                 collectingCentreBillController.setCollectingCentre(null);
                 if (getToken() != null) {
                     setPatient(token.getPatient());
+                    closeDetailsOfSavedPatient();
                 }
                 if (sessionController.getOpdBillItemSearchByAutocomplete()) {
                     return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4382,6 +4469,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             collectingCentreBillController.setCollectingCentre(null);
             if (getToken() != null) {
                 setPatient(token.getPatient());
+                closeDetailsOfSavedPatient();
             }
             if (sessionController.getOpdBillItemSearchByAutocomplete()) {
                 return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4394,7 +4482,62 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     public String navigateToNewOpdBill(Patient pt) {
         String navigateLink = navigateToNewOpdBill();
         patient = pt;
+        closeDetailsOfSavedPatient();
         return navigateLink;
+    }
+
+    // Preparing a bill without a patient opens the details form for a new patient (see getPatient()).
+    // A saved patient starts with a closed form; the user opens it with the edit button.
+    // An old quick search result would hide the patient on the page.
+    private void closeDetailsOfSavedPatient() {
+        patientDetailsEditable = patient == null || patient.getId() == null;
+        patientController.setQuickSearchPatientList(null);
+    }
+
+    /**
+     * Prepares the billing page for a patient who comes from the patient
+     * profile. Only an unfinished OPD bill of the same patient stays.
+     * Synchronized like settleOpdBill(), so it waits for a running Settle.
+     */
+    public synchronized void prepareOpdBillForPatient(Patient pt) {
+        boolean unfinishedBillOfSamePatient = patientEncounter == null
+                && isSamePatient(patient, pt)
+                && !billEntriesAlreadySettled();
+        if (unfinishedBillOfSamePatient) {
+            setPatient(pt);
+            patientController.setQuickSearchPatientList(null);
+            return;
+        }
+        boolean unsavedItems = !getLstBillEntries().isEmpty() && !billEntriesAlreadySettled();
+        String billKind = patientEncounter == null ? "OPD" : "inward service";
+        clearForNewOpdBill();
+        setPatient(pt);
+        closeDetailsOfSavedPatient();
+        if (unsavedItems) {
+            showWarningAfterRedirect("The unfinished " + billKind + " bill was cleared.");
+        }
+    }
+
+    // Package-private for the unit test.
+    void showWarningAfterRedirect(String message) {
+        JsfUtil.addWarningMessageForRedirect(message);
+    }
+
+    private void clearForNewOpdBill() {
+        clearBillItemValues();
+        clearBillValues();
+        previousCreditCompany = new ArrayList<>();
+        patientEncounter = null;
+        currentPatientMembershipScheme = null;
+        chiefHouseHolder = null;
+        currentPatientFamily = null;
+        if (configOptionApplicationController.getBooleanValueByKey("OPD Billing - Clear Referring Doctor on New Bill", true)) {
+            referredBy = null;
+        }
+        if (configOptionApplicationController.getBooleanValueByKey("OPD Billing - Clear Referring Institution on New Bill", false)) {
+            referredByInstitution = null;
+        }
+        collectingCentreBillController.setCollectingCentre(null);
     }
 
     public String navigateToNewOpdBillFromChannelling() {
@@ -4409,6 +4552,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             }
 
             patient = bs.getBill().getPatient();
+            closeDetailsOfSavedPatient();
         }
 
         if (bs.getSessionInstance().getStaff() == null) {
@@ -4428,6 +4572,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
     public String navigateToNewOpdBillWithPaymentScheme(Patient pt, PaymentScheme ps) {
         navigateToNewOpdBill();
         patient = pt;
+        closeDetailsOfSavedPatient();
         paymentScheme = ps;
         if (sessionController.getOpdBillItemSearchByAutocomplete()) {
             return "/opd/opd_bill_ac?faces-redirect=true";
@@ -4457,6 +4602,7 @@ public class OpdBillController implements Serializable, ControllerWithPatient, C
             return "";
         } else {
             patient = currentPatient;
+            closeDetailsOfSavedPatient();
             chiefHouseHolder = currentFamily.getChiefHouseHolder();
             currentPatientFamily = currentFamily;
             currentPatientMembershipScheme = currentFamily.getMembershipScheme();

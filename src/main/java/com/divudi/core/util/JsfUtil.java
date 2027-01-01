@@ -44,6 +44,14 @@ public class JsfUtil {
         FacesContext.getCurrentInstance().addMessage(null, facesMsg);
     }
 
+    /**
+     * Adds a warning that is shown on the next page, also after a redirect.
+     */
+    public static void addWarningMessageForRedirect(String msg) {
+        FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+        addWarningMessage(msg);
+    }
+
     public static void addSuccessMessage(String msg) {
         FacesMessage facesMsg = new FacesMessage(FacesMessage.SEVERITY_INFO, msg, null);
         FacesContext.getCurrentInstance().addMessage(null, facesMsg);

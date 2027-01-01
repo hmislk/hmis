@@ -12,8 +12,10 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEmrEditPage}" />
                 <h:panelGroup rendered="#{patientController.current ne null}">
-                    <h:form>
+                    <h:form pt:autocomplete="off">
                         <p:panel >
                             <f:facet name="header" >
                                 <div class=" d-flex justify-content-between">
@@ -249,7 +251,7 @@
                         </p:panel>
 
                     </h:form>
-                    <h:form>
+                    <h:form pt:autocomplete="off">
                         <common:patientInsurancePanel/>
                     </h:form>
                 </h:panelGroup>

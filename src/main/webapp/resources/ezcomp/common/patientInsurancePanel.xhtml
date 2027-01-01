@@ -79,10 +79,15 @@
                             icon="fa fa-plus"
                             class="w-100 ui-button-success"
                             process="gpAddInsurance"
-                            update="gpAddInsurance tblInsurance"
+                            update="gpAddInsurance tblInsurance gpInsuranceMsg"
                             action="#{patientInsuranceController.addInsurance()}"/>
                     </div>
                 </div>
+            </h:panelGroup>
+
+            <!-- Message of the Add button. After a full page load, the page shows the messages itself. -->
+            <h:panelGroup id="gpInsuranceMsg">
+                <p:growl showDetail="false" life="5000" rendered="#{facesContext.partialViewContext.ajaxRequest}"/>
             </h:panelGroup>
 
             <!-- Profiles table -->
