@@ -3195,6 +3195,9 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateInitialFundBillTotal();
 
@@ -3414,6 +3417,9 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateShiftEndFundBillTotal();
         currentPayment = null;
@@ -3436,15 +3442,54 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateWithdrawalFundBillTotal();
         currentPayment = null;
     }
 
+    private boolean refuseChequeWithoutDate(Payment payment) {
+        if (payment.getPaymentMethod() == PaymentMethod.Cheque && payment.getChequeDate() == null) {
+            JsfUtil.addErrorMessage("Please enter the cheque date");
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * Removes that very row. Payment.equals compares ids only, so it treats all
+     * unsaved rows as the same row.
+     */
+    private boolean removeSameRow(List<Payment> rows, Payment row) {
+        return rows.removeIf(p -> p == row);
+    }
+
     public void removePayment() {
-        getCurrentBillPayments().remove(removingPayment);
+        if (removeSameRow(getCurrentBillPayments(), removingPayment)) {
+            moveDenominationsFromRemovedRow(removingPayment);
+        }
         calculateInitialFundBillTotal();
         currentPayment = null;
+    }
+
+    /**
+     * Shift start denominations belong to the last added row. A row which is no
+     * longer in the list is not saved, so they must not point to it.
+     */
+    private void moveDenominationsFromRemovedRow(Payment removed) {
+        if (denominationTransactions == null) {
+            return;
+        }
+        List<Payment> rows = getCurrentBillPayments();
+        Payment last = rows.isEmpty() ? null : rows.get(rows.size() - 1);
+        for (DenominationTransaction dt : denominationTransactions) {
+            if (dt.getPayment() == removed) {
+                dt.setPayment(last);
+                dt.setPaymentMethod(last == null ? null : last.getPaymentMethod());
+            }
+        }
     }
 
     private void calculateInitialFundBillTotal() {
@@ -3545,6 +3590,10 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Error");
             return "";
         }
+        if (getCurrentBillPayments().isEmpty()) {
+            JsfUtil.addErrorMessage("Add at least one payment");
+            return "";
+        }
         currentBill.setDepartment(sessionController.getDepartment());
         currentBill.setInstitution(sessionController.getInstitution());
         currentBill.setStaff(sessionController.getLoggedUser().getStaff());
@@ -3574,6 +3623,10 @@ public class FinancialTransactionController implements Serializable {
         }
         if (currentBill.getBillType() != BillType.OPERATIONAL_EXPENSES) {
             JsfUtil.addErrorMessage("Error");
+            return "";
+        }
+        if (getCurrentBillPayments().isEmpty()) {
+            JsfUtil.addErrorMessage("Add at least one payment");
             return "";
         }
         currentBill.setDepartment(sessionController.getDepartment());
@@ -8723,7 +8776,9 @@ public class FinancialTransactionController implements Serializable {
         if (currentBillPayments == null) {
             return;
         }
-        currentBillPayments.remove(depositPayment);
+        if (!removeSameRow(currentBillPayments, depositPayment)) {
+            return;
+        }
         Payment original = depositPayment.getReferancePayment();
         if (original != null && depositableNonCashPayments != null) {
             depositableNonCashPayments.add(0, original);
@@ -8776,6 +8831,9 @@ public class FinancialTransactionController implements Serializable {
             JsfUtil.addErrorMessage("Select a Payment Method");
             return;
         }
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateIncometBillTotal();
         currentPayment = null;
@@ -8810,6 +8868,9 @@ public class FinancialTransactionController implements Serializable {
             }
         }
 
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
         getCurrentBillPayments().add(currentPayment);
         calculateExpenseBillTotal();
         currentPayment = null;
@@ -8817,7 +8878,7 @@ public class FinancialTransactionController implements Serializable {
 
 
     public void removeShortageRecord(Payment payment) {
-        if (payment == null || !currentBillPayments.remove(payment)) {
+        if (payment == null || !removeSameRow(currentBillPayments, payment)) {
             JsfUtil.addErrorMessage("Failed to remove the record or record not found.");
         } else {
             JsfUtil.addSuccessMessage("Record removed successfully.");
@@ -8858,6 +8919,10 @@ public class FinancialTransactionController implements Serializable {
             return;
         }
 
+        if (refuseChequeWithoutDate(currentPayment)) {
+            return;
+        }
+
         currentPayment.setCreatedAt(new Date());
         currentPayment.setPaidValue(Math.abs(currentPayment.getPaidValue()));
         currentBillPayments.add(currentPayment); // Add to current bill's payments list
@@ -8870,7 +8935,7 @@ public class FinancialTransactionController implements Serializable {
 
 // Method to remove an excess record
     public void removeExcessRecord(Payment payment) {
-        if (payment == null || !currentBillPayments.remove(payment)) {
+        if (payment == null || !removeSameRow(currentBillPayments, payment)) {
             JsfUtil.addErrorMessage("Failed to remove the excess record or record not found.");
         } else {
             JsfUtil.addSuccessMessage("Excess record removed successfully.");

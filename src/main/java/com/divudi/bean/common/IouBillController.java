@@ -559,7 +559,8 @@ public class IouBillController implements Serializable {
             JsfUtil.addErrorMessage("No payment selected to remove");
             return;
         }
-        getPaymentsForsettlingIuos().remove(removingPayment);
+        // Payment.equals compares ids only, so it treats all unsaved rows as the same row
+        getPaymentsForsettlingIuos().removeIf(p -> p == removingPayment);
         if (!getPaymentsForsettlingIuos().isEmpty()) {
             calculateTotalsForSettlingIouBill();
         } else {
