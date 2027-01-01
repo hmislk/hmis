@@ -31,9 +31,19 @@
                             action="#{dataUploadController.uploadSurgeries()}"
                             ajax="false"/>
 
-
-
-
+                        <h:panelGroup id="uploadErrors" layout="block" styleClass="my-3"
+                                      rendered="#{not empty dataUploadController.uploadErrors}">
+                            <div class="alert alert-danger">
+                                <h:outputText value="No surgeries were saved. Correct these rows and upload the sheet again. A department or an institution must exist before the upload."/>
+                            </div>
+                            <p:dataTable id="tblErrors" value="#{dataUploadController.uploadErrors}" var="uploadError"
+                                         styleClass="p-datatable-sm" rows="20" paginator="true"
+                                         paginatorAlwaysVisible="false">
+                                <p:column headerText="Upload Errors">
+                                    <h:outputText value="#{uploadError}"/>
+                                </p:column>
+                            </p:dataTable>
+                        </h:panelGroup>
                     </h:form>
 
                     <table class="table">
@@ -73,12 +83,12 @@
                             <tr>
                                 <td>F</td>
                                 <td>Department</td>
-                                <td>Department(Optional)</td>
+                                <td>Department name(Optional). Must be the name of an existing department. If empty, the logged-in department is used.</td>
                             </tr>
                             <tr>
                                 <td>G</td>
                                 <td>Institution</td>
-                                <td>Institution name. Required.</td>
+                                <td>Institution name(Optional). Must be the name of an existing institution. If empty, the logged-in institution is used.</td>
                             </tr>
                            
                         </tbody>

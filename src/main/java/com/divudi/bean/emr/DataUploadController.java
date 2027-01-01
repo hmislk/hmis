@@ -2060,6 +2060,7 @@ public class DataUploadController implements Serializable {
 
     public void uploadSurgeries() {
         surgeries = new ArrayList<>();
+        uploadErrors = new ArrayList<>();
         if (file != null) {
             try (InputStream inputStream = file.getInputStream()) {
                 surgeries = readSurgeriesFromExcel(inputStream);
@@ -4594,90 +4595,73 @@ public class DataUploadController implements Serializable {
         return itemsSaved;
     }
 
-    private List<ClinicalEntity> readSurgeriesFromExcel(InputStream inputStream) throws IOException {
-        Workbook workbook = new XSSFWorkbook(inputStream);
-        Sheet sheet = workbook.getSheetAt(0);
-        Iterator<Row> rowIterator = sheet.rowIterator();
-
+    /**
+     * Reads the Surgeries upload sheet. The whole sheet is checked first: when a
+     * department or an institution is not found, nothing is saved and the rows
+     * are listed in uploadErrors. This upload never creates a department or an
+     * institution.
+     */
+    List<ClinicalEntity> readSurgeriesFromExcel(InputStream inputStream) throws IOException {
         surgeriesToSave = new ArrayList<>();
         surgeriesToSkiped = new ArrayList<>();
         departmentsSaved = new ArrayList<>();
         itemsSkipped = new ArrayList<>();
         institutionsSaved = new ArrayList<>();
         itemsToSave = new ArrayList<>();
-        ClinicalEntity item;
-        // New running financial category
+        uploadErrors = new ArrayList<>();
 
-        // Assuming the first row contains headers, skip it
-        if (rowIterator.hasNext()) {
-            rowIterator.next();
+        List<SurgeryUploadRow> validRows = new ArrayList<>();
+        try (Workbook workbook = new XSSFWorkbook(inputStream)) {
+            Iterator<Row> rowIterator = workbook.getSheetAt(0).rowIterator();
+
+            // Assuming the first row contains headers, skip it
+            if (rowIterator.hasNext()) {
+                rowIterator.next();
+            }
+
+            while (rowIterator.hasNext()) {
+                Row row = rowIterator.next();
+                String name = readCellText(row.getCell(0));
+                if (name.isEmpty()) {
+                    continue;
+                }
+
+                String institutionName = readCellText(row.getCell(6));
+                Institution institution = institutionName.isEmpty()
+                        ? sessionController.getInstitution()
+                        : institutionController.findExistingInstitutionByName(institutionName);
+                if (institution == null) {
+                    uploadErrors.add("Row " + (row.getRowNum() + 1) + ": Institution \"" + institutionName + "\" not found");
+                }
+
+                String departmentName = readCellText(row.getCell(5));
+                Department department = departmentName.isEmpty()
+                        ? sessionController.getDepartment()
+                        : departmentController.findExistingDepartmentByName(departmentName, institution);
+                if (department == null) {
+                    uploadErrors.add("Row " + (row.getRowNum() + 1) + ": Department \"" + departmentName + "\" not found");
+                }
+
+                validRows.add(new SurgeryUploadRow(row, name, institution, department));
+            }
         }
 
-        while (rowIterator.hasNext()) {
-            Institution runningIns = null;
-            Department runningDept = null;
-            Row row = rowIterator.next();
+        if (!uploadErrors.isEmpty()) {
+            JsfUtil.addErrorMessage(uploadErrors.size() + " errors found. No surgeries were saved. See the error list.");
+            return surgeriesToSave;
+        }
 
-            Institution institution;
-            Department department;
+        for (SurgeryUploadRow validRow : validRows) {
+            Row row = validRow.row;
+            Institution institution = validRow.institution;
+            Department department = validRow.department;
+            ClinicalEntity item;
 
-            String name = null;
+            String name = validRow.name;
             String description = "";
             String printingName = null;
             String fullName = null;
             String code = null;
-            String categoryName = null;
-            String financialCategoryName = null;
-            String institutionName = null;
-            String departmentName = null;
-            String inwardName = null;
-
-            Cell insCell = row.getCell(6);
-            if (insCell != null && insCell.getCellType() == CellType.STRING) {
-                institutionName = insCell.getStringCellValue();
-            }
-            if (institutionName == null || institutionName.trim().equals("")) {
-                institutionName = sessionController.getInstitution().getName();
-            }
-
-            if (runningIns == null) {
-                institution = institutionController.findAndSaveInstitutionByName(institutionName);
-                institutionsSaved.add(institution);
-                runningIns = institution;
-            } else if (runningIns.getName().equals(institutionName)) {
-                institution = runningIns;
-            } else {
-                institution = institutionController.findAndSaveInstitutionByName(institutionName);
-                institutionsSaved.add(institution);
-                runningIns = institution;
-            }
-
-            Cell deptCell = row.getCell(5);
-            if (deptCell != null && deptCell.getCellType() == CellType.STRING) {
-                departmentName = deptCell.getStringCellValue();
-            }
-            if (departmentName == null || departmentName.trim().equals("")) {
-                departmentName = sessionController.getDepartment().getName();
-            }
-            if (runningDept == null) {
-                department = departmentController.findAndSaveDepartmentByName(departmentName, institution);
-                runningDept = department;
-                departmentsSaved.add(department);
-            } else if (runningDept.getName().equals(departmentName)) {
-                department = runningDept;
-            } else {
-                department = departmentController.getDefaultDepatrment(institution);
-                runningDept = department;
-                departmentsSaved.add(department);
-            }
-
-            Cell nameCell = row.getCell(0);
-            if (nameCell != null && nameCell.getCellType() == CellType.STRING) {
-                name = nameCell.getStringCellValue();
-                if (name == null || name.trim().equals("")) {
-                    continue;
-                }
-            }
 
             Cell printingNameCell = row.getCell(2);
             if (printingNameCell != null && printingNameCell.getCellType() == CellType.STRING) {
@@ -4737,6 +4721,40 @@ public class DataUploadController implements Serializable {
             }
         }
         return surgeriesToSave;
+    }
+
+    /**
+     * The trimmed text of a cell of any type. Empty when the cell has no value.
+     */
+    private static String readCellText(Cell cell) {
+        if (cell == null) {
+            return "";
+        }
+        String text;
+        try {
+            text = getStringOrNumericCellValue(cell);
+        } catch (IllegalArgumentException e) {
+            text = null;
+        }
+        return (text == null ? cell.toString() : text).trim();
+    }
+
+    /**
+     * One checked row of the Surgeries upload sheet.
+     */
+    private static class SurgeryUploadRow {
+
+        private final Row row;
+        private final String name;
+        private final Institution institution;
+        private final Department department;
+
+        private SurgeryUploadRow(Row row, String name, Institution institution, Department department) {
+            this.row = row;
+            this.name = name;
+            this.institution = institution;
+            this.department = department;
+        }
     }
 
     private List<ItemFee> replaceFeesFromExcel(InputStream inputStream) throws IOException {
