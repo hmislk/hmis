@@ -632,7 +632,9 @@ public class TokenController implements Serializable, ControllerWithPatient {
         pharmacyPreSettleController.setToken(currentToken);
         pharmacySaleController.setBillSettlingStarted(false);
         tmp.setComments("Editing pharmacy token bill");
-        pharmacyBillSearch.pharmacyRetailCancelBillWithStock(tmp);
+        if (!pharmacyBillSearch.pharmacyRetailCancelBillWithStock(tmp)) {
+            return "";
+        }
         pharmacySaleController.resetAll();
         pharmacySaleController.setPatient(currentToken.getPatient());
         pharmacySaleController.setPreBill((PreBill) tmp);
@@ -669,7 +671,9 @@ public class TokenController implements Serializable, ControllerWithPatient {
         pharmacyPreSettleController.setToken(token);
         pharmacySaleController.setBillSettlingStarted(false);
         tmp.setComments("Editing pharmacy token bill");
-        pharmacyBillSearch.pharmacyRetailCancelBillWithStock(tmp);
+        if (!pharmacyBillSearch.pharmacyRetailCancelBillWithStock(tmp)) {
+            return "";
+        }
         pharmacySaleController.resetAll();
         pharmacySaleController.setPatient(token.getPatient());
         pharmacySaleController.setPreBill((PreBill) tmp);
