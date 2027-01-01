@@ -1212,21 +1212,6 @@ public class GrnController implements Serializable {
         } else {
             getBillFacade().edit(getGrnBill());
         }
-
-        // A GRN that was rejected meanwhile must not be written back (#23810).
-        // Settle does not refuse for it: this bill can be left from another page.
-        if (getCurrentGrnBillPre() != null && (getCurrentGrnBillPre().getId() == null
-                || GrnStateCheck.closedProblem(billFacade.findWithoutCache(getCurrentGrnBillPre().getId()), false) == null)) {
-
-            if (getCurrentGrnBillPre().getId() == null) {
-                billFacade.create(getCurrentGrnBillPre());
-            } else {
-                billFacade.edit(getCurrentGrnBillPre());
-            }
-            getCurrentGrnBillPre().setForwardReferenceBill(getGrnBill());
-            getBillFacade().edit(getCurrentGrnBillPre());
-        }
-
     }
 
     public void saveWholesaleBill() {
