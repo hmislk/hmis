@@ -3719,6 +3719,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                     case Cheque:
                         p.setChequeDate(cd.getPaymentMethodData().getCheque().getDate());
                         p.setChequeRefNo(cd.getPaymentMethodData().getCheque().getNo());
+                        p.setBank(cd.getPaymentMethodData().getCheque().getInstitution());
                         p.setPaidValue(cd.getPaymentMethodData().getCheque().getTotalValue());
                         break;
                     case Cash:
@@ -3766,6 +3767,7 @@ public class BookingController implements Serializable, ControllerWithPatient, C
                 case Cheque:
                     p.setChequeDate(getPaymentMethodData().getCheque().getDate());
                     p.setChequeRefNo(getPaymentMethodData().getCheque().getNo());
+                    p.setBank(getPaymentMethodData().getCheque().getInstitution());
                     break;
                 case Cash:
                     break;
