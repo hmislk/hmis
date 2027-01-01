@@ -27,7 +27,9 @@ import com.divudi.ejb.PharmacyBean;
 import com.divudi.ejb.PharmacyCalculation;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -47,11 +49,14 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
         final List<Bill> created = new ArrayList<>();
         final List<Bill> edited = new ArrayList<>();
-        Bill stored;
+        final Map<Object, Bill> stored = new HashMap<>();
+        private long nextId = 500;
 
         @Override
         public void create(Bill bill) {
             created.add(bill);
+            bill.setId(nextId++);
+            stored.put(bill.getId(), bill);
         }
 
         @Override
@@ -61,7 +66,7 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
         @Override
         public Bill findWithoutCache(Object id) {
-            return stored;
+            return stored.get(id);
         }
     }
 
@@ -231,7 +236,6 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
         controller.navigateToResiveWithSaveApprove();
         Bill grn = controller.getCurrentGrnBillPre();
-        billFacade.stored = grn;
         controller.requestWithSaveApprove();
 
         assertSame(po, grn.getReferenceBill());
@@ -270,7 +274,6 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
         reopen(grn);
         receiveAnotherPurchaseOrder(purchaseOrder(11L));
 
-        billFacade.stored = grn;
         controller.requestWithSaveApprove();
 
         assertRefusedAndUnchanged(grn, poA);
@@ -283,7 +286,6 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
         reopen(grn);
         receiveAnotherPurchaseOrder(purchaseOrder(11L));
 
-        billFacade.stored = grn;
         controller.approveGrnWithSaveApprove();
 
         assertRefusedAndUnchanged(grn, poA);
@@ -296,13 +298,78 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
         reopen(grn);
         save(grn);
-        faces.messages.clear();
         save(grn);
 
         assertSame(po, grn.getReferenceBill());
     }
 
-    /** What Receive on another order leaves in the session: that order and its items. */
+    @Test
+    void saveIsRefusedAfterTheSameOrderWasReceivedAgain() {
+        Bill po = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, po);
+        reopen(grn);
+        receiveAnotherPurchaseOrder(po);
+
+        controller.requestWithSaveApprove();
+
+        assertRefusedAndUnchanged(grn, po);
+    }
+
+    @Test
+    void approveIsRefusedAfterTheSameOrderWasReceivedAgain() {
+        Bill po = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, po);
+        reopen(grn);
+        receiveAnotherPurchaseOrder(po);
+
+        controller.approveGrnWithSaveApprove();
+
+        assertRefusedAndUnchanged(grn, po);
+    }
+
+    @Test
+    void saveIsRefusedWhenOnlyTheSessionOrderChanged() {
+        Bill po = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, po);
+        reopen(grn);
+        controller.setApproveBill(purchaseOrder(11L));
+
+        controller.requestWithSaveApprove();
+
+        assertRefusedAndUnchanged(grn, po);
+    }
+
+    @Test
+    void newGrnCanBeSavedASecondTime() {
+        Bill po = purchaseOrder(10L);
+        controller.setApproveBill(po);
+        controller.navigateToResiveWithSaveApprove();
+        Bill grn = controller.getCurrentGrnBillPre();
+
+        save(grn);
+        save(grn);
+
+        assertSame(po, grn.getReferenceBill());
+        assertEquals(1, billFacade.created.size());
+    }
+
+    @Test
+    void approveKeepsAChangeAnotherUserMadeToTheOrder() {
+        Bill loaded = purchaseOrder(10L);
+        Bill grn = savedGrn(20L, loaded);
+        reopen(grn);
+        Bill fresh = purchaseOrder(10L);
+        fresh.setBillClosed(true);
+
+        approve(grn);
+
+        assertTrue(billFacade.edited.stream().anyMatch(b -> b == fresh));
+        assertTrue(billFacade.edited.stream().noneMatch(b -> b == loaded));
+        assertTrue(fresh.isBillClosed());
+        assertTrue(fresh.isFullyIssued());
+    }
+
+    /** What Receive on an order leaves in the session: that order and new item lines. */
     private void receiveAnotherPurchaseOrder(Bill po) {
         controller.setApproveBill(po);
         controller.navigateToResive();
@@ -313,7 +380,7 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
 
     private void assertRefusedAndUnchanged(Bill grn, Bill po) {
         assertTrue(faces.messages.contains(
-                "Another purchase order was opened after this GRN. Open this GRN again from the list."),
+                "Another GRN or purchase order was opened after this GRN. Open this GRN again from the list."),
                 faces.messages.toString());
         assertSame(po, grn.getReferenceBill());
         assertEquals(BillTypeAtomic.PHARMACY_GRN_PRE, grn.getBillTypeAtomic());
@@ -331,25 +398,34 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
     }
 
     private void save(Bill grn) {
-        billFacade.stored = grn;
+        faces.messages.clear();
+        int before = billFacade.edited.size();
         controller.requestWithSaveApprove();
         assertTrue(faces.messages.contains("GRN Saved"), faces.messages.toString());
+        assertEditedSince(before, grn);
     }
 
     private void approve(Bill grn) {
-        billFacade.stored = grn;
+        faces.messages.clear();
+        int before = billFacade.edited.size();
         controller.approveGrnWithSaveApprove();
         assertTrue(faces.messages.contains("GRN Finalized"), faces.messages.toString());
+        assertEditedSince(before, grn);
     }
 
-    private static Bill purchaseOrder(Long id) {
+    private void assertEditedSince(int before, Bill grn) {
+        assertTrue(billFacade.edited.subList(before, billFacade.edited.size()).stream().anyMatch(b -> b == grn));
+    }
+
+    private Bill purchaseOrder(Long id) {
         Bill po = new BilledBill();
         po.setId(id);
         po.setPaymentMethod(PaymentMethod.Cash);
+        billFacade.stored.put(id, po);
         return po;
     }
 
-    private static Bill savedGrn(Long id, Bill po) {
+    private Bill savedGrn(Long id, Bill po) {
         Bill grn = new BilledBill();
         grn.setId(id);
         grn.setBillType(BillType.PharmacyGrnBill);
@@ -357,6 +433,7 @@ class GrnControllerReopenKeepsPurchaseOrderTest {
         grn.setPaymentMethod(PaymentMethod.Cash);
         grn.setInvoiceNumber("INV");
         grn.setReferenceBill(po);
+        billFacade.stored.put(id, grn);
 
         PharmaceuticalBillItem pbi = new PharmaceuticalBillItem();
         pbi.setQtyInUnit(5);

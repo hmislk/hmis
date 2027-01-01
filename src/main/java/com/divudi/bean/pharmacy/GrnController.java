@@ -109,6 +109,8 @@ public class GrnController implements Serializable {
     private Bill approveBill;
     private Bill grnBill;
     private Bill currentGrnBillPre;
+    // The saved GRN whose items are in billItems; null when they belong to none
+    private Long openedGrnId;
     //   private Double cashPaid;
     private Date fromDate;
     private Date toDate;
@@ -283,6 +285,7 @@ public class GrnController implements Serializable {
         pos = null;
         printPreview = false;
         billItems = null;
+        openedGrnId = null;
         difference = 0;
         insTotal = 0;
     }
@@ -349,6 +352,7 @@ public class GrnController implements Serializable {
 
     public String navigateToEditGrn() {
         clear();
+        openedGrnId = getCurrentGrnBillPre().getId();
         // The GRN keeps its own purchase order; null when it has none
         setApproveBill(getCurrentGrnBillPre().getReferenceBill());
         billItems = getCurrentGrnBillPre().getBillItems();
@@ -390,6 +394,7 @@ public class GrnController implements Serializable {
         pos = null;
         printPreview = false;
         billItems = null;
+        openedGrnId = null;
         createGrnWholesale();
         return "/pharmacy/pharmacy_grn?faces-redirect=true";
     }
@@ -418,6 +423,7 @@ public class GrnController implements Serializable {
         pos = null;
         printPreview = false;
         billItems = null;
+        openedGrnId = null;
         difference = 0;
         insTotal = 0;
         createGrnWholesale();
@@ -2098,19 +2104,21 @@ public class GrnController implements Serializable {
     }
 
     /**
-     * The session holds one purchase order. Receive on another order replaces it
-     * and the items, while a page of an earlier GRN can still be used (#27619).
+     * The session holds one purchase order and one item list. Receive on an
+     * order, or another GRN, replaces them while a page of an earlier GRN can
+     * still be used (#27619).
      */
-    private boolean refuseOtherPurchaseOrder() {
+    private boolean refuseIfOtherGrnWork() {
         if (currentGrnBillPre == null || currentGrnBillPre.getId() == null) {
             return false;
         }
         Bill own = currentGrnBillPre.getReferenceBill();
-        if (Objects.equals(own == null ? null : own.getId(),
-                approveBill == null ? null : approveBill.getId())) {
+        if (Objects.equals(currentGrnBillPre.getId(), openedGrnId)
+                && Objects.equals(own == null ? null : own.getId(),
+                        approveBill == null ? null : approveBill.getId())) {
             return false;
         }
-        JsfUtil.addErrorMessage("Another purchase order was opened after this GRN. Open this GRN again from the list.");
+        JsfUtil.addErrorMessage("Another GRN or purchase order was opened after this GRN. Open this GRN again from the list.");
         return true;
     }
 
@@ -2121,7 +2129,7 @@ public class GrnController implements Serializable {
         if (refuseClosedGrn(true)) {
             return;
         }
-        if (refuseOtherPurchaseOrder()) {
+        if (refuseIfOtherGrnWork()) {
             return;
         }
         doRequestWithSaveApprove();
@@ -2180,6 +2188,7 @@ public class GrnController implements Serializable {
         } else {
             getBillFacade().edit(getCurrentGrnBillPre());
         }
+        openedGrnId = getCurrentGrnBillPre().getId();
 
         // Ensure billItems collection is initialized to prevent NPE
         if (getCurrentGrnBillPre().getBillItems() == null) {
@@ -2236,7 +2245,7 @@ public class GrnController implements Serializable {
         if (refuseClosedGrn(true)) {
             return;
         }
-        if (refuseOtherPurchaseOrder()) {
+        if (refuseIfOtherGrnWork()) {
             return;
         }
         // Always use bill's invoice number, ignore controller reference
@@ -2341,10 +2350,15 @@ public class GrnController implements Serializable {
         // Check if Purchase Order is fully received and update fullyIssued status
         if (approveBill != null && approveBill.getId() != null && !approveBill.isFullyIssued()) {
             if (isPurchaseOrderFullyReceived(getApproveBill())) {
-                getApproveBill().setFullyIssued(true);
-                getApproveBill().setFullyIssuedAt(new Date());
-                getApproveBill().setFullyIssuedBy(getSessionController().getLoggedUser());
-                getBillFacade().edit(getApproveBill());
+                // Mark a fresh copy, so that a later change to the order is kept
+                Bill order = getBillFacade().findWithoutCache(approveBill.getId());
+                if (order != null && !order.isFullyIssued()) {
+                    order.setFullyIssued(true);
+                    order.setFullyIssuedAt(new Date());
+                    order.setFullyIssuedBy(getSessionController().getLoggedUser());
+                    getBillFacade().edit(order);
+                    setApproveBill(order);
+                }
             }
         }
 
