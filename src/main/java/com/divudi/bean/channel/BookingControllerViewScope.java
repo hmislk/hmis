@@ -7540,6 +7540,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                     case Cheque:
                         p.setChequeDate(cd.getPaymentMethodData().getCheque().getDate());
                         p.setChequeRefNo(cd.getPaymentMethodData().getCheque().getNo());
+                        p.setBank(cd.getPaymentMethodData().getCheque().getInstitution());
                         p.setPaidValue(cd.getPaymentMethodData().getCheque().getTotalValue());
                         break;
                     case Cash:
@@ -7592,6 +7593,7 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 case Cheque:
                     p.setChequeDate(paymentMethodData.getCheque().getDate());
                     p.setChequeRefNo(paymentMethodData.getCheque().getNo());
+                    p.setBank(paymentMethodData.getCheque().getInstitution());
                     break;
                 case Cash:
                     break;

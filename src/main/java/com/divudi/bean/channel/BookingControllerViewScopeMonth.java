@@ -5636,6 +5636,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 case Cheque:
                     p.setChequeDate(paymentMethodData.getCheque().getDate());
                     p.setChequeRefNo(paymentMethodData.getCheque().getNo());
+                    p.setBank(paymentMethodData.getCheque().getInstitution());
                     break;
                 case Cash:
                     break;
