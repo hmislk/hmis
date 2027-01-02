@@ -80,6 +80,7 @@ import com.divudi.core.facade.TimedItemFeeFacade;
 import com.divudi.core.util.FinalBillPdfSnapshotCacheEntry;
 import com.divudi.core.util.InpatientPackagePricing;
 import com.divudi.core.util.InwardDiscountableSpread;
+import com.divudi.core.util.InwardFinalBillPrintAmounts;
 import com.divudi.core.util.InwardVatCalculator;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.BillTypeAtomic;
@@ -99,6 +100,7 @@ import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Calendar;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.Date;
 import java.util.HashMap;
@@ -120,6 +122,8 @@ import java.util.function.ToDoubleFunction;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.EditableValueHolder;
+import javax.faces.component.UIComponent;
+import javax.faces.component.UIData;
 import javax.faces.component.UIViewRoot;
 import javax.faces.component.visit.VisitContext;
 import javax.faces.component.visit.VisitResult;
@@ -131,6 +135,7 @@ import javax.inject.Inject;
 import javax.inject.Named;
 import javax.persistence.TemporalType;
 import org.primefaces.PrimeFaces;
+import org.primefaces.util.ComponentTraversalUtils;
 import org.primefaces.event.ReorderEvent;
 import org.primefaces.event.RowEditEvent;
 import org.primefaces.model.DefaultStreamedContent;
@@ -742,7 +747,7 @@ public class BhtSummeryController implements Serializable {
                 if (type == InwardChargeType.ProfessionalCharge || bi.getAdjustedValue() == 0.0) {
                     continue;
                 }
-                ordered.merge(getInterimChargeTypeLabel(type), bi.getAdjustedValue(), Double::sum);
+                ordered.merge(getInterimChargeTypeLabel(type), printedLineAmount(bi), Double::sum);
             }
             return new ArrayList<>(ordered.entrySet());
         }
@@ -755,7 +760,7 @@ public class BhtSummeryController implements Serializable {
                 if (bi.getAdjustedValue() == 0.0) {
                     continue;
                 }
-                totals.merge(getChargeTypeLabel(type), bi.getAdjustedValue(), Double::sum);
+                totals.merge(getChargeTypeLabel(type), printedLineAmount(bi), Double::sum);
             }
             return new ArrayList<>(totals.entrySet());
         }
@@ -770,7 +775,7 @@ public class BhtSummeryController implements Serializable {
                 }
                 String group = configOptionApplicationController.getInwardChargeTypeFinalBillGroup(type);
                 String label = (group != null && !group.trim().isEmpty()) ? group.trim() : getChargeTypeLabel(type);
-                totals.merge(label, bi.getAdjustedValue(), Double::sum);
+                totals.merge(label, printedLineAmount(bi), Double::sum);
             }
         });
         return new ArrayList<>(totals.entrySet());
@@ -1028,7 +1033,56 @@ public class BhtSummeryController implements Serializable {
     }
 
     public void changeDiscountListener(ChargeItemTotal cit) {
-        runUnderTablesLock(() -> changeDiscountListenerUnderLock(cit));
+        runUnderTablesLock(() -> {
+            List<ChargeItemTotal> before = chargeItemTotals == null ? new ArrayList<>() : new ArrayList<>(chargeItemTotals);
+            changeDiscountListenerUnderLock(cit);
+            refreshChargeTypeRows(!sameRows(before, chargeItemTotals));
+        });
+    }
+
+    /** True when both lists hold the same row objects; a sort of the table does not count as a change. */
+    static boolean sameRows(List<ChargeItemTotal> before, List<ChargeItemTotal> after) {
+        if (after == null || before.size() != after.size()) {
+            return after == null && before.isEmpty();
+        }
+        Set<ChargeItemTotal> rows = Collections.newSetFromMap(new IdentityHashMap<>());
+        rows.addAll(before);
+        return rows.containsAll(after);
+    }
+
+    /**
+     * Refreshes the Charge Types table after a Type Discount change: the whole table when its rows
+     * changed (VAT row added or removed, admission reloaded), else only the cells of the VAT row, so
+     * that text the user types in another box stays.
+     */
+    private void refreshChargeTypeRows(boolean rowsChanged) {
+        FacesContext context = facesContextOrNull();
+        if (context == null || context.getViewRoot() == null) {
+            return;
+        }
+        UIComponent found = ComponentTraversalUtils.firstWithId("dList", context.getViewRoot());
+        if (!(found instanceof UIData)) {
+            return;
+        }
+        UIData table = (UIData) found;
+        int currentRow = table.getRowIndex();
+        try {
+            table.setRowIndex(-1);
+            if (rowsChanged) {
+                PrimeFaces.current().ajax().update(table.getClientId(context));
+                return;
+            }
+            for (int i = 0; i < table.getRowCount(); i++) {
+                table.setRowIndex(i);
+                if (table.isRowAvailable()
+                        && ((ChargeItemTotal) table.getRowData()).getInwardChargeType() == InwardChargeType.ComputedVAT) {
+                    String row = table.getClientId(context) + ":";
+                    PrimeFaces.current().ajax().update(row + "catTotal", row + "catNetTotal", row + "catAdj");
+                }
+            }
+        } finally {
+            table.setRowIndex(currentRow);
+        }
     }
 
     private void changeDiscountListenerUnderLock(ChargeItemTotal cit) {
@@ -3707,7 +3761,7 @@ public class BhtSummeryController implements Serializable {
         }
         // A bill-level discount typed but not yet blurred is already bound; apply it to the VAT first.
         recalculateAfterBillLevelDiscountChange();
-        if (errorCheck() || discountCommentMissing("saving")) {
+        if (errorCheck() || discountCommentMissing("saving") || lineDiscountCommentMissing("saving")) {
             return;
         }
 
@@ -3773,7 +3827,7 @@ public class BhtSummeryController implements Serializable {
         }
         // A bill-level discount typed but not yet blurred is already bound; apply it to the VAT first.
         recalculateAfterBillLevelDiscountChange();
-        if (errorCheck() || discountCommentMissing("settling")) {
+        if (errorCheck() || discountCommentMissing("settling") || lineDiscountCommentMissing("settling")) {
             return;
         }
         if (companyShareBelowPaid()) {
@@ -4390,6 +4444,29 @@ public class BhtSummeryController implements Serializable {
             }
         }
         return new ArrayList<>();
+    }
+
+    /** With the option on, a final bill prints each line after its Type Discount. Off by default. */
+    private boolean isPrintLinePricesAfterTypeDiscount() {
+        return configOptionApplicationController.getBooleanValueByKey(InwardFinalBillPrintAmounts.OPTION_KEY, false);
+    }
+
+    /** The price a final bill print shows for one charge line. */
+    public double printedLineAmount(BillItem line) {
+        if (line == null) {
+            return 0.0;
+        }
+        return isPrintLinePricesAfterTypeDiscount() ? InwardFinalBillPrintAmounts.lineAmount(line) : line.getAdjustedValue();
+    }
+
+    /** The Type Discounts already taken off the printed lines; 0 with the option off. */
+    public double printedLineDiscountTotal(Bill bill) {
+        return isPrintLinePricesAfterTypeDiscount() ? InwardFinalBillPrintAmounts.lineDiscountTotal(bill) : 0.0;
+    }
+
+    /** A saved total or discount of the bill, less the Type Discounts already taken off the printed lines. */
+    public double printedBillAmount(Bill bill, double savedAmount) {
+        return InwardFinalBillPrintAmounts.lessLineDiscounts(savedAmount, printedLineDiscountTotal(bill));
     }
 
     /**
@@ -5371,6 +5448,39 @@ public class BhtSummeryController implements Serializable {
             return true;
         }
         return false;
+    }
+
+    /** Opt-in: a charge line with a Type Discount needs a Comment. Off by default. */
+    public static final String LINE_DISCOUNT_COMMENT_REQUIRED_KEY
+            = "Inward Final Bill - Line Discount Comment Required";
+
+    /** True when the option is on; the page then marks the Comment boxes. */
+    public boolean isLineDiscountCommentRuleOn() {
+        return configOptionApplicationController.getBooleanValueByKey(LINE_DISCOUNT_COMMENT_REQUIRED_KEY, false);
+    }
+
+    /**
+     * Line comment rule for the actions that save a bill. Kept out of
+     * errorCheck() for the same reason as {@link #discountCommentMissing(String)}.
+     */
+    private boolean lineDiscountCommentMissing(String action) {
+        if (!isLineDiscountCommentRuleOn()) {
+            return false;
+        }
+        List<String> lines = new ArrayList<>();
+        for (ChargeItemTotal cit : getChargeItemTotals()) {
+            if (cit.getChargeTypeDiscount() != 0
+                    && (cit.getComments() == null || cit.getComments().trim().isEmpty())) {
+                InwardChargeType type = cit.getInwardChargeType();
+                lines.add(type.getName() != null ? type.getName() : type.getLabel());
+            }
+        }
+        if (lines.isEmpty()) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("Please enter a Comment for each line with a Type Discount before " + action
+                + " the bill: " + String.join(", ", lines));
+        return true;
     }
 
     private boolean checkCatTotal() {
@@ -6806,6 +6916,16 @@ public class BhtSummeryController implements Serializable {
             Map<InwardChargeType, String> groupByType,
             Map<InwardChargeType, Integer> orderByType,
             Map<InwardChargeType, String> labelByType) {
+        return buildBundledRows(billItems, groupByType, orderByType, labelByType, BillItem::getAdjustedValue);
+    }
+
+    /** Same as above, with the amount to print for each line given by {@code amountOf}. */
+    static List<FinalBillPrintRowDTO> buildBundledRows(
+            List<BillItem> billItems,
+            Map<InwardChargeType, String> groupByType,
+            Map<InwardChargeType, Integer> orderByType,
+            Map<InwardChargeType, String> labelByType,
+            java.util.function.ToDoubleFunction<BillItem> amountOf) {
 
         Map<InwardChargeType, Double> totalsByType = new java.util.EnumMap<>(InwardChargeType.class);
         if (billItems != null) {
@@ -6814,7 +6934,7 @@ public class BhtSummeryController implements Serializable {
                 if (type == null || !groupByType.containsKey(type)) {
                     continue;
                 }
-                totalsByType.merge(type, bi.getAdjustedValue(), Double::sum);
+                totalsByType.merge(type, amountOf.applyAsDouble(bi), Double::sum);
             }
         }
 
@@ -6918,7 +7038,7 @@ public class BhtSummeryController implements Serializable {
             labelByType.put(type, configOptionApplicationController.getInwardChargeTypeFinalBillLabel(type));
         }
 
-        return buildBundledRows(items, groupByType, orderByType, labelByType);
+        return buildBundledRows(items, groupByType, orderByType, labelByType, this::printedLineAmount);
     }
 
     public String navigateToIntrimBill() {
@@ -7899,11 +8019,15 @@ public class BhtSummeryController implements Serializable {
     private boolean createChargeItemTotalsUnderLock() {
         Long startedEncounterId = patientEncounter == null ? null : patientEncounter.getId();
         Map<InwardChargeType, Double> previousTypeDiscounts = new HashMap<>();
+        Map<InwardChargeType, String> previousComments = new HashMap<>();
         List<ChargeItemTotal> previousRows = chargeItemTotals;
         if (previousRows != null) {
             for (ChargeItemTotal old : previousRows) {
                 if (old.getChargeTypeDiscount() != 0) {
                     previousTypeDiscounts.put(old.getInwardChargeType(), old.getChargeTypeDiscount());
+                }
+                if (old.getComments() != null) {
+                    previousComments.put(old.getInwardChargeType(), old.getComments());
                 }
             }
         }
@@ -7944,6 +8068,10 @@ public class BhtSummeryController implements Serializable {
             Double previous = previousTypeDiscounts.get(cit.getInwardChargeType());
             if (previous != null) {
                 cit.setChargeTypeDiscount(previous);
+            }
+            String previousComment = previousComments.get(cit.getInwardChargeType());
+            if (previousComment != null) {
+                cit.setComments(previousComment);
             }
         }
 

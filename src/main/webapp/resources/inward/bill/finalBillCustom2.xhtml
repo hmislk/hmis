@@ -147,7 +147,7 @@
                         <tr style="border-top: 1px solid #000;">
                             <td style="font-weight: bold;">Total Amount</td>
                             <td style="text-align: right; font-weight: bold;">
-                                <h:outputLabel value="#{cc.attrs.bill.hospitalFee}">
+                                <h:outputLabel value="#{bhtSummeryController.printedBillAmount(cc.attrs.bill, cc.attrs.bill.hospitalFee)}">
                                     <f:convertNumber pattern="#,##0.00" />
                                 </h:outputLabel>
                             </td>
@@ -315,13 +315,13 @@
                 <table class="w-100 mt-3" style="font-size: 12px;">
                     <tr>
                         <td>Hospital Bill Total</td>
-                        <td style="text-align: right;"><h:outputLabel value="#{cc.attrs.bill.hospitalFee}"><f:convertNumber pattern="#,##0.00" /></h:outputLabel></td>
+                        <td style="text-align: right;"><h:outputLabel value="#{bhtSummeryController.printedBillAmount(cc.attrs.bill, cc.attrs.bill.hospitalFee)}"><f:convertNumber pattern="#,##0.00" /></h:outputLabel></td>
                     </tr>
                     <tr>
                         <td>Professional Bill Total</td>
                         <td style="text-align: right;"><h:outputLabel value="#{cc.attrs.bill.professionalFee}"><f:convertNumber pattern="#,##0.00" /></h:outputLabel></td>
                     </tr>
-                    <h:panelGroup rendered="#{cc.attrs.bill.discount ne 0.0 and not empty cc.attrs.bill.discountCommentText}">
+                    <h:panelGroup rendered="#{bhtSummeryController.printedBillAmount(cc.attrs.bill, cc.attrs.bill.discount) ne 0.0 and not empty cc.attrs.bill.discountCommentText}">
                         <tr>
                             <td colspan="2">Discount Comment: <h:outputText value="#{cc.attrs.bill.discountCommentText}"/></td>
                         </tr>

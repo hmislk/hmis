@@ -17,6 +17,7 @@ import java.nio.channels.Channel;
 import javax.inject.Named;
 import javax.enterprise.context.RequestScoped;
 
+import com.divudi.core.util.InwardFinalBillPrintAmounts;
 import com.divudi.core.util.CommonFunctions;
 import com.divudi.core.util.JsfUtil;
 
@@ -146,7 +147,15 @@ public class PdfController {
      * does not need to change.
      */
     public byte[] createFinalBillSnapshotPdf(Bill bill, List<Map.Entry<String, Double>> categoryTotals, List<Bill> paymentBills) throws IOException {
-        String html = buildFinalBillSnapshotHtml(bill, categoryTotals, paymentBills);
+        return createFinalBillSnapshotPdf(bill, categoryTotals, paymentBills, 0.0);
+    }
+
+    /**
+     * @param lineDiscounts Type Discounts already taken off {@code categoryTotals}; they are
+     * left out of the printed totals and discount. The net total does not change.
+     */
+    public byte[] createFinalBillSnapshotPdf(Bill bill, List<Map.Entry<String, Double>> categoryTotals, List<Bill> paymentBills, double lineDiscounts) throws IOException {
+        String html = buildFinalBillSnapshotHtml(bill, categoryTotals, paymentBills, lineDiscounts);
         ByteArrayOutputStream outputStream = new ByteArrayOutputStream();
         com.itextpdf.html2pdf.ConverterProperties converterProperties = new com.itextpdf.html2pdf.ConverterProperties();
         converterProperties.setFontProvider(buildFinalBillSnapshotFontProvider());
@@ -184,7 +193,7 @@ public class PdfController {
         return fontProvider;
     }
 
-    private String buildFinalBillSnapshotHtml(Bill bill, List<Map.Entry<String, Double>> categoryTotals, List<Bill> paymentBills) {
+    private String buildFinalBillSnapshotHtml(Bill bill, List<Map.Entry<String, Double>> categoryTotals, List<Bill> paymentBills, double lineDiscounts) {
         DecimalFormat df = new DecimalFormat("#,##0.00");
         SimpleDateFormat dtf = new SimpleDateFormat("dd/MM/yyyy hh:mm a");
 
@@ -204,7 +213,7 @@ public class PdfController {
         appendFinalBillSnapshotLetterhead(sb, bill);
         appendFinalBillSnapshotIdentity(sb, bill, dtf);
         appendFinalBillSnapshotPatientInfo(sb, bill, dtf);
-        appendFinalBillSnapshotFinancialSummary(sb, bill, df);
+        appendFinalBillSnapshotFinancialSummary(sb, bill, df, lineDiscounts);
         appendFinalBillSnapshotCategoryTotals(sb, categoryTotals, df);
         appendFinalBillSnapshotPayments(sb, paymentBills, df, dtf);
         appendFinalBillSnapshotProfessionalFees(sb, bill, df);
@@ -295,10 +304,10 @@ public class PdfController {
         sb.append("</table></div>");
     }
 
-    private void appendFinalBillSnapshotFinancialSummary(StringBuilder sb, Bill bill, DecimalFormat df) {
-        double grantTotal = bill != null ? bill.getGrantTotal() : 0.0;
-        double discount = bill != null ? bill.getDiscount() : 0.0;
-        double claimableTotal = bill != null ? bill.getClaimableTotal() : 0.0;
+    private void appendFinalBillSnapshotFinancialSummary(StringBuilder sb, Bill bill, DecimalFormat df, double lineDiscounts) {
+        double grantTotal = bill != null ? InwardFinalBillPrintAmounts.lessLineDiscounts(bill.getGrantTotal(), lineDiscounts) : 0.0;
+        double discount = bill != null ? InwardFinalBillPrintAmounts.lessLineDiscounts(bill.getDiscount(), lineDiscounts) : 0.0;
+        double claimableTotal = bill != null ? InwardFinalBillPrintAmounts.lessLineDiscounts(bill.getClaimableTotal(), lineDiscounts) : 0.0;
         double netTotal = bill != null ? bill.getNetTotal() : 0.0;
         double paidAmount = bill != null ? bill.getPaidAmount() : 0.0;
         double due = netTotal - paidAmount;

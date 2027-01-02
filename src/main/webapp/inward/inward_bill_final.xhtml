@@ -636,7 +636,7 @@
                             </p:column>
 
                             <p:column headerText="Total" sortBy="#{c.total}" class="text-end" width="10em;">
-                                <h:outputLabel value="#{c.total}" class="w-100 text-end">
+                                <h:outputLabel id="catTotal" value="#{c.total}" class="w-100 text-end">
                                     <f:convertNumber pattern="#,##0.00"/>
                                 </h:outputLabel>
                             </p:column>
@@ -653,17 +653,21 @@
                                 </h:outputLabel>
                             </p:column>
 
+                            <!-- The discount box refreshes only its own row and the totals. A refresh of the whole table would
+                                 delete what the user already types in the next box. changeDiscountListener refreshes the
+                                 VAT row, or the whole table when lines were added, removed or reloaded. -->
                             <p:column headerText="Type Discount" class="text-end" width="10em;">
                                 <p:inputText
                                     autocomplete="off"
                                     id="catTypeDiscount"
                                     class="w-100 text-end"
+                                    onfocus="this.select()"
                                     title="Charge type discount for #{c.inwardChargeType.name}"
                                     value="#{c.chargeTypeDiscount}"
                                     disabled="#{c.total eq 0 or c.inwardChargeType eq 'ComputedVAT'}">
                                     <f:convertNumber pattern="#,##0.00"/>
                                     <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}"
-                                            update="@this catNetTotal :#{p:resolveFirstComponentWithId('tot',view).clientId} :#{p:resolveFirstComponentWithId('dList',view).clientId}"
+                                            update="@this catNetTotal :#{p:resolveFirstComponentWithId('tot',view).clientId} :growl"
                                             event="blur"
                                             listener="#{bhtSummeryController.changeDiscountListener(c)}"/>
                                     <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="keyup"
@@ -683,6 +687,7 @@
                                     autocomplete="off" 
                                     id="catAdj" 
                                     class="w-100 text-end"
+                                    onfocus="this.select()"
                                     value="#{c.adjustedTotal}"
                                     disabled="#{c.inwardChargeType eq 'ComputedVAT'
                                                 or (!configOptionApplicationController.getBooleanValueByKeyReadOnly('Inward Final Bill - Allow Editing Adjusted Total For All Charge Types', false)
@@ -709,6 +714,8 @@
                                     autocomplete="off"
                                     id="catComment"
                                     class="w-100"
+                                    title="Comment for #{c.inwardChargeType.name}"
+                                    placeholder="#{bhtSummeryController.lineDiscountCommentRuleOn ? 'Required with Type Discount' : ''}"
                                     value="#{c.comments}">
                                     <p:ajax process="@this :#{p:resolveFirstComponentWithId('pageAdmissionId',view).clientId}" event="blur"
                                             update=":#{p:resolveFirstComponentWithId('settle',view).clientId} :#{p:resolveFirstComponentWithId('saveProvisional',view).clientId}"

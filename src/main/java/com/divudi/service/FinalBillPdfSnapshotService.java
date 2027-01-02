@@ -43,7 +43,8 @@ public class FinalBillPdfSnapshotService {
 
         List<Map.Entry<String, Double>> categoryTotals = bhtSummeryController.foldInwardCategoryTotals(bill);
         List<Bill> paymentBills = bhtSummeryController.getPatientPaymentBillsForFinalBill(bill);
-        byte[] pdfBytes = pdfController.createFinalBillSnapshotPdf(bill, categoryTotals, paymentBills);
+        byte[] pdfBytes = pdfController.createFinalBillSnapshotPdf(bill, categoryTotals, paymentBills,
+                bhtSummeryController.printedLineDiscountTotal(bill));
 
         FinalBillPdfSnapshot snapshot = new FinalBillPdfSnapshot();
         snapshot.setBill(bill);
