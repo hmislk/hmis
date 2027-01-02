@@ -512,22 +512,27 @@ public class IncomeBundle implements Serializable {
     public void generateRetailAndCostDetailsForPharmaceuticalBill() {
         saleValue = 0;
         purchaseValue = 0;
+        costValue = 0;
         grossProfitValue = 0;
 
         for (IncomeRow r : getRows()) {
             Bill b = r.getBill();
             double retail;
             double purchase;
+            double cost;
             boolean bothKnown = true;
             if (b != null && b.getBillFinanceDetails() != null) {
                 BigDecimal retailBd = b.getBillFinanceDetails().getTotalRetailSaleValue();
                 BigDecimal purchaseBd = b.getBillFinanceDetails().getTotalPurchaseValue();
                 retail = retailBd == null ? 0 : retailBd.doubleValue();
                 purchase = purchaseBd == null ? 0 : purchaseBd.doubleValue();
+                BigDecimal costBd = b.getBillFinanceDetails().getTotalCostValue();
+                cost = costBd == null ? 0 : costBd.doubleValue();
                 bothKnown = retailBd != null && purchaseBd != null;
             } else {
                 retail = r.getRetailValue();
                 purchase = r.getPurchaseValue();
+                cost = r.getTotalCostValue();
             }
             BillTypeAtomic type = b != null && b.getBillTypeAtomic() != null ? b.getBillTypeAtomic() : r.getBillTypeAtomic();
             retail = signedByBillType(type, retail);
@@ -535,6 +540,7 @@ public class IncomeBundle implements Serializable {
 
             saleValue += retail;
             purchaseValue += purchase;
+            costValue += signedByBillType(type, cost);
             if (bothKnown) {
                 grossProfitValue += retail - purchase;
             }
@@ -567,6 +573,7 @@ public class IncomeBundle implements Serializable {
     public void generateRetailAndCostDetailsForPharmaceuticalBillType() {
         saleValue = 0;
         purchaseValue = 0;
+        costValue = 0;
         grossProfitValue = 0;
 
         Map<BillTypeAtomic, IncomeRow> grouped = new LinkedHashMap<>();
@@ -593,6 +600,7 @@ public class IncomeBundle implements Serializable {
 //                    : b.getRetailRate();
             Double rRate = b.getRetailRate();
             Double pRate = b.getPurchaseRate();
+            Double cRate = b.getItemBatch() != null ? b.getItemBatch().getCostRate() : null;
 
             if (q == null || rRate == null || pRate == null) {
                 continue;
@@ -601,9 +609,11 @@ public class IncomeBundle implements Serializable {
             double qty = Math.abs(q);
             double retail = Math.abs(rRate);
             double purchase = Math.abs(pRate);
+            double cost = cRate == null ? 0 : Math.abs(cRate);
 
             double retailTotal = 0;
             double purchaseTotal = 0;
+            double costTotal = 0;
             double grossProfit = 0;
 
             switch (bc) {
@@ -612,12 +622,14 @@ public class IncomeBundle implements Serializable {
                 case PREBILL:
                     retailTotal = retail * qty;
                     purchaseTotal = purchase * qty;
+                    costTotal = cost * qty;
                     grossProfit = (retail - purchase) * qty;
                     break;
                 case CANCELLATION:
                 case REFUND:
                     retailTotal = -retail * qty;
                     purchaseTotal = -purchase * qty;
+                    costTotal = -cost * qty;
                     grossProfit = -(retail - purchase) * qty;
                     break;
                 default:
@@ -632,10 +644,12 @@ public class IncomeBundle implements Serializable {
 
             groupRow.setRetailValue(groupRow.getRetailValue() + retailTotal);
             groupRow.setPurchaseValue(groupRow.getPurchaseValue() + purchaseTotal);
+            groupRow.setTotalCostValue(groupRow.getTotalCostValue() + costTotal);
             groupRow.setGrossProfit(groupRow.getGrossProfit() + grossProfit);
 
             saleValue += retailTotal;
             purchaseValue += purchaseTotal;
+            costValue += costTotal;
             grossProfitValue += grossProfit;
         }
 
