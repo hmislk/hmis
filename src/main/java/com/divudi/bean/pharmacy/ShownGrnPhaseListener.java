@@ -34,6 +34,28 @@ public class ShownGrnPhaseListener implements PhaseListener {
                 .handleNavigation(context, null, LEAVE_TO + "&" + NOTICE + "=" + key);
     }
 
+    /**
+     * The same check again, for an action that holds the lock of its controller.
+     * Another GRN can be opened while the action waits for that lock (#27626).
+     *
+     * @return true if the page is left. The action must then write nothing, and
+     * the controller must drop its open GRN: the values of the old page can be
+     * in it.
+     */
+    static boolean leftStalePage(String tokenParameter, String currentToken) {
+        FacesContext context = FacesContext.getCurrentInstance();
+        if (context == null) {
+            return false;
+        }
+        String shown = context.getExternalContext().getRequestParameterMap().get(tokenParameter);
+        // Other forms and pages send no token.
+        if (shown == null || !GrnStateCheck.isStalePage(shown, currentToken)) {
+            return false;
+        }
+        leaveToPoList(context, GrnStateCheck.OTHER_GRN_OPENED);
+        return true;
+    }
+
     private void showNotice(FacesContext context) {
         String key = context.getExternalContext().getRequestParameterMap().get(NOTICE);
         // Test the key first: this runs for every page, also before a login.
