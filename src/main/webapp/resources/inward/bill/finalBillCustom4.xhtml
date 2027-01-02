@@ -817,8 +817,8 @@
                                 <ui:repeat value="#{bhtSummeryController.getBundledFinalBillRows(cc.attrs.bill)}" var="row">
                                     <tr style="width: 100%; font-weight: 400; line-height: 18px;">
                                         <td style="text-align: left; font-size: 13px !important;
-                                                    max-width: 150px; white-space: nowrap;
-                                                    overflow: hidden; text-overflow: ellipsis;">
+                                                    max-width: 150px; white-space: normal;
+                                                    overflow-wrap: break-word; overflow: visible;">
                                             <h:outputLabel value="#{row.label}" style="display: inline;" />
                                         </td>
                                         <td style="margin-top: -10px;">
