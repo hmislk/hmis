@@ -38,7 +38,9 @@ public class ShownGrnPhaseListener implements PhaseListener {
      * The same check again, for an action that holds the lock of its controller.
      * Another GRN can be opened while the action waits for that lock (#27626).
      *
-     * @return true if the page is left; the action must then write nothing
+     * @return true if the page is left. The action must then write nothing, and
+     * the controller must drop its open GRN: the values of the old page can be
+     * in it.
      */
     static boolean leftStalePage(String tokenParameter, String currentToken) {
         FacesContext context = FacesContext.getCurrentInstance();

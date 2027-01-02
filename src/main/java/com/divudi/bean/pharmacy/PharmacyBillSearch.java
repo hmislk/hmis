@@ -28,9 +28,7 @@ import com.divudi.ejb.CashTransactionBean;
 import com.divudi.ejb.EjbApplication;
 import com.divudi.ejb.PharmacyBean;
 import com.divudi.ejb.PharmacyCalculation;
-import com.divudi.service.pharmacy.GrnReviewService;
 import com.divudi.service.StaffService;
-import com.divudi.core.entity.Request;
 import com.divudi.core.entity.Bill;
 import com.divudi.core.entity.BillComponent;
 import com.divudi.core.entity.BillEntry;
@@ -130,8 +128,6 @@ public class PharmacyBillSearch implements Serializable {
     private StaffService staffBean;
     @EJB
     BillService billService;
-    @EJB
-    private GrnReviewService grnReviewService;
     @EJB
     private BillFeeFacade billFeeFacade;
     @EJB
@@ -2026,22 +2022,26 @@ public class PharmacyBillSearch implements Serializable {
     }
 
     public String navigateToEditSavedGrnCosting() {
-        if (bill == null) {
+        // Taken once: another tab can change the field.
+        return editSavedGrnCosting(bill);
+    }
+
+    private String editSavedGrnCosting(Bill selected) {
+        if (selected == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
-        if (bill.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
+        Long billId = selected.getId();
+        if (selected.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
-        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+        if (billFacade.findWithoutCache(billId).isRetired()) {
             JsfUtil.addErrorMessage("This GRN was rejected");
             return null;
         }
-        // Read first: a Send back between the two reads makes a later save refused.
-        Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
-        bill = billService.reloadBill(bill);
-        return grnCostingController.openSavedGrn(bill, sendBack);
+        bill = billService.reloadBill(selected);
+        return grnCostingController.openSavedGrn(billId);
     }
 
     /**
@@ -2054,12 +2054,13 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
-        bill = billService.reloadBill(billId);
-        if (bill == null) {
+        Bill loaded = billService.reloadBill(billId);
+        bill = loaded;
+        if (loaded == null) {
             JsfUtil.addErrorMessage("Bill not found");
             return null;
         }
-        return navigateToEditSavedGrnCosting();
+        return editSavedGrnCosting(loaded);
     }
 
     /**
@@ -2071,22 +2072,26 @@ public class PharmacyBillSearch implements Serializable {
      * legacy reachability during a native-SQL conversion).
      */
     public String navigateToEditSavedGrnCostingNative() {
-        if (bill == null) {
+        // Taken once: another tab can change the field.
+        return editSavedGrnCostingNative(bill);
+    }
+
+    private String editSavedGrnCostingNative(Bill selected) {
+        if (selected == null) {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
-        if (bill.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
+        Long billId = selected.getId();
+        if (selected.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
             JsfUtil.addErrorMessage("Selected bill is not a saved GRN (PRE).");
             return null;
         }
-        if (billFacade.findWithoutCache(bill.getId()).isRetired()) {
+        if (billFacade.findWithoutCache(billId).isRetired()) {
             JsfUtil.addErrorMessage("This GRN was rejected");
             return null;
         }
-        // Read first: a Send back between the two reads makes a later save refused.
-        Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
-        bill = billService.reloadBill(bill);
-        return grnCostingNativeSqlController.openSavedGrn(bill, sendBack);
+        bill = billService.reloadBill(selected);
+        return grnCostingNativeSqlController.openSavedGrn(billId);
     }
 
     /**
@@ -2099,12 +2104,13 @@ public class PharmacyBillSearch implements Serializable {
             JsfUtil.addErrorMessage("No Bill Selected");
             return null;
         }
-        bill = billService.reloadBill(billId);
-        if (bill == null) {
+        Bill loaded = billService.reloadBill(billId);
+        bill = loaded;
+        if (loaded == null) {
             JsfUtil.addErrorMessage("Bill not found");
             return null;
         }
-        return navigateToEditSavedGrnCostingNative();
+        return editSavedGrnCostingNative(loaded);
     }
 
 //    public String navigateToApproveGrn() {

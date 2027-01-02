@@ -96,6 +96,7 @@ class GrnOpenUnderLockTest {
     private static final class RecordingReviewService extends GrnReviewService {
 
         private final List<String> writes = new ArrayList<>();
+        private Reads reads = new Reads();
 
         @Override
         public void writeNewGrn(Runnable w) {
@@ -141,17 +142,31 @@ class GrnOpenUnderLockTest {
 
         @Override
         public Request findLatestSendBack(long billId) {
+            reads.add("sendBack");
             return null;
+        }
+    }
+
+    /** The order of the reads, and whether the controller was locked. */
+    private static final class Reads {
+
+        private final List<String> log = new ArrayList<>();
+        private Object lock;
+
+        private void add(String read) {
+            log.add(lock != null && Thread.holdsLock(lock) ? read + " locked" : read);
         }
     }
 
     private static final class OpenBillFacade extends BillFacade {
 
-        private Bill saved;
+        private final Map<Object, Bill> rows = new HashMap<>();
+        private Reads reads = new Reads();
 
         @Override
         public Bill findWithoutCache(Object id) {
-            return saved;
+            reads.add("bill");
+            return rows.get(id);
         }
     }
 
@@ -178,7 +193,17 @@ class GrnOpenUnderLockTest {
         private final Map<String, Action> actions = new java.util.LinkedHashMap<>();
         private java.util.function.Supplier<String> token;
         private java.util.function.Supplier<Bill> openBill;
-        private java.util.function.Consumer<Bill> open;
+        private java.util.function.Function<Long, String> open;
+
+        private void row(Bill bill) {
+            billFacade.rows.put(bill.getId(), bill);
+        }
+
+        private void recordReads(Reads reads) {
+            reads.lock = controller;
+            review.reads = reads;
+            billFacade.reads = reads;
+        }
     }
 
     private static void set(Object target, String name, Object value) {
@@ -254,6 +279,7 @@ class GrnOpenUnderLockTest {
         Rig rig = new Rig();
         GrnCostingNativeSqlController c = new GrnCostingNativeSqlController();
         GrnCostingController legacy = (GrnCostingController) legacyRig().controller;
+        set(legacy, "billFacade", rig.billFacade);
         set(c, "billFacade", rig.billFacade);
         set(c, "billItemFacade", new NoLinesFacade());
         set(c, "grnReviewService", rig.review);
@@ -265,7 +291,7 @@ class GrnOpenUnderLockTest {
         rig.tokenParameter = "shownGrnTokenNative";
         rig.token = c::getPageToken;
         rig.openBill = c::getCurrentGrnBillPre;
-        rig.open = b -> c.openSavedGrn(b, null);
+        rig.open = c::openSavedGrn;
         rig.actions.put("save", c::requestWithSaveApprove);
         rig.actions.put("finalize", c::finalizeGrnWithSaveApprove);
         rig.actions.put("approve", c::approveGrnWithSaveApprove);
@@ -298,7 +324,7 @@ class GrnOpenUnderLockTest {
         rig.tokenParameter = "shownGrnTokenLegacy";
         rig.token = c::getPageToken;
         rig.openBill = c::getCurrentGrnBillPre;
-        rig.open = b -> c.openSavedGrn(b, null);
+        rig.open = c::openSavedGrn;
         rig.actions.put("save", c::requestWithSaveApprove);
         rig.actions.put("finalize", c::finalizeGrnWithSaveApprove);
         rig.actions.put("approve", c::approveGrnWithSaveApprove);
@@ -322,8 +348,8 @@ class GrnOpenUnderLockTest {
     /** Opens a saved GRN and gives the review actions what they need. */
     private static void openForAction(Rig rig, String action) {
         Bill grn = savedGrn(7L, "sendBack".equals(action));
-        rig.billFacade.saved = grn;
-        rig.open.accept(grn);
+        rig.row(grn);
+        rig.open.apply(7L);
         if (rig.controller instanceof GrnCostingController) {
             ((GrnCostingController) rig.controller).setReviewReason("wrong rate");
         } else {
@@ -428,8 +454,10 @@ class GrnOpenUnderLockTest {
     private static void assertOpenWaits(Rig rig) throws InterruptedException {
         Bill first = savedGrn(7L, false);
         Bill second = savedGrn(8L, false);
-        rig.open.accept(first);
-        Thread opener = new Thread(() -> rig.open.accept(second));
+        rig.row(first);
+        rig.row(second);
+        rig.open.apply(7L);
+        Thread opener = new Thread(() -> rig.open.apply(8L));
         synchronized (rig.controller) {
             opener.start();
             assertTrue(waitsForLock(opener), "the second GRN was opened during the action");
@@ -466,14 +494,171 @@ class GrnOpenUnderLockTest {
         synchronized (rig.controller) {
             save.start();
             assertTrue(waitsForLock(save));
-            rig.billFacade.saved = other;
-            rig.open.accept(other);
+            rig.row(other);
+            rig.open.apply(8L);
         }
         save.join(WAIT_MILLIS);
 
         assertEquals(Collections.emptyList(), rig.review.writes);
         assertEquals(1, faces.navigations.size());
         assertNotSame(shown, rig.token.get());
+    }
+
+    /** A GRN opened while the Save of the same GRN runs. */
+    private static void assertReopenReadsTheSavedHeader(Rig rig) throws InterruptedException {
+        Bill before = savedGrn(7L, false);
+        before.setInvoiceNumber("before the save");
+        rig.row(before);
+        rig.open.apply(7L);
+        Bill saved = savedGrn(7L, false);
+        saved.setInvoiceNumber("saved");
+        Thread reopen = new Thread(() -> rig.open.apply(7L));
+        synchronized (rig.controller) {
+            reopen.start();
+            assertTrue(waitsForLock(reopen));
+            rig.row(saved);
+        }
+        reopen.join(WAIT_MILLIS);
+
+        assertEquals("saved", rig.openBill.get().getInvoiceNumber());
+    }
+
+    @Test
+    void nativeReopenDuringSaveReadsTheSavedHeader() throws Exception {
+        assertReopenReadsTheSavedHeader(nativeRig());
+    }
+
+    @Test
+    void legacyReopenDuringSaveReadsTheSavedHeader() throws Exception {
+        assertReopenReadsTheSavedHeader(legacyRig());
+    }
+
+    private static Bill rejected() {
+        Bill b = savedGrn(8L, false);
+        b.setRetired(true);
+        return b;
+    }
+
+    private static Bill approved() {
+        Bill b = savedGrn(8L, true);
+        b.setBillTypeAtomic(BillTypeAtomic.PHARMACY_GRN);
+        return b;
+    }
+
+    /** The second GRN changes while its open waits for the lock. */
+    private static void assertRefusedAfterTheWait(Rig rig, Bill changed, String message)
+            throws InterruptedException {
+        Bill first = savedGrn(7L, false);
+        rig.row(first);
+        rig.row(savedGrn(8L, false));
+        rig.open.apply(7L);
+        String token = rig.token.get();
+        Faces faces = new Faces();
+        List<String> results = new ArrayList<>();
+        Thread opener = new Thread(() -> {
+            faces.install();
+            results.add(rig.open.apply(8L));
+        });
+        synchronized (rig.controller) {
+            opener.start();
+            assertTrue(waitsForLock(opener));
+            if (changed == null) {
+                rig.billFacade.rows.remove(8L);
+            } else {
+                rig.row(changed);
+            }
+        }
+        opener.join(WAIT_MILLIS);
+
+        assertEquals(Collections.singletonList((String) null), results);
+        assertEquals(Collections.singletonList(message), faces.messages);
+        assertSame(first, rig.openBill.get());
+        assertEquals(token, rig.token.get());
+    }
+
+    @TestFactory
+    List<DynamicTest> changedGrnIsRefusedAfterTheWait() {
+        List<DynamicTest> tests = new ArrayList<>();
+        for (boolean isNative : new boolean[]{true, false}) {
+            String label = isNative ? "native " : "legacy ";
+            tests.add(DynamicTest.dynamicTest(label + "rejected", () -> assertRefusedAfterTheWait(
+                    isNative ? nativeRig() : legacyRig(), rejected(), "This GRN was rejected")));
+            tests.add(DynamicTest.dynamicTest(label + "approved", () -> assertRefusedAfterTheWait(
+                    isNative ? nativeRig() : legacyRig(), approved(), "Selected bill is not a saved GRN (PRE).")));
+            tests.add(DynamicTest.dynamicTest(label + "missing", () -> assertRefusedAfterTheWait(
+                    isNative ? nativeRig() : legacyRig(), null, "Bill not found")));
+        }
+        return tests;
+    }
+
+    private static void assertReadOrder(Rig rig) {
+        rig.row(savedGrn(7L, false));
+        Reads reads = new Reads();
+        rig.recordReads(reads);
+
+        rig.open.apply(7L);
+
+        assertEquals(Arrays.asList("sendBack locked", "bill locked"), reads.log);
+    }
+
+    @Test
+    void nativeReadsTheSendBackBeforeTheBillUnderTheLock() {
+        assertReadOrder(nativeRig());
+    }
+
+    @Test
+    void legacyReadsTheSendBackBeforeTheBillUnderTheLock() {
+        assertReadOrder(legacyRig());
+    }
+
+    @Test
+    void legacyViewStillShowsAnApprovedGrn() throws Exception {
+        Rig rig = nativeRig();
+        openForAction(rig, "legacyView");
+        Bill approved = approved();
+        approved.setId(7L);
+        rig.row(approved);
+        Field field = GrnCostingNativeSqlController.class.getDeclaredField("grnCostingController");
+        field.setAccessible(true);
+        GrnCostingController legacy = (GrnCostingController) field.get(rig.controller);
+
+        rig.actions.get("legacyView").run();
+
+        assertSame(approved, legacy.getCurrentGrnBillPre());
+    }
+
+    /**
+     * The submitted values of the old page can be in the open copy of the other
+     * GRN before the action is refused.
+     */
+    private static void assertRefusedActionDropsTheOpenCopy(Rig rig, String action) {
+        openForAction(rig, action);
+        String shownByFirstPage = rig.token.get();
+        Bill other = savedGrn(8L, false);
+        rig.row(other);
+        rig.open.apply(8L);
+        String shownBySecondPage = rig.token.get();
+        // What the model update of the first page's request does.
+        rig.openBill.get().setInvoiceNumber("typed for the first GRN");
+        Faces faces = new Faces();
+        faces.install();
+        faces.requestParameters.put(rig.tokenParameter, shownByFirstPage);
+
+        rig.actions.get(action).run();
+
+        assertNotSame(other, rig.openBill.get());
+        assertEquals(null, rig.openBill.get().getInvoiceNumber());
+
+        faces.requestParameters.put(rig.tokenParameter, shownBySecondPage);
+        rig.actions.get("save").run();
+
+        assertEquals(Collections.emptyList(), rig.review.writes);
+    }
+
+    @TestFactory
+    List<DynamicTest> refusedActionDropsTheOpenCopy() {
+        return forEachAction("drops the open copy",
+                (rig, name) -> assertRefusedActionDropsTheOpenCopy(rig, name));
     }
 
     @Test

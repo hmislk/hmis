@@ -299,7 +299,11 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     private boolean leftStalePage() {
-        return ShownGrnPhaseListener.leftStalePage("shownGrnTokenNative", pageToken);
+        if (!ShownGrnPhaseListener.leftStalePage("shownGrnTokenNative", pageToken)) {
+            return false;
+        }
+        clear();
+        return true;
     }
 
     public void clear() {
@@ -385,12 +389,23 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     /**
-     * Opens a saved GRN in one step. It waits for a running action on the GRN
-     * that is open now (#27626).
+     * Opens a saved GRN. It waits for a running action on the GRN that is open
+     * now, and reads the GRN after that wait (#27626).
+     *
+     * @return the page, or null if the GRN cannot be opened; the open GRN then
+     * stays as it is
      */
-    public synchronized String openSavedGrn(Bill savedGrn, Request openedSendBack) {
-        setCurrentGrnBillPre(savedGrn);
-        return navigateToEditGrnCosting(openedSendBack);
+    public synchronized String openSavedGrn(Long billId) {
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(billId);
+        Bill saved = billFacade.findWithoutCache(billId);
+        String problem = GrnStateCheck.openProblem(saved);
+        if (problem != null) {
+            JsfUtil.addErrorMessage(problem);
+            return null;
+        }
+        setCurrentGrnBillPre(saved);
+        return navigateToEditGrnCosting(sendBack);
     }
 
     /**
@@ -471,12 +486,11 @@ public class GrnCostingNativeSqlController implements Serializable {
      * native draft already exists. The only working precedent in this codebase
      * for opening an existing saved GRN in the legacy bean is
      * {@code PharmacyBillSearch.navigateToEditSavedGrnCosting()}, which hands
-     * the Bill over directly via {@code openSavedGrn()} rather than a
+     * the bill id over directly via {@code openSavedGrn()} rather than a
      * request parameter -- that is the pattern mirrored here.
      */
     public String navigateToLegacyView() {
-        Request sendBack;
-        Bill reloaded;
+        Long billId;
         // The lock ends before the legacy controller takes its own lock.
         synchronized (this) {
             if (leftStalePage()) {
@@ -486,17 +500,15 @@ public class GrnCostingNativeSqlController implements Serializable {
                 JsfUtil.addErrorMessage("Please save this GRN before switching to Legacy View");
                 return "";
             }
-            // Read first: a Send back between the two reads makes a later save refused.
-            sendBack = grnReviewService.findLatestSendBack(currentGrnBillPre.getId());
-            reloaded = billFacade.findWithoutCache(currentGrnBillPre.getId());
-            if (reloaded == null) {
+            billId = currentGrnBillPre.getId();
+            if (billFacade.findWithoutCache(billId) == null) {
                 JsfUtil.addErrorMessage("Bill not found");
                 return "";
             }
             // The native page of this GRN is left behind.
             newPageToken();
         }
-        return grnCostingController.openSavedGrn(reloaded, sendBack);
+        return grnCostingController.openSavedGrnForView(billId);
     }
 
     // ==================================================================

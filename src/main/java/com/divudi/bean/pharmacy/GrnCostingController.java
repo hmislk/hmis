@@ -223,7 +223,11 @@ public class GrnCostingController implements Serializable {
     }
 
     private boolean leftStalePage() {
-        return ShownGrnPhaseListener.leftStalePage("shownGrnTokenLegacy", pageToken);
+        if (!ShownGrnPhaseListener.leftStalePage("shownGrnTokenLegacy", pageToken)) {
+            return false;
+        }
+        clear();
+        return true;
     }
 
     public void clear() {
@@ -2950,12 +2954,38 @@ public class GrnCostingController implements Serializable {
     }
 
     /**
-     * Opens a saved GRN in one step. It waits for a running action on the GRN
-     * that is open now (#27626).
+     * Opens a saved GRN. It waits for a running action on the GRN that is open
+     * now, and reads the GRN after that wait (#27626).
+     *
+     * @return the page, or null if the GRN cannot be opened; the open GRN then
+     * stays as it is
      */
-    public synchronized String openSavedGrn(Bill savedGrn, Request openedSendBack) {
-        setCurrentGrnBillPre(savedGrn);
-        return navigateToEditGrnCosting(openedSendBack);
+    public synchronized String openSavedGrn(Long billId) {
+        // Read first: a Send back between the two reads makes a later save refused.
+        Request sendBack = grnReviewService.findLatestSendBack(billId);
+        Bill saved = billFacade.findWithoutCache(billId);
+        String problem = GrnStateCheck.openProblem(saved);
+        if (problem != null) {
+            JsfUtil.addErrorMessage(problem);
+            return null;
+        }
+        setCurrentGrnBillPre(saved);
+        return navigateToEditGrnCosting(sendBack);
+    }
+
+    /**
+     * For the Legacy View button of the native page. It also shows a GRN that is
+     * approved.
+     */
+    public synchronized String openSavedGrnForView(Long billId) {
+        Request sendBack = grnReviewService.findLatestSendBack(billId);
+        Bill saved = billFacade.findWithoutCache(billId);
+        if (saved == null) {
+            JsfUtil.addErrorMessage("Bill not found");
+            return "";
+        }
+        setCurrentGrnBillPre(saved);
+        return navigateToEditGrnCosting(sendBack);
     }
 
     /**

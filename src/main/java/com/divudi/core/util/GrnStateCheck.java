@@ -123,6 +123,22 @@ public final class GrnStateCheck {
     }
 
     /**
+     * Why a saved GRN cannot be opened for editing, or null.
+     */
+    public static String openProblem(Bill saved) {
+        if (saved == null) {
+            return "Bill not found";
+        }
+        if (saved.isRetired()) {
+            return "This GRN was rejected";
+        }
+        if (saved.getBillTypeAtomic() != BillTypeAtomic.PHARMACY_GRN_PRE) {
+            return "Selected bill is not a saved GRN (PRE).";
+        }
+        return null;
+    }
+
+    /**
      * True unless the page sent the token that the controller holds now.
      */
     public static boolean isStalePage(String shownToken, String currentToken) {
