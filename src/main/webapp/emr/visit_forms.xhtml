@@ -1,0 +1,564 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:p="http://primefaces.org/ui"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+    <h:body>
+        <ui:composition template="/resources/template/template.xhtml">
+            <ui:define name="content">
+
+                <f:metadata>
+                    <f:viewParam name="id" value="#{clinicalFormController.encounterId}" />
+                    <f:viewAction action="#{clinicalFormController.load()}" />
+                </f:metadata>
+
+                <!-- Unsaved text of the open form: ask before it is replaced or left -->
+                <script type="text/javascript">
+                    //<![CDATA[
+                    window.cfDirty = false;
+                    function cfMarkDirty() {
+                        window.cfDirty = true;
+                    }
+                    function cfClean() {
+                        window.cfDirty = false;
+                    }
+                    function cfConfirmLeave() {
+                        if (!window.cfDirty) {
+                            return true;
+                        }
+                        if (window.confirm('The open form has text that is not saved. Continue and lose it?')) {
+                            window.cfDirty = false;
+                            return true;
+                        }
+                        return false;
+                    }
+                    function cfAfterSave(args) {
+                        if (args && args.formSaved) {
+                            window.cfDirty = false;
+                        }
+                    }
+                    $(document).on('input change', '[id="formVisit:panelOpenForm"]', cfMarkDirty);
+                    $(document).on('click', '[id="formVisit:panelOpenForm"] .ui-chkbox, [id="formVisit:panelOpenForm"] .ui-radiobutton, [id="formVisit:panelOpenForm"] .ui-selectmanybutton, [id="formVisit:panelOpenForm"] .ui-selectonebutton, [id="formVisit:panelOpenForm"] .ui-rating, [id="formVisit:panelOpenForm"] .ui-toggleswitch', cfMarkDirty);
+                    // A form with text that is not saved keeps the session alive
+                    // (one small request each 5 minutes, for 8 hours at most).
+                    window.cfKeepAliveCount = 0;
+                    window.setInterval(function () {
+                        if (window.cfDirty && window.cfKeepAliveCount < 96 && typeof cfKeepAlive === 'function') {
+                            window.cfKeepAliveCount++;
+                            cfKeepAlive();
+                        }
+                    }, 300000);
+                    window.addEventListener('beforeunload', function (e) {
+                        if (window.cfDirty) {
+                            e.preventDefault();
+                            e.returnValue = '';
+                        }
+                    });
+                    //]]>
+                </script>
+
+                <!-- Enter in a one-line input must not submit the form -->
+                <h:form id="formVisit"
+                        onkeydown="if (event.key === 'Enter' &amp;&amp; event.target.tagName === 'INPUT') { event.preventDefault(); return false; }">
+
+                    <p:remoteCommand name="cfKeepAlive" id="rcKeepAlive"
+                                     actionListener="#{clinicalFormController.keepAlive()}"
+                                     process="@this" update="@none" global="false" ignoreAutoUpdate="true" />
+
+                    <h:panelGroup layout="block" styleClass="alert alert-danger m-2"
+                                  rendered="#{clinicalFormController.errorMessage ne null}">
+                        <h:outputText value="#{clinicalFormController.errorMessage}" />
+                    </h:panelGroup>
+
+                    <h:panelGroup layout="block" rendered="#{clinicalFormController.topVisit ne null}">
+
+                        <!-- Header: patient and visit -->
+                        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 m-2">
+                            <div class="d-flex flex-wrap align-items-center gap-3">
+                                <h:outputText styleClass="fw-bold fs-5"
+                                              value="#{clinicalFormController.encounter.patient.person.nameWithTitle}" />
+                                <h:outputText styleClass="text-nowrap" value="Age: #{clinicalFormController.encounter.patient.age}" />
+                                <h:outputText styleClass="text-nowrap" value="PHN: #{clinicalFormController.encounter.patient.phn}"
+                                              rendered="#{not empty clinicalFormController.encounter.patient.phn}" />
+                                <h:panelGroup>
+                                    <h:outputText value="Visit: " />
+                                    <h:outputText value="#{clinicalFormController.visitTime(clinicalFormController.topVisit)}">
+                                        <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                    </h:outputText>
+                                </h:panelGroup>
+                                <h:outputText styleClass="text-nowrap" value="#{clinicalFormController.topVisit.department.name}" />
+                            </div>
+                            <p:commandButton id="btnBackToVisit"
+                                             value="Back to the Visit"
+                                             title="Open the visit page"
+                                             icon="fa fa-arrow-left"
+                                             ajax="false"
+                                             onclick="if (!cfConfirmLeave()) { return false; }"
+                                             styleClass="ui-button-secondary ui-button-outlined"
+                                             action="#{clinicalFormController.backToVisit()}" />
+                        </div>
+
+                        <div class="row">
+                            <!-- Visits -->
+                            <div class="col-12 col-lg-3">
+                                <h:panelGroup id="panelVisits" layout="block">
+                                    <p:panel header="Visits">
+                                        <div class="list-group mb-2">
+                                            <ui:repeat value="#{clinicalFormController.visits}" var="v">
+                                                <div class="list-group-item p-2 #{clinicalFormController.isSelectedVisit(v) ? 'border border-2 border-primary bg-light' : ''}">
+                                                    <p:commandLink id="lnkVisit"
+                                                                   title="Show the forms of this visit"
+                                                                   styleClass="fw-bold d-block"
+                                                                   value="#{clinicalFormController.visitLabel(v)}"
+                                                                   process="@this"
+                                                                   onclick="if (!cfConfirmLeave()) { return false; }"
+                                                                   update=":formVisit:panelVisits :formVisit:panelEntries :formVisit:panelOpenForm :growl"
+                                                                   action="#{clinicalFormController.selectVisit(v.id)}" />
+                                                    <div class="small">
+                                                        <h:outputText value="#{clinicalFormController.visitTime(v)}">
+                                                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                        </h:outputText>
+                                                    </div>
+                                                    <div class="small text-muted">
+                                                        <h:outputText value="#{v.department.name}" />
+                                                        <h:outputText value=" / #{clinicalFormController.userName(v.creater)}" />
+                                                    </div>
+                                                </div>
+                                            </ui:repeat>
+                                        </div>
+                                        <p:outputLabel for="txtChildLabel" value="Label of the new child visit" styleClass="form-label d-block" />
+                                        <p:inputText id="txtChildLabel" styleClass="w-100 mb-2" maxlength="255"
+                                                     value="#{clinicalFormController.childLabel}" />
+                                        <p:commandButton id="btnAddChildVisit"
+                                                         value="Add Child Visit"
+                                                         title="Add a visit under the main visit"
+                                                         icon="fa fa-plus"
+                                                         process="@this txtChildLabel"
+                                                         onclick="if (!cfConfirmLeave()) { return false; }"
+                                                         update=":formVisit:panelVisits :formVisit:panelEntries :formVisit:panelOpenForm :growl"
+                                                         action="#{clinicalFormController.addChildVisit()}" />
+                                    </p:panel>
+                                </h:panelGroup>
+                            </div>
+
+                            <div class="col-12 col-lg-9">
+                                <!-- Forms of the selected visit -->
+                                <h:panelGroup id="panelEntries" layout="block">
+                                    <p:panel header="Forms of this visit: #{clinicalFormController.visitLabel(clinicalFormController.selectedVisit)}">
+                                        <p:dataTable id="tblEntries" reflow="true"
+                                                     value="#{clinicalFormController.entryRows}" var="row"
+                                                     emptyMessage="No forms for this visit">
+                                            <p:column headerText="Form">
+                                                <h:outputText value="#{row.entry.designComponent.name}" />
+                                            </p:column>
+                                            <p:column headerText="Filled By">
+                                                <h:outputText value="#{clinicalFormController.userName(row.entry.creater)}" />
+                                            </p:column>
+                                            <p:column headerText="Last Saved">
+                                                <h:outputText value="#{row.lastSavedAt}">
+                                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                                </h:outputText>
+                                                <h:outputText styleClass="d-block small text-muted"
+                                                              value="#{clinicalFormController.userName(row.lastSavedBy)}" />
+                                            </p:column>
+                                            <p:column headerText="State" style="width:7rem">
+                                                <p:tag value="#{row.locked ? 'Finalised' : 'Draft'}"
+                                                       severity="#{row.locked ? 'success' : 'warning'}" />
+                                            </p:column>
+                                            <p:column headerText="Actions" style="width:17rem">
+                                                <p:commandButton id="btnOpenEntry" value="Open" icon="fa fa-folder-open"
+                                                                 title="Open this form" styleClass="me-1"
+                                                                 process="@this"
+                                                                 onclick="if (!cfConfirmLeave()) { return false; }"
+                                                                 update=":formVisit:panelOpenForm :growl"
+                                                                 action="#{clinicalFormController.openEntry(row.entry.id)}" />
+                                                <p:linkButton id="btnPrintEntry" value="Print" icon="fa fa-print"
+                                                              title="Open the print view in a new tab"
+                                                              styleClass="me-1 ui-button-secondary" target="_blank"
+                                                              outcome="/emr/visit_form_print"
+                                                              rendered="#{clinicalFormController.canPrint}">
+                                                    <f:param name="id" value="#{clinicalFormController.encounterId}" />
+                                                    <f:param name="entry" value="#{row.printId}" />
+                                                </p:linkButton>
+                                                <p:commandButton id="btnHistory" value="History" icon="fa fa-clock-rotate-left"
+                                                                 title="Show who saved this form"
+                                                                 styleClass="ui-button-secondary ui-button-outlined"
+                                                                 process="@this"
+                                                                 update=":formVisit:panelHistory :growl"
+                                                                 oncomplete="PF('dlgClinicalFormHistory').show();"
+                                                                 action="#{clinicalFormController.showHistory(row.entry.id)}" />
+                                            </p:column>
+                                        </p:dataTable>
+
+                                        <div class="d-flex flex-wrap align-items-end gap-2 mt-2">
+                                            <div>
+                                                <p:outputLabel for="selForm" value="Form" styleClass="form-label d-block" />
+                                                <p:selectOneMenu id="selForm"
+                                                                 value="#{clinicalFormController.selectedFormId}"
+                                                                 filter="true" filterMatchMode="contains"
+                                                                 style="min-width:18rem">
+                                                    <f:selectItem itemLabel="-- Select Form --" itemValue="#{null}" noSelectionOption="true" />
+                                                    <f:selectItems value="#{clinicalFormController.availableForms}" var="fm"
+                                                                   itemLabel="#{fm.parent eq null ? fm.name : '-- '.concat(fm.name)}"
+                                                                   itemValue="#{fm.id}" />
+                                                </p:selectOneMenu>
+                                            </div>
+                                            <p:commandButton id="btnStartForm" value="Start Form" icon="fa fa-file-medical"
+                                                             title="Start a new form for this visit"
+                                                             process="@this selForm"
+                                                             onclick="if (!cfConfirmLeave()) { return false; }"
+                                                             update=":formVisit:panelVisits :formVisit:panelEntries :formVisit:panelOpenForm :growl"
+                                                             action="#{clinicalFormController.startForm()}" />
+                                        </div>
+                                    </p:panel>
+                                </h:panelGroup>
+
+                                <!-- The open form -->
+                                <h:panelGroup id="panelOpenForm" layout="block" styleClass="mt-2">
+                                    <h:panelGroup layout="block" rendered="#{clinicalFormController.draft ne null}">
+                                        <p:panel header="#{clinicalFormController.draft.entry.designComponent.name}">
+
+                                            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                                                <h:panelGroup>
+                                                    <p:tag value="#{clinicalFormController.locked ? 'Finalised' : 'Draft'}"
+                                                           severity="#{clinicalFormController.locked ? 'success' : 'warning'}"
+                                                           styleClass="me-2" />
+                                                    <h:outputText value="Not saved yet"
+                                                                  rendered="#{clinicalFormController.draft.entry.id eq null}" />
+                                                    <h:outputText value="Save number: #{clinicalFormController.draft.entry.saveCount}"
+                                                                  rendered="#{clinicalFormController.draft.entry.id ne null}" />
+                                                </h:panelGroup>
+                                                <div class="d-flex flex-wrap gap-2">
+                                                    <p:commandButton id="btnSaveFormTop" value="Save Form" icon="fa fa-save"
+                                                                     title="Save this form" styleClass="ui-button-success"
+                                                                     rendered="#{not clinicalFormController.locked}"
+                                                                     process="@this :formVisit:panelOpenForm"
+                                                                     update=":formVisit:panelOpenForm :formVisit:panelEntries :growl"
+                                                                     oncomplete="cfAfterSave(args);"
+                                                                     action="#{clinicalFormController.saveForm()}" />
+                                                    <p:commandButton id="btnFinaliseForm" value="Finalise" icon="fa fa-lock"
+                                                                     title="Save and lock this form" styleClass="ui-button-warning"
+                                                                     rendered="#{clinicalFormController.canFinaliseOpenForm}"
+                                                                     process="@this :formVisit:panelOpenForm"
+                                                                     update=":formVisit:panelOpenForm :formVisit:panelEntries :growl"
+                                                                     oncomplete="cfAfterSave(args);"
+                                                                     action="#{clinicalFormController.finaliseForm()}">
+                                                        <p:confirm header="Confirm" icon="pi pi-exclamation-triangle"
+                                                                   message="Save and finalise this form and its child forms? You cannot change a finalised form." />
+                                                    </p:commandButton>
+                                                    <p:commandButton id="btnReloadForm" value="Reload" icon="fa fa-rotate"
+                                                                     title="Read the form again from the database"
+                                                                     styleClass="ui-button-secondary"
+                                                                     process="@this"
+                                                                     update=":formVisit:panelOpenForm :formVisit:panelEntries :growl"
+                                                                     oncomplete="cfClean();"
+                                                                     action="#{clinicalFormController.reloadForm()}">
+                                                        <p:confirm header="Confirm" icon="pi pi-exclamation-triangle"
+                                                                   disabled="#{clinicalFormController.locked}"
+                                                                   message="Reload the form? You lose the text that you did not save." />
+                                                    </p:commandButton>
+                                                    <p:commandButton id="btnCloseForm" value="Close" icon="fa fa-times"
+                                                                     title="Close this form" styleClass="ui-button-flat"
+                                                                     process="@this"
+                                                                     update=":formVisit:panelOpenForm"
+                                                                     oncomplete="cfClean();"
+                                                                     action="#{clinicalFormController.closeForm()}">
+                                                        <p:confirm header="Confirm" icon="pi pi-exclamation-triangle"
+                                                                   disabled="#{clinicalFormController.locked}"
+                                                                   message="Close the form? You lose the text that you did not save." />
+                                                    </p:commandButton>
+                                                </div>
+                                            </div>
+
+                                            <ui:repeat value="#{clinicalFormController.sections}" var="section">
+                                                <h:panelGroup layout="block" styleClass="fw-bold border-bottom mt-3 mb-2"
+                                                              rendered="#{section.title ne null}">
+                                                    <h:outputText value="#{section.title}" />
+                                                </h:panelGroup>
+                                                <div class="row">
+                                                    <ui:repeat value="#{section.items}" var="item">
+                                                        <div class="#{item.repeat or clinicalFormController.isWideField(item.rows[0].cells[0]) ? 'col-12' : 'col-12 col-md-6'} mb-2">
+
+                                                            <h:panelGroup layout="block" styleClass="fw-semibold" rendered="#{item.repeat}">
+                                                                <h:outputText value="#{item.repeatGroup}" />
+                                                            </h:panelGroup>
+
+                                                            <!-- A repeat group is drawn as a table: one row for each entry of the list -->
+                                                            <div class="#{item.repeat ? 'd-table w-100' : ''}">
+                                                                <h:panelGroup layout="block" styleClass="d-table-row" rendered="#{item.repeat}">
+                                                                    <ui:repeat value="#{item.columns}" var="col">
+                                                                        <div class="d-table-cell p-1 small fw-bold border-bottom">
+                                                                            <h:outputText value="#{clinicalFormController.labelFor(col)}" />
+                                                                            <h:outputText value=" *" styleClass="text-danger"
+                                                                                          rendered="#{clinicalFormController.isRequiredField(col)}" />
+                                                                        </div>
+                                                                    </ui:repeat>
+                                                                    <div class="d-table-cell border-bottom"></div>
+                                                                </h:panelGroup>
+
+                                                                <ui:repeat value="#{item.rows}" var="row">
+                                                                    <div class="#{item.repeat ? 'd-table-row' : ''}">
+                                                                        <ui:repeat value="#{row.cells}" var="fld">
+                                                                            <div class="#{item.repeat ? 'd-table-cell p-1 align-top' : ''}">
+
+                                                                                <p:outputLabel for="inText" value="#{clinicalFormController.labelFor(fld)}"
+                                                                                               styleClass="#{item.repeat ? 'visually-hidden' : 'form-label me-1'}"
+                                                                                               rendered="#{fld.componentPresentationType eq 'Input_text'}" />
+                                                                                <p:outputLabel for="inArea" value="#{clinicalFormController.labelFor(fld)}"
+                                                                                               styleClass="#{item.repeat ? 'visually-hidden' : 'form-label me-1'}"
+                                                                                               rendered="#{fld.componentPresentationType eq 'Input_text_Area'}" />
+                                                                                <p:outputLabel for="inNumber" value="#{clinicalFormController.labelFor(fld)}"
+                                                                                               styleClass="#{item.repeat ? 'visually-hidden' : 'form-label me-1'}"
+                                                                                               rendered="#{fld.componentPresentationType eq 'Input_Number'}" />
+                                                                                <p:outputLabel for="inDate" value="#{clinicalFormController.labelFor(fld)}"
+                                                                                               styleClass="#{item.repeat ? 'visually-hidden' : 'form-label me-1'}"
+                                                                                               rendered="#{fld.componentPresentationType eq 'Calendar'}" />
+                                                                                <h:outputText value="#{clinicalFormController.labelFor(fld)}"
+                                                                                              styleClass="#{item.repeat ? 'visually-hidden' : 'form-label me-1'}"
+                                                                                              rendered="#{fld.componentPresentationType ne 'Input_text'
+                                                                                                          and fld.componentPresentationType ne 'Input_text_Area'
+                                                                                                          and fld.componentPresentationType ne 'Input_Number'
+                                                                                                          and fld.componentPresentationType ne 'Calendar'}" />
+                                                                                <h:outputText value="*" styleClass="text-danger me-1" title="Required"
+                                                                                              rendered="#{not item.repeat and clinicalFormController.isRequiredField(fld)}" />
+                                                                                <h:outputText value="(calculated)" styleClass="small text-muted"
+                                                                                              rendered="#{clinicalFormController.isCalculated(fld)}" />
+
+                                                                                <div>
+                                                                                    <p:inputText id="inText" value="#{fld.shortTextValue}" styleClass="w-100"
+                                                                                                 maxlength="255" placeholder="#{fld.placeholder}"
+                                                                                                 disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                 rendered="#{fld.componentPresentationType eq 'Input_text'}" />
+
+                                                                                    <p:inputTextarea id="inArea" value="#{fld.longTextValue}" rows="3" styleClass="w-100"
+                                                                                                     placeholder="#{fld.placeholder}"
+                                                                                                     disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                     rendered="#{fld.componentPresentationType eq 'Input_text_Area'}" />
+
+                                                                                    <p:textEditor value="#{fld.longTextValue}"
+                                                                                                  disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                  rendered="#{fld.componentPresentationType eq 'TextEditor'}" />
+
+                                                                                    <p:inputNumber id="inNumber" value="#{fld.doubleValue}" inputStyleClass="w-100" styleClass="w-100"
+                                                                                                   decimalPlaces="#{clinicalFormController.decimalPlacesFor(fld)}"
+                                                                                                   padControl="#{clinicalFormController.isPadDecimals(fld)}"
+                                                                                                   disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                   rendered="#{fld.componentPresentationType eq 'Input_Number'}" />
+
+                                                                                    <p:spinner value="#{fld.intValue}" styleClass="w-100"
+                                                                                               stepFactor="#{fld.stepSize != null ? fld.stepSize : 1}"
+                                                                                               disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                               rendered="#{fld.componentPresentationType eq 'Spinner'}" />
+
+                                                                                    <h:panelGroup rendered="#{fld.componentPresentationType eq 'Slider'}">
+                                                                                        <p:inputText id="inSlider" value="#{fld.doubleValue}" styleClass="w-100"
+                                                                                                     disabled="#{clinicalFormController.isReadOnly(fld)}" />
+                                                                                        <p:slider for="inSlider"
+                                                                                                  minValue="#{fld.minValue != null ? fld.minValue : 0}"
+                                                                                                  maxValue="#{fld.maxValue != null ? fld.maxValue : 100}"
+                                                                                                  step="#{fld.stepSize != null ? fld.stepSize : 1}"
+                                                                                                  disabled="#{clinicalFormController.isReadOnly(fld)}" />
+                                                                                    </h:panelGroup>
+
+                                                                                    <p:rating value="#{fld.ratingIntValue}"
+                                                                                              stars="#{fld.maxRating != null ? fld.maxRating : 5}"
+                                                                                              disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                              rendered="#{fld.componentPresentationType eq 'Rating'}" />
+
+                                                                                    <p:calendar id="inDate" value="#{fld.dateValue}"
+                                                                                                pattern="dd MMM yyyy" showButtonPanel="true" navigator="true"
+                                                                                                styleClass="w-100" inputStyleClass="w-100"
+                                                                                                disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                rendered="#{fld.componentPresentationType eq 'Calendar'}">
+                                                                                        <!-- A day picked in the calendar counts as a change; no request is sent -->
+                                                                                        <p:ajax event="dateSelect" process="@none" update="@none" global="false"
+                                                                                                onstart="cfMarkDirty(); return false;" />
+                                                                                    </p:calendar>
+
+                                                                                    <p:selectBooleanCheckbox value="#{fld.booleanValue}"
+                                                                                                             disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                             rendered="#{fld.componentPresentationType eq 'SelectBooleanCheckBox'}" />
+
+                                                                                    <p:selectBooleanButton value="#{fld.booleanValue}"
+                                                                                                           onLabel="#{fld.onLabel != null and fld.onLabel != '' ? fld.onLabel : 'Yes'}"
+                                                                                                           offLabel="#{fld.offLabel != null and fld.offLabel != '' ? fld.offLabel : 'No'}"
+                                                                                                           disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                           rendered="#{fld.componentPresentationType eq 'SelectBooleanButton'}" />
+
+                                                                                    <p:toggleSwitch value="#{fld.booleanValue}"
+                                                                                                    disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                    rendered="#{fld.componentPresentationType eq 'ToggleSwitch'}" />
+
+                                                                                    <p:triStateCheckbox value="#{fld.booleanValue}"
+                                                                                                        disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                        rendered="#{fld.componentPresentationType eq 'TriStateCheckBox'}" />
+
+                                                                                    <p:selectOneMenu value="#{fld.shortTextValue}" styleClass="w-100"
+                                                                                                     disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                     rendered="#{fld.componentPresentationType eq 'SelectOneMenu'}">
+                                                                                        <f:selectItem itemLabel="-- Select --" itemValue="" noSelectionOption="true" />
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectOneMenu>
+
+                                                                                    <p:selectOneRadio value="#{fld.shortTextValue}" layout="grid"
+                                                                                                      columns="#{clinicalFormController.radioColumns(fld)}"
+                                                                                                      disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                      rendered="#{fld.componentPresentationType eq 'SelectOneRadio'}">
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectOneRadio>
+
+                                                                                    <p:selectOneListbox value="#{fld.shortTextValue}" styleClass="w-100"
+                                                                                                        disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                        rendered="#{fld.componentPresentationType eq 'SelectOneListBox'}">
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectOneListbox>
+
+                                                                                    <p:selectCheckboxMenu value="#{fld.selectedValues}" styleClass="w-100"
+                                                                                                          label="Select..."
+                                                                                                          disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                          rendered="#{fld.componentPresentationType eq 'SelectCheckBoxMenu'}">
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectCheckboxMenu>
+
+                                                                                    <p:selectManyButton value="#{fld.selectedValues}"
+                                                                                                        disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                        rendered="#{fld.componentPresentationType eq 'SelectManyButton'}">
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectManyButton>
+
+                                                                                    <p:selectManyMenu value="#{fld.selectedValues}" styleClass="w-100"
+                                                                                                      disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                      rendered="#{fld.componentPresentationType eq 'MultiSelectListBox'}">
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectManyMenu>
+
+                                                                                    <p:selectOneMenu value="#{fld.shortTextValue}" styleClass="w-100"
+                                                                                                     filter="true" filterMatchMode="contains"
+                                                                                                     disabled="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                     rendered="#{fld.componentPresentationType eq 'AutoComplete'}">
+                                                                                        <f:selectItem itemLabel="-- Select --" itemValue="" noSelectionOption="true" />
+                                                                                        <f:selectItems value="#{clinicalFormController.choicesFor(fld)}"
+                                                                                                       var="ch" itemLabel="#{ch.label}" itemValue="#{ch.value}" />
+                                                                                    </p:selectOneMenu>
+
+                                                                                    <p:signature value="#{fld.longTextValue}" style="width:100%;height:150px"
+                                                                                                 readonly="#{clinicalFormController.isReadOnly(fld)}"
+                                                                                                 rendered="#{fld.componentPresentationType eq 'Signature'}" />
+                                                                                </div>
+                                                                            </div>
+                                                                        </ui:repeat>
+
+                                                                        <h:panelGroup layout="block" styleClass="d-table-cell p-1 align-top text-end"
+                                                                                      rendered="#{item.repeat}">
+                                                                            <p:commandButton id="btnRemoveRow" icon="fa fa-trash"
+                                                                                             title="Remove this row"
+                                                                                             styleClass="ui-button-danger ui-button-flat"
+                                                                                             rendered="#{not clinicalFormController.locked}"
+                                                                                             process="@this :formVisit:panelOpenForm"
+                                                                                             update=":formVisit:panelOpenForm :growl"
+                                                                                             onstart="cfMarkDirty();"
+                                                                                             action="#{clinicalFormController.removeRow(item.repeatGroup, row.rowIndex)}" />
+                                                                        </h:panelGroup>
+                                                                    </div>
+                                                                </ui:repeat>
+                                                            </div>
+
+                                                            <h:panelGroup rendered="#{item.repeat and not clinicalFormController.locked}">
+                                                                <p:commandButton id="btnAddRow" value="Add Row" icon="fa fa-plus"
+                                                                                 title="Add a row to this list"
+                                                                                 styleClass="ui-button-secondary mt-1"
+                                                                                 process="@this :formVisit:panelOpenForm"
+                                                                                 update=":formVisit:panelOpenForm :growl"
+                                                                                 onstart="cfMarkDirty();"
+                                                                                 action="#{clinicalFormController.addRow(item.repeatGroup)}" />
+                                                            </h:panelGroup>
+                                                        </div>
+                                                    </ui:repeat>
+                                                </div>
+                                            </ui:repeat>
+
+                                            <div class="mt-2">
+                                                <p:outputLabel for="txtComments" value="Comments" styleClass="form-label d-block" />
+                                                <p:inputTextarea id="txtComments" rows="2" styleClass="w-100"
+                                                                 value="#{clinicalFormController.draft.entry.comments}"
+                                                                 disabled="#{clinicalFormController.locked}" />
+                                            </div>
+
+                                            <div class="d-flex flex-wrap gap-2 mt-2">
+                                                <p:commandButton id="btnSaveFormBottom" value="Save Form" icon="fa fa-save"
+                                                                 title="Save this form" styleClass="ui-button-success"
+                                                                 rendered="#{not clinicalFormController.locked}"
+                                                                 process="@this :formVisit:panelOpenForm"
+                                                                 update=":formVisit:panelOpenForm :formVisit:panelEntries :growl"
+                                                                 oncomplete="cfAfterSave(args);"
+                                                                 action="#{clinicalFormController.saveForm()}" />
+                                                <p:commandButton id="btnReloadFormBottom" value="Reload" icon="fa fa-rotate"
+                                                                 title="Read the form again from the database"
+                                                                 styleClass="ui-button-secondary"
+                                                                 process="@this"
+                                                                 update=":formVisit:panelOpenForm :formVisit:panelEntries :growl"
+                                                                 oncomplete="cfClean();"
+                                                                     action="#{clinicalFormController.reloadForm()}">
+                                                    <p:confirm header="Confirm" icon="pi pi-exclamation-triangle"
+                                                               disabled="#{clinicalFormController.locked}"
+                                                               message="Reload the form? You lose the text that you did not save." />
+                                                </p:commandButton>
+                                                <p:commandButton id="btnCloseFormBottom" value="Close" icon="fa fa-times"
+                                                                 title="Close this form" styleClass="ui-button-flat"
+                                                                 process="@this"
+                                                                 update=":formVisit:panelOpenForm"
+                                                                 oncomplete="cfClean();"
+                                                                     action="#{clinicalFormController.closeForm()}">
+                                                    <p:confirm header="Confirm" icon="pi pi-exclamation-triangle"
+                                                               disabled="#{clinicalFormController.locked}"
+                                                               message="Close the form? You lose the text that you did not save." />
+                                                </p:commandButton>
+                                            </div>
+                                        </p:panel>
+                                    </h:panelGroup>
+                                </h:panelGroup>
+                            </div>
+                        </div>
+
+                        <p:dialog id="dlgHistory" widgetVar="dlgClinicalFormHistory" header="Save History"
+                                  modal="true" width="600" responsive="true">
+                            <h:panelGroup id="panelHistory" layout="block" style="max-height:60vh;overflow:auto">
+                                <h:outputText styleClass="fw-bold d-block mb-2" value="#{clinicalFormController.historyFormName}" />
+                                <h:outputText value="This form has no history."
+                                              rendered="#{empty clinicalFormController.historyRows}" />
+                                <ui:repeat value="#{clinicalFormController.historyRows}" var="hr">
+                                    <div class="border-bottom py-2">
+                                        <div class="fw-semibold">
+                                            <h:outputText value="Save #{hr.history.saveCount}: #{hr.history.action} by #{clinicalFormController.userName(hr.history.savedBy)} on " />
+                                            <h:outputText value="#{hr.history.savedAt}">
+                                                <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                            </h:outputText>
+                                        </div>
+                                        <ui:repeat value="#{hr.lines}" var="line">
+                                            <h:outputText styleClass="d-block small" value="#{line}" />
+                                        </ui:repeat>
+                                    </div>
+                                </ui:repeat>
+                            </h:panelGroup>
+                        </p:dialog>
+
+                        <p:confirmDialog global="true">
+                            <p:commandButton value="Yes" type="button"
+                                             styleClass="ui-confirmdialog-yes ui-button-danger" icon="pi pi-check" />
+                            <p:commandButton value="No" type="button"
+                                             styleClass="ui-confirmdialog-no ui-button-flat" icon="pi pi-times" />
+                        </p:confirmDialog>
+                    </h:panelGroup>
+                </h:form>
+            </ui:define>
+        </ui:composition>
+    </h:body>
+</html>

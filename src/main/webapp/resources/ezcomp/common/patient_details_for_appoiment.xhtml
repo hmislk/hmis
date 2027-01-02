@@ -199,16 +199,19 @@
                                             <div class="col-md-6">
                                                 <p:datePicker 
                                                     value="#{cc.attrs.controller.patient.person.dob}"
+                                                    showOnFocus="false"
+                                                    showIcon="true"
                                                     id="dpDob" 
-                                                    class="w-100"
-                                                    inputStyleClass="form-control"
+                                                    class="w-100 d-flex"
+                                                    inputStyleClass="form-control hmis-dob-input"
                                                     pattern="dd/MMM/yyyy - hh:mm:ss a"
+                                                    converter="dateOfBirthConverter"
                                                     showTime="true"
                                                     showButtonBar="true"
                                                     timeInput="true"
                                                     placeholder="Date of Birth (dd/MMM/yyyy - hh:mm:ss a)"
                                                     >
-                                                    <p:ajax event="dateSelect" process="@this" update="year month day" />
+                                                    <p:ajax event="change" process="@this" update="year month day :growl" />
                                                 </p:datePicker>
                                             </div>
                                         </div>

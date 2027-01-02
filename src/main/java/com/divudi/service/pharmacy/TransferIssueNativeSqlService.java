@@ -17,6 +17,7 @@ import com.divudi.core.entity.BillItem;
 import com.divudi.core.entity.BillItemFinanceDetails;
 import com.divudi.core.entity.Department;
 import com.divudi.core.entity.Institution;
+import com.divudi.core.entity.WebUser;
 import com.divudi.core.entity.pharmacy.Stock;
 import com.divudi.core.entity.pharmacy.StockHistory;
 import javax.ejb.Stateless;
@@ -1131,8 +1132,13 @@ public class TransferIssueNativeSqlService {
         // (PHARMACY_TRANSFER_REQUEST_PRE), but Transfer Issues point at the *approved*
         // bill created at Approve time (pre-bill.forwardReferenceBill) - eager-load one
         // hop further so the guard can detect a downstream issue from the pre-bill's view.
+        // The view page reads the requester of an approved request from this bill (#27356).
         if (bill.getReferenceBill() != null) {
             bill.getReferenceBill().isCancelled();
+            WebUser requester = bill.getReferenceBill().getCreater();
+            if (requester != null && requester.getWebUserPerson() != null) {
+                requester.getWebUserPerson().getName();
+            }
         }
         Bill approvedBill = bill.getForwardReferenceBill();
         if (approvedBill != null && approvedBill.getForwardReferenceBills() != null) {

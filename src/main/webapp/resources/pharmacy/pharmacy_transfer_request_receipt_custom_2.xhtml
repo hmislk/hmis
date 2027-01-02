@@ -72,13 +72,13 @@
                     <tr>
                         <td>Req By</td>
                         <td>:</td>
-                        <td><h:outputText value="#{cc.attrs.bill.creater.webUserPerson.name}" /></td>
+                        <td><h:outputText value="#{transferRequestController.findRequestOriginBill(cc.attrs.bill).creater.webUserPerson.name}" /></td>
                     </tr>
                     <tr>
                         <td>Req Date/Time</td>
                         <td>:</td>
                         <td>
-                            <h:outputText value="#{cc.attrs.bill.createdAt}">
+                            <h:outputText value="#{transferRequestController.findRequestOriginBill(cc.attrs.bill).createdAt}">
                                 <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
                             </h:outputText>
                         </td>

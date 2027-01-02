@@ -6,6 +6,7 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:ez="http://xmlns.jcp.org/jsf/composite/ezcomp"
       xmlns:fn="http://java.sun.com/jsp/jstl/functions"
+      xmlns:na="http://xmlns.jcp.org/jsf/composite/template"
       xmlns:f="http://xmlns.jcp.org/jsf/core" >
     <h:head>
         <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
@@ -20,6 +21,7 @@
         <script src="//ajax.googleapis.com/ajax/libs/jquery/2.0.2/jquery.min.js"></script> 
         <script src="resources/js/bootstrap.min.js"></script>
     </h:head>
+    <f:event type="preRenderView" listener="#{patientReportController.prepareReportForCustomerView()}" />
     <h:body >
         <!--login modal-->
         <div id="loginModal" class="modal show" tabindex="-1" role="dialog" aria-hidden="true" style="overflow: auto;">
@@ -53,6 +55,7 @@
                                                     <div class="nonPrintBlock" >
 
                                                         <h:commandButton  styleClass="btn btn-success " style="margin-left: 20px; height: 30px;" value="Print" 
+                                                                          rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}"
                                                                           onclick="window.print();" />
                                                         <h:commandButton  styleClass="btn btn-success" style="margin-left: 20px; height: 30px;"  id="cmdViewReport" 
                                                                           value="Back" 
@@ -62,7 +65,11 @@
                                                 </div>
 
 
-                                                <h:panelGroup  id="divPrint" >
+                                                <h:panelGroup rendered="#{patientReportController.pendingReportNote ne null}"  >
+                                                    <na:pending_approval_note />
+                                                </h:panelGroup>
+
+                                                <h:panelGroup  id="divPrint" rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}" >
                                                     <div class="modal-header">
                                                         <!--<h1 class="text-center">#{patientReportController.currentPatientReport.patientInvestigation.billItem.bill.department.institution.name}</h1>-->
                                                         <h1 class="text-center">Ruhunu Hospital (PVT) LTD</h1>
@@ -364,7 +371,7 @@
         <h:form>
             <div class="printBlock">
 
-                <h:panelGroup>
+                <h:panelGroup rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}">
 
                     <div class="labBillPrintPanel" >
 

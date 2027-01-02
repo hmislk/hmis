@@ -246,7 +246,7 @@
                         </div>
                     </f:facet>
 
-                    <p:dataTable
+                    <p:dataTable styleClass="p-datatable-sm"
                         id="tb5"
                         value="#{staffLoanController.paysheetComponents}"
                         var="i"
@@ -380,7 +380,7 @@
                         </p:column>
 
                         <p:column headerText="Cheque Date" rendered="#{staffLoanController.chequeDetails}" style="width: 8rem;">
-                            <p:calendar navigator="true" value="#{i.chequeDate}"
+                            <p:calendar navigator="true" value="#{i.chequeDate}" converter="paymentDateConverter"
                                         pattern="#{sessionController.applicationPreference.shortDateFormat}" />
                         </p:column>
 

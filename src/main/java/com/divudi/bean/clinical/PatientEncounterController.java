@@ -2585,7 +2585,7 @@ public class PatientEncounterController implements Serializable {
         updateOrGeneratePrescription();
     }
 
-    private void updateOrGeneratePrescription() {
+    void updateOrGeneratePrescription() {
         if (userDocumentTemplates == null) {
             return;
         }
@@ -2758,6 +2758,7 @@ public class PatientEncounterController implements Serializable {
         removeCfv();
         encounterMedicines = fillEncounterMedicines(current);
         refreshIssuableSuggestions();
+        updateOrGeneratePrescription();
     }
 
     public void removeEncounterDiagnosticImage() {

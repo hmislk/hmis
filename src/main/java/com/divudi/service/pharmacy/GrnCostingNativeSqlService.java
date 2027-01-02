@@ -116,11 +116,11 @@ public class GrnCostingNativeSqlService {
      */
     public void updateDraftBillHeader(long billId, String invoiceNumber, Date invoiceDate, String paymentMethod, Integer creditDuration,
                                        String bankRefNo, String chequeRefNo, String comments, String departmentType,
-                                       double discount, long editorId) {
+                                       double discount, double tax, boolean consignment, long editorId) {
         em.createNativeQuery(
             "UPDATE " + billTable()
             + " SET invoiceNumber=?, invoiceDate=?, paymentMethod=?, creditDuration=?, chequeRefNo=?,"
-            + " comments=?, departmentType=?, discount=?, editor_ID=?, editedAt=NOW() WHERE ID=?")
+            + " comments=?, departmentType=?, discount=?, tax=?, consignment=?, editor_ID=?, editedAt=NOW() WHERE ID=?")
             .setParameter(1, invoiceNumber)
             .setParameter(2, invoiceDate)
             .setParameter(3, paymentMethod)
@@ -129,8 +129,10 @@ public class GrnCostingNativeSqlService {
             .setParameter(6, comments)
             .setParameter(7, departmentType)
             .setParameter(8, discount)
-            .setParameter(9, editorId)
-            .setParameter(10, billId)
+            .setParameter(9, tax)
+            .setParameter(10, consignment)
+            .setParameter(11, editorId)
+            .setParameter(12, billId)
             .executeUpdate();
         evictCache();
     }

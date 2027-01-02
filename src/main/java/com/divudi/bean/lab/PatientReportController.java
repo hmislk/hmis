@@ -29,6 +29,7 @@ import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.InvestigationItem;
 import com.divudi.core.entity.lab.IxCal;
 import com.divudi.core.entity.lab.PatientInvestigation;
+import com.divudi.core.data.lab.PendingReportNote;
 import com.divudi.core.entity.lab.PatientReport;
 import com.divudi.core.entity.lab.PatientReportItemValue;
 import com.divudi.core.entity.lab.TestFlag;
@@ -185,6 +186,11 @@ public class PatientReportController implements Serializable {
     private String organismDuplicateMessage;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
+    /**
+     * Texts of the pending approval note for the report link and customer view
+     * pages. Set only when the report of that page is not approved.
+     */
+    private PendingReportNote pendingReportNote;
     /**
      * Report whose values {@link #loadedValues} holds.
      */
@@ -444,6 +450,9 @@ public class PatientReportController implements Serializable {
 
     public void preparePatientReportByIdForRequests() {
         currentPatientReport = null;
+        currentPtIx = null;
+        pendingReportNote = null;
+        rememberLoadedValues();
         if (encryptedPatientReportId == null) {
             return;
         }
@@ -460,7 +469,15 @@ public class PatientReportController implements Serializable {
             if (new Date().getTime() > decoded[1]) {
                 return; // link expired
             }
-            currentPatientReport = getFacade().find(decoded[0]);
+            PatientReport report = getFacade().find(decoded[0]);
+            if (report == null) {
+                return;
+            }
+            if (!Boolean.TRUE.equals(report.getApproved())) {
+                pendingReportNote = new PendingReportNote(report);
+                return;
+            }
+            currentPatientReport = report;
             rememberLoadedValues();
         }
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
@@ -482,6 +499,29 @@ public class PatientReportController implements Serializable {
         // it is no longer accepted.
         preparePatientReportByIdForRequests();
         setShowBackground(true);
+    }
+
+    /**
+     * Keeps the current report for a customer view page only while it is
+     * approved. If it is not, the page gets the pending approval note.
+     */
+    public void prepareReportForCustomerView() {
+        if (currentPatientReport == null) {
+            return;
+        }
+        pendingReportNote = null;
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                && isPatientReportApprovedInDatabase(currentPatientReport)) {
+            return;
+        }
+        pendingReportNote = new PendingReportNote(currentPatientReport);
+        currentPatientReport = null;
+        currentPtIx = null;
+        rememberLoadedValues();
+    }
+
+    public PendingReportNote getPendingReportNote() {
+        return pendingReportNote;
     }
 
     private String reportLinkToken(PatientReport r) {
@@ -2426,19 +2466,33 @@ public class PatientReportController implements Serializable {
     }
 
     /**
-     * Server-side privilege gate for approving reports of bypass-sample tests.
-     * Returns true when the report may be approved by the current user.
+     * True when the report's test is marked "bypass sample workflow" (for
+     * example a glucometer test). Only these reports may open on
+     * lab/patient_report_without_sample_sending_process.xhtml.
      */
-    private boolean bypassSampleApprovalAllowed(PatientReport report) {
-        if (report == null || report.getPatientInvestigation() == null
-                || report.getPatientInvestigation().getInvestigation() == null) {
+    public boolean isBypassSampleWorkflowReport(PatientReport pr) {
+        if (pr == null || pr.getPatientInvestigation() == null
+                || pr.getPatientInvestigation().getInvestigation() == null) {
+            return false;
+        }
+        return pr.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow();
+    }
+
+    public boolean isCurrentReportBypassSampleWorkflow() {
+        return isBypassSampleWorkflowReport(currentPatientReport);
+    }
+
+    /**
+     * Server-side approval privilege check, also used by the Approve button of
+     * the bypass page. A bypass-sample-workflow test needs LabAutherizing or
+     * LabApproveBypassSampleTests; every other test needs LabAutherizing.
+     */
+    public boolean hasApprovalPrivilegeFor(PatientReport pr) {
+        if (webUserController.hasPrivilege("LabAutherizing")) {
             return true;
         }
-        if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
-            return true;
-        }
-        return webUserController.hasPrivilege("LabAutherizing")
-                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+        return isBypassSampleWorkflowReport(pr)
+                && webUserController.hasPrivilege("LabApproveBypassSampleTests");
     }
 
     public void approvePatientReport() {
@@ -2447,8 +2501,8 @@ public class PatientReportController implements Serializable {
             return;
         }
 
-        if (!bypassSampleApprovalAllowed(currentPatientReport)) {
-            JsfUtil.addErrorMessage("You do not have the privilege to approve this report");
+        if (!hasApprovalPrivilegeFor(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
 
@@ -2628,6 +2682,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {
@@ -2877,6 +2935,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabDeAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse the approval of this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {

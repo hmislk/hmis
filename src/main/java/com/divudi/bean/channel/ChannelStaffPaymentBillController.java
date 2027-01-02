@@ -29,11 +29,13 @@ import com.divudi.core.entity.Payment;
 import com.divudi.core.entity.ServiceSession;
 import com.divudi.core.entity.Speciality;
 import com.divudi.core.entity.Staff;
+import com.divudi.core.entity.cashTransaction.Drawer;
 import com.divudi.core.entity.channel.SessionInstance;
 import com.divudi.core.facade.BillFacade;
 import com.divudi.core.facade.BillFeeFacade;
 import com.divudi.core.facade.BillItemFacade;
 import com.divudi.core.facade.BillSessionFacade;
+import com.divudi.core.facade.DrawerFacade;
 import com.divudi.core.facade.PaymentFacade;
 import com.divudi.core.facade.ServiceSessionFacade;
 import com.divudi.core.facade.SmsFacade;
@@ -79,6 +81,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
     private ServiceSessionFacade serviceSessionFacade;
     @EJB
     private PaymentFacade paymentFacade;
+    @EJB
+    DrawerFacade drawerFacade;
     @EJB
     private ProfessionalPaymentService professionalPaymentService;
     /////////////////
@@ -453,6 +457,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         List<BillType> bts = Arrays.asList(billTypes);
         String sql = " SELECT b FROM BillFee b "
                 + "  where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -506,6 +511,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         HashMap m = new HashMap();
         sql = " SELECT b FROM BillFee b "
                 + "  where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -591,6 +597,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         String sql = " SELECT b "
                 + " FROM BillFee b "
                 + " where type(b.bill) in :classes "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.fee.feeType=:ftp "
                 + " and b.bill.paymentMethod!=:pay"
@@ -620,6 +627,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         sql = " SELECT b "
                 + " FROM BillFee b "
                 + " where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -709,6 +717,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
         String sql = " SELECT b "
                 + " FROM BillFee b "
                 + " where type(b.bill) in :classes "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.fee.feeType=:ftp "
                 + " and b.bill.paymentMethod!=:pay"
@@ -729,6 +738,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
 
         String sql = " SELECT b FROM BillFee b "
                 + "  where type(b.bill)=:class "
+                + " and b.retired=false "
                 + " and b.bill.retired=false "
                 + " and b.bill.paidAmount!=0 "
                 + " and b.fee.feeType=:ftp"
@@ -1111,15 +1121,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
         if (errorCheck()) {
             return;
         }
-        if (paymentMethod == PaymentMethod.Cash) {
-            double drawerBalance = financialTransactionController.getLoggedUserDrawer().getCashInHandValue();
-            double paymentAmount = totalPaying;
-            if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)) {
-                if (drawerBalance < paymentAmount) {
-                    JsfUtil.addErrorMessage("Not enough cash in your drawer to make this payment");
-                    return;
-                }
-            }
+        if (isDrawerCashShort()) {
+            return;
         }
         calculateTotalPay();
         Bill b = createPaymentBillForSession();
@@ -1134,6 +1137,35 @@ public class ChannelStaffPaymentBillController implements Serializable {
         printPreview = true;
         currentStaff = null;
         JsfUtil.addSuccessMessage("Successfully Paid");
+    }
+
+    private boolean isDrawerCashShort() {
+        if (paymentMethod != PaymentMethod.Cash) {
+            return false;
+        }
+        // The drawer is read only when drawer management is on
+        if (configOptionApplicationController.getBooleanValueByKey("Enable Drawer Manegment", true)
+                && findStoredCashInHand() < totalPaying) {
+            JsfUtil.addErrorMessage("Not enough cash in your drawer to make this payment");
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * The cash in the drawer as the database has it now. The session keeps an
+     * older copy of the drawer, which does not show the payments made after it
+     * was read. No drawer, or no value, counts as no cash.
+     */
+    private double findStoredCashInHand() {
+        Drawer drawer = financialTransactionController.getLoggedUserDrawer();
+        if (drawer != null && drawer.getId() != null) {
+            drawer = drawerFacade.findWithoutCache(drawer.getId());
+        }
+        if (drawer == null || drawer.getCashInHandValue() == null) {
+            return 0;
+        }
+        return drawer.getCashInHandValue();
     }
 
     public void settleSessionPaymentBill() {
@@ -1387,10 +1419,15 @@ public class ChannelStaffPaymentBillController implements Serializable {
         if (errorCheckForAgency()) {
             return;
         }
+        if (isDrawerCashShort()) {
+            return;
+        }
         calculateTotalPay();
         Bill b = createPaymentBillAgent();
         current = b;
         getBillFacade().create(b);
+        Payment payment = createPaymentProPayment(b, paymentMethod);
+        drawerController.updateDrawerForOuts(payment);
         saveBillItemsAndFees(b);
         printPreview = true;
         JsfUtil.addSuccessMessage("Successfully Paid");

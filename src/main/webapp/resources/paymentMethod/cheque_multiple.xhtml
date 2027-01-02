@@ -140,7 +140,7 @@
                 <p:calendar
                     id="ChequeDate"
                     placeholder="Cheque Date"
-                    value="#{cc.attrs.paymentMethodData.cheque.date}"
+                    value="#{cc.attrs.paymentMethodData.cheque.date}" converter="paymentDateConverter"
                     pattern="#{sessionController.applicationPreference.longDateFormat}"
                     styleClass="cheque-multiple-cal"
                     inputStyleClass="form-control"

@@ -4,6 +4,7 @@
                 template="/patient_deposit/index.xhtml"
                 xmlns:h="http://xmlns.jcp.org/jsf/html"
                 xmlns:f="http://xmlns.jcp.org/jsf/core"
+                xmlns:pass="http://xmlns.jcp.org/jsf/passthrough"
                 xmlns="http://www.w3.org/1999/xhtml"
                 xmlns:c="http://java.sun.com/jsp/jstl/core"
                 xmlns:p="http://primefaces.org/ui"
@@ -14,10 +15,12 @@
                 xmlns:pt="http://xmlns.jcp.org/jsf/composite/ezcomp/patient_transactions">
 
     <ui:define name="subcontent">
+        <!-- The page checks its patient. -->
+        <f:view beforePhase="#{patientDepositController.checkPatientOfDepositPage}" />
         <f:event type="preRenderView" listener="#{financialTransactionController.redirectIfShiftNotStarted()}"/>
 
         <h:panelGroup rendered="#{!patientDepositController.printPreview}" >
-            <h:form  >
+            <h:form pass:autocomplete="off">
                 <p:panel>
                     <f:facet name="header">
                         <div class="d-flex align-items-center justify-content-between">
@@ -38,7 +41,7 @@
                                 <p:commandButton icon="fas fa-plus" 
                                                  class="mx-2"
                                                  value="Clear for New Deposit"
-                                                 ajax="false" 
+                                                 process="@this" 
                                                  immediate="true"
                                                  action="#{patientDepositController.navigateToAddNewPatientDeposit()}"  >
                                 </p:commandButton>
@@ -80,7 +83,7 @@
                                                             process="@this"
                                                             update="viewPatient editPatient btnDone edit" />
                                                     </p:selectBooleanButton>
-                                                    <p:commandButton id="btnDone" alt="Save Patient Details" class="ui-button-success" icon="fas fa-check" action="#{patientController.saveSelected(patientController.patient)}" rendered="#{patientController.patientDetailsEditable}" update=":#{p:resolveFirstComponentWithId('ptImp',view).clientId} " />
+                                                    <p:commandButton id="btnDone" alt="Save Patient Details" class="ui-button-success" icon="fas fa-check" action="#{patientController.saveSelected(patientDepositController.patient)}" rendered="#{patientController.patientDetailsEditable}" update=":#{p:resolveFirstComponentWithId('ptImp',view).clientId} " />
                                                 </h:panelGroup>
 
                                             </h:panelGroup>
@@ -119,9 +122,9 @@
                                                     id="btnAddNewPatient"
                                                     icon="fa fa-plus-circle"
                                                     title="Add New Patient"
-                                                    action="#{patientController.quickSearchNewPatient(patientDepositController)}"
+                                                    action="#{patientDepositController.addNewPatient()}"
                                                     process="btnAddNewPatient"
-                                                    update="ptImp selectPatient editPatient viewPatient"
+                                                    update="ptImp selectPatient editPatient viewPatient details :#{p:resolveFirstComponentWithId('lateTr',view).clientId} :#{p:resolveFirstComponentWithId('lateDp',view).clientId}"
                                                     styleClass="btn-sm mx-1"/>
                                             </h:panelGroup>
                                         </h:panelGroup>
@@ -237,16 +240,18 @@
                                                                 <div class="col-md-6">
                                                                     <p:datePicker
                                                                         value="#{patientDepositController.patient.person.dob}"
+                                                                        showOnFocus="false"
+                                                                        showIcon="true"
                                                                         id="dpDob"
-                                                                        class="w-100"
+                                                                        class="w-100 d-flex"
                                                                         yearNavigator="true"
                                                                         monthNavigator="true"
-                                                                        inputStyleClass="form-control"
+                                                                        inputStyleClass="form-control hmis-dob-input"
                                                                         requiredMessage="Please select a date of birth"
                                                                         pattern="#{sessionController.applicationPreference.longDateFormat}"
                                                                         placeholder="Date of Birth (dd/mm/yyyy)"
                                                                         >
-                                                                        <p:ajax event="dateSelect" process="@this" update="year month day" />
+                                                                        <p:ajax event="change" process="@this" update="year month day :growl" />
                                                                     </p:datePicker>
                                                                 </div>
                                                             </div>
@@ -513,7 +518,7 @@
 
 
         <h:panelGroup rendered="#{patientDepositController.printPreview}">
-            <h:form >
+            <h:form pass:autocomplete="off">
                 <p:panel>
                     <f:facet name="header">
                         <div class="d-flex align-items-center justify-content-between">
@@ -542,7 +547,7 @@
                                     icon="fas fa-plus"
                                     class="mx-1"
                                     value="New Bill"
-                                    ajax="false"
+                                    process="@this"
                                     action="#{patientDepositController.navigateToAddNewPatientDeposit()}" />
                                 <p:commandButton
                                     ajax="false"
@@ -616,7 +621,7 @@
 
             <p:ajax event="open" listener="#{pharmacyConfigController.loadCurrentConfig}" update="patientDepositConfigForm" />
 
-            <h:form id="patientDepositConfigForm">
+            <h:form pass:autocomplete="off" id="patientDepositConfigForm">
                 <div class="row">
                     <div class="col-12">
                         <div class="card config-section">

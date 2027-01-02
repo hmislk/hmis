@@ -5,6 +5,7 @@
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:p="http://primefaces.org/ui"
       xmlns:ez="http://xmlns.jcp.org/jsf/composite/ezcomp"
+      xmlns:na="http://xmlns.jcp.org/jsf/composite/template"
       xmlns:f="http://xmlns.jcp.org/jsf/core" >
     <h:head>
         <meta http-equiv="content-type" content="text/html; charset=UTF-8" />
@@ -21,6 +22,7 @@
         <script src="//ajax.googleapis.com/ajax/libs/jquery/2.0.2/jquery.min.js"></script> 
         <script src="resources/js/bootstrap.min.js"></script>
     </h:head>
+    <f:event type="preRenderView" listener="#{patientReportController.prepareReportForCustomerView()}" />
     <h:body >
         <!--        <style>
                     @media only screen and (min-device-width : 320px) and (max-device-width : 480px) { body { background: #999; width: 100%; } }
@@ -38,6 +40,11 @@
                             <tbody>
                                 <td >
                                     <div>
+                                        <h:panelGroup rendered="#{patientReportController.pendingReportNote ne null}"  >
+                                            <na:pending_approval_note />
+                                        </h:panelGroup>
+
+                                        <h:panelGroup rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}"  >
                                         <h:panelGroup rendered="#{patientReportController.currentPatientReport.item.reportType ne 'Microbiology'}"  >
                                             <div id="divReport"  style="min-width:800px;min-height: 1100px;position: relative; font-size: 120%;">
                                                 <p:graphicImage id="imgEntered" library="image/lab" name="web_1.jpg" cache="false"
@@ -309,6 +316,7 @@
                                                 <p:graphicImage id="imgEntered" library="image/lab" name="web_footer.jpg" cache="false"
                                                                 style="height: 180px; width: 100%;position: absolute;bottom: 0px!important;z-index: 0;" ></p:graphicImage>
                                             </div>
+                                        </h:panelGroup>
                                         </h:panelGroup>
                                     </div>
                                 </td>

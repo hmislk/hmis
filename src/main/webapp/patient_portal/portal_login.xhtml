@@ -1374,6 +1374,7 @@
             }
             //]]>
         </script>
+        <h:outputScript library="js" name="hmis-dob-box.js"/>
     </h:head>
 
     <h:body style="margin:0; padding:0;">
@@ -1656,12 +1657,15 @@
                                                     <p:datePicker
                                                         id="newPatientDob"
                                                         value="#{patientPortalController.patient.person.dob}"
+                                                        showOnFocus="false"
+                                                        showIcon="true"
+                                                        inputStyleClass="hmis-dob-input"
                                                         placeholder="DD/MM/YYYY"
                                                         pattern="dd/MM/yyyy"
                                                         monthNavigator="true"
                                                         yearNavigator="true"
-                                                        styleClass="portal-datepicker">
-                                                        <p:ajax event="dateSelect" process="newPatientDob" update="ageYears ageMonths ageDays"/>
+                                                        styleClass="portal-datepicker d-flex">
+                                                        <p:ajax event="change" process="newPatientDob" update="ageYears ageMonths ageDays globalMessages"/>
                                                     </p:datePicker>
                                                 </div>
                                             </div>

@@ -665,6 +665,7 @@ public class BillPackageController implements Serializable, ControllerWithPatien
         for (BillItem bi : originalBillItem) {
             BillItem cancelBillItem = new BillItem();
             cancelBillItem.copy(bi);
+            cancelBillItem.invertValue();
             cancelBillItem.setReferanceBillItem(bi);
             cancelBillItem.setBill(cancellationBill);
             cancelBillItem.setCreatedAt(new Date());
@@ -705,12 +706,13 @@ public class BillPackageController implements Serializable, ControllerWithPatien
             }
 
             // Same layout as settle: hospital fee includes reagent and other, which are its breakdown.
+            // Negative, as the other values of the item. The saved fees keep their sign (#26762).
             PackageFeeBreakdown breakdown = calculatePackageFeeBreakdown(cancelBillItemFees);
-            cancelBillItem.setHospitalFee(breakdown.hospitalFee);
-            cancelBillItem.setStaffFee(breakdown.staffFee);
-            cancelBillItem.setCollectingCentreFee(breakdown.collectingCentreFee);
-            cancelBillItem.setReagentFee(breakdown.reagentFee);
-            cancelBillItem.setOtherFee(breakdown.otherFee);
+            cancelBillItem.setHospitalFee(0 - breakdown.hospitalFee);
+            cancelBillItem.setStaffFee(0 - breakdown.staffFee);
+            cancelBillItem.setCollectingCentreFee(0 - breakdown.collectingCentreFee);
+            cancelBillItem.setReagentFee(0 - breakdown.reagentFee);
+            cancelBillItem.setOtherFee(0 - breakdown.otherFee);
 
             if (cancelBillItem.getId() == null) {
                 billItemFacade.create(cancelBillItem);

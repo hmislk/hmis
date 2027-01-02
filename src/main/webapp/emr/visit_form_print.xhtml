@@ -1,0 +1,275 @@
+<?xml version='1.0' encoding='UTF-8' ?>
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:ui="http://xmlns.jcp.org/jsf/facelets"
+      xmlns:h="http://xmlns.jcp.org/jsf/html"
+      xmlns:f="http://xmlns.jcp.org/jsf/core">
+
+    <!-- A page without the application template: only the form goes to the printer. -->
+    <f:metadata>
+        <f:viewParam name="id" value="#{clinicalFormController.encounterId}" />
+        <f:viewParam name="entry" value="#{clinicalFormController.printEntryId}" />
+        <f:viewAction action="#{clinicalFormController.loadPrint()}" />
+    </f:metadata>
+
+    <h:head>
+        <meta http-equiv="Content-Type" content="text/html; charset=UTF-8" />
+        <title>Clinical Form</title>
+        <style type="text/css">
+            @page {
+                size: A5 portrait;
+                margin: 9mm 9mm 12mm 9mm;
+                @bottom-right {
+                    content: "Page " counter(page) " of " counter(pages);
+                    font-family: Arial, Helvetica, sans-serif;
+                    font-size: 8pt;
+                }
+            }
+            body {
+                font-family: Arial, Helvetica, sans-serif;
+                font-size: 9.5pt;
+                line-height: 1.35;
+                color: #000;
+                background: #fff;
+                margin: 0;
+            }
+            .sheet {
+                max-width: 130mm;
+                margin: 0 auto;
+                padding: 4mm 0;
+            }
+            .patientLine {
+                border-bottom: 1.5pt solid #000;
+                padding-bottom: 1mm;
+                margin-bottom: 2mm;
+            }
+            .patientName {
+                font-size: 11pt;
+                font-weight: bold;
+            }
+            .formBlock {
+                margin-bottom: 5mm;
+            }
+            .formTitle {
+                font-size: 12pt;
+                font-weight: bold;
+                margin-bottom: 1mm;
+            }
+            .sectionTitle {
+                font-weight: bold;
+                border-bottom: 0.5pt solid #555;
+                margin: 2.5mm 0 1mm 0;
+                break-after: avoid;
+            }
+            .field {
+                margin-bottom: 0.8mm;
+                break-inside: avoid;
+            }
+            .label {
+                color: #333;
+                font-weight: bold;
+            }
+            .value {
+                white-space: pre-wrap;
+                overflow-wrap: anywhere;
+            }
+            /* The patient line is the header of one page-wide table, so the
+               browser repeats it at the top of every printed page. */
+            table.pageTable {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 0;
+            }
+            table.pageTable > thead > tr > th,
+            table.pageTable > tbody > tr > td {
+                border: none;
+                padding: 0;
+                background: none;
+                font-weight: normal;
+            }
+            table.pageTable > tbody > tr {
+                break-inside: auto;
+            }
+            table {
+                width: 100%;
+                border-collapse: collapse;
+                margin: 0.5mm 0 2mm 0;
+            }
+            th, td {
+                border: 0.5pt solid #555;
+                padding: 0.8mm 1.2mm;
+                text-align: left;
+                vertical-align: top;
+                overflow-wrap: anywhere;
+            }
+            th {
+                background: #eee;
+            }
+            thead {
+                display: table-header-group;
+            }
+            tr {
+                break-inside: avoid;
+            }
+            .footer {
+                break-before: avoid;
+                break-inside: avoid;
+                border-top: 0.5pt solid #555;
+                margin-top: 2mm;
+                padding-top: 1mm;
+                font-size: 8.5pt;
+            }
+            .draft {
+                font-weight: bold;
+            }
+            .notice {
+                border: 0.5pt dashed #555;
+                padding: 1.5mm;
+                margin-bottom: 4mm;
+            }
+            .toolbar {
+                text-align: right;
+                margin-bottom: 2mm;
+            }
+            @media print {
+                .nonPrintBlock {
+                    display: none !important;
+                }
+                .sheet {
+                    max-width: none;
+                    padding: 0;
+                }
+                th {
+                    -webkit-print-color-adjust: exact;
+                    print-color-adjust: exact;
+                }
+            }
+        </style>
+    </h:head>
+
+    <h:body>
+        <div class="sheet">
+
+            <h:panelGroup layout="block" styleClass="notice"
+                          rendered="#{clinicalFormController.errorMessage ne null}">
+                <h:outputText value="#{clinicalFormController.errorMessage}" />
+            </h:panelGroup>
+
+            <h:panelGroup layout="block" rendered="#{not empty clinicalFormController.printForms}">
+
+                <div class="toolbar nonPrintBlock">
+                    <button type="button" id="btnPrintPage" title="Print this form" onclick="window.print();">Print</button>
+                </div>
+
+                <table class="pageTable">
+                <thead><tr><th>
+                <div class="patientLine">
+                    <div class="patientName">
+                        <h:outputText value="#{clinicalFormController.encounter.patient.person.nameWithTitle}" />
+                    </div>
+                    <div>
+                        <h:outputText value="#{clinicalFormController.encounter.patient.person.sex} | "
+                                      rendered="#{clinicalFormController.encounter.patient.person.sex ne null}" />
+                        <h:outputText value="Born: " rendered="#{clinicalFormController.encounter.patient.person.dob ne null}" />
+                        <h:outputText value="#{clinicalFormController.encounter.patient.person.dob}"
+                                      rendered="#{clinicalFormController.encounter.patient.person.dob ne null}">
+                            <f:convertDateTime pattern="dd MMM yyyy" />
+                        </h:outputText>
+                        <h:outputText value=" | Age: #{clinicalFormController.encounter.patient.age}" />
+                        <h:outputText value=" | PHN: #{clinicalFormController.encounter.patient.phn}"
+                                      rendered="#{not empty clinicalFormController.encounter.patient.phn}" />
+                        <h:outputText value=" | #{clinicalFormController.topVisit.department.name}" />
+                        <h:outputText value=" | Visit: " />
+                        <h:outputText value="#{clinicalFormController.visitTime(clinicalFormController.topVisit)}">
+                            <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                        </h:outputText>
+                    </div>
+                </div>
+                </th></tr></thead>
+                <tbody><tr><td>
+
+                <ui:repeat value="#{clinicalFormController.printForms}" var="form">
+
+                    <h:panelGroup layout="block" styleClass="notice" rendered="#{form.restricted}">
+                        <h:outputText value="Restricted form: not included in this print" />
+                    </h:panelGroup>
+
+                    <h:panelGroup layout="block" styleClass="formBlock" rendered="#{not form.restricted}">
+                        <div class="formTitle">
+                            <h:outputText value="#{form.entry.designComponent.name}" />
+                            <h:outputText value=" (continued)" rendered="#{form.continued}" />
+                        </div>
+
+                        <ui:repeat value="#{form.sections}" var="section">
+                            <h:panelGroup layout="block" styleClass="sectionTitle" rendered="#{section.title ne null}">
+                                <h:outputText value="#{section.title}" />
+                            </h:panelGroup>
+
+                            <ui:repeat value="#{section.items}" var="item">
+
+                                <h:panelGroup layout="block" styleClass="field" rendered="#{not item.repeat}">
+                                    <ui:repeat value="#{item.rows}" var="row">
+                                        <ui:repeat value="#{row.cells}" var="fld">
+                                            <h:outputText styleClass="label" value="#{clinicalFormController.labelFor(fld)}: " />
+                                            <h:outputText styleClass="value" value="#{clinicalFormController.displayValue(fld)}" />
+                                        </ui:repeat>
+                                    </ui:repeat>
+                                </h:panelGroup>
+
+                                <h:panelGroup layout="block" rendered="#{item.repeat}">
+                                    <div class="label">
+                                        <h:outputText value="#{item.repeatGroup}" />
+                                    </div>
+                                    <table>
+                                        <thead>
+                                            <tr>
+                                                <ui:repeat value="#{item.columns}" var="col">
+                                                    <th><h:outputText value="#{clinicalFormController.labelFor(col)}" /></th>
+                                                </ui:repeat>
+                                            </tr>
+                                        </thead>
+                                        <tbody>
+                                            <ui:repeat value="#{item.rows}" var="row">
+                                                <tr>
+                                                    <ui:repeat value="#{row.cells}" var="fld">
+                                                        <td><h:outputText styleClass="value" value="#{clinicalFormController.displayValue(fld)}" /></td>
+                                                    </ui:repeat>
+                                                </tr>
+                                            </ui:repeat>
+                                        </tbody>
+                                    </table>
+                                </h:panelGroup>
+                            </ui:repeat>
+                        </ui:repeat>
+
+                        <h:panelGroup layout="block" styleClass="field" rendered="#{form.showFooter and not empty form.entry.comments}">
+                            <h:outputText styleClass="label" value="Comments: " />
+                            <h:outputText styleClass="value" value="#{form.entry.comments}" />
+                        </h:panelGroup>
+
+                        <h:panelGroup layout="block" styleClass="footer" rendered="#{form.showFooter}">
+                            <div>
+                                <h:outputText value="Filled by #{clinicalFormController.userName(form.entry.creater)}" />
+                                <h:outputText value=" | Last saved by #{clinicalFormController.userName(form.entry.editor ne null ? form.entry.editor : form.entry.creater)} on " />
+                                <h:outputText value="#{form.entry.editedAt ne null ? form.entry.editedAt : form.entry.createdAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </div>
+                            <h:panelGroup layout="block" rendered="#{form.entry.finalised}">
+                                <h:outputText value="Finalised by #{clinicalFormController.userName(form.entry.finalisedBy)} on " />
+                                <h:outputText value="#{form.entry.finalisedAt}">
+                                    <f:convertDateTime pattern="#{sessionController.applicationPreference.longDateTimeFormat}" />
+                                </h:outputText>
+                            </h:panelGroup>
+                            <h:panelGroup layout="block" styleClass="draft" rendered="#{not form.entry.finalised}">
+                                <h:outputText value="DRAFT: not finalised" />
+                            </h:panelGroup>
+                        </h:panelGroup>
+                    </h:panelGroup>
+                </ui:repeat>
+                </td></tr></tbody>
+                </table>
+            </h:panelGroup>
+        </div>
+    </h:body>
+</html>

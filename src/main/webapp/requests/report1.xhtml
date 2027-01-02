@@ -6,6 +6,7 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:fn="http://java.sun.com/jsp/jstl/functions"
+      xmlns:na="http://xmlns.jcp.org/jsf/composite/template"
       xmlns:ez="http://xmlns.jcp.org/jsf/composite/ezcomp">
 
 
@@ -23,16 +24,20 @@
             <ui:define name="content">
                 <h:outputStylesheet library="css" name="lab.css" ></h:outputStylesheet>
 
-                <h:panelGroup rendered="#{patientReportController.currentPatientReport eq null}"  >
+                <h:panelGroup rendered="#{patientReportController.currentPatientReport eq null and patientReportController.pendingReportNote eq null}"  >
                     <div style="text-align: center; top: 10%;">
                         <h1>No Such Report Found</h1>
                         <h2>The Report Link may have expired.</h2>
                     </div>
                 </h:panelGroup>
 
+                <h:panelGroup rendered="#{patientReportController.pendingReportNote ne null}"  >
+                    <na:pending_approval_note />
+                </h:panelGroup>
+
                 <h:panelGroup  layout="block" id="divPrint" 
                                style="text-align: center;padding: 1%; margin: 0 auto;" 
-                               rendered="#{patientReportController.currentPatientReport ne null}"  >
+                               rendered="#{patientReportController.currentPatientReport ne null and patientReportController.currentPatientReport.approved}"  >
 
                     <h:panelGroup rendered="#{patientReportController.currentPatientReport.item.reportType ne 'Microbiology'}"  >
                         <div id="divReport" style="position: absolute; height: 26cm; width: 18cm; margin: 0.1cm auto; border: 1px solid gray;">

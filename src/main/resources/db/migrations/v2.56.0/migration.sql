@@ -1,0 +1,512 @@
+-- Migration v2.56.0: tables and columns for clinic forms
+--
+-- Issue: #27576
+--
+-- New entities DesignComponentDepartment and PatientFormEntryHistory. Production has no DDL
+-- generation, so run this BEFORE deploying a build that maps them. Creates two tables and adds
+-- columns; changes no data. Safe to re-run: a table is created only when missing.
+-- It also adds the new columns on DESIGNCOMPONENT, PATIENTFORMENTRY and CAPTURECOMPONENT. A column
+-- is added only when missing, so Admin > Missing Database Fields can run before or after.
+-- CAPTURECOMPONENT.REQUIRED has no default on purpose: NULL marks an answer of the inpatient page.
+--
+-- UNIVERSAL: the new tables are created in the same letter case as the existing WEBUSER table.
+-- No foreign keys, like the other hand-made tables.
+
+SELECT 'Migration v2.56.0 - clinic form tables' AS status;
+
+SET @webuser_table = (
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'WEBUSER' LIMIT 1
+);
+
+SET @dcd_table = IF(HEX(@webuser_table) = HEX(UPPER(@webuser_table)), 'DESIGNCOMPONENTDEPARTMENT', 'designcomponentdepartment');
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENTDEPARTMENT'
+);
+SET @sql = IF(@webuser_table IS NULL,
+    'SELECT "SKIPPED: WEBUSER table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENTDEPARTMENT already exists" AS status',
+        CONCAT('CREATE TABLE IF NOT EXISTS ', @dcd_table, ' (',
+            'ID BIGINT NOT NULL AUTO_INCREMENT, ',
+            'DESIGNCOMPONENT_ID BIGINT DEFAULT NULL, ',
+            'DEPARTMENT_ID BIGINT DEFAULT NULL, ',
+            'RETIRED TINYINT(1) DEFAULT 0, ',
+            'CREATER_ID BIGINT DEFAULT NULL, ',
+            'CREATEDAT DATETIME DEFAULT NULL, ',
+            'RETIRER_ID BIGINT DEFAULT NULL, ',
+            'RETIREDAT DATETIME DEFAULT NULL, ',
+            'PRIMARY KEY (ID), ',
+            'KEY IDX_DESIGNCOMPONENTDEPARTMENT_FORM (DESIGNCOMPONENT_ID)) DEFAULT CHARSET=utf8mb4')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @pfeh_table = IF(HEX(@webuser_table) = HEX(UPPER(@webuser_table)), 'PATIENTFORMENTRYHISTORY', 'patientformentryhistory');
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRYHISTORY'
+);
+SET @sql = IF(@webuser_table IS NULL,
+    'SELECT "SKIPPED: WEBUSER table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRYHISTORY already exists" AS status',
+        CONCAT('CREATE TABLE IF NOT EXISTS ', @pfeh_table, ' (',
+            'ID BIGINT NOT NULL AUTO_INCREMENT, ',
+            'PATIENTFORMENTRY_ID BIGINT DEFAULT NULL, ',
+            'SAVECOUNT INTEGER DEFAULT NULL, ',
+            'SAVEDBY_ID BIGINT DEFAULT NULL, ',
+            'SAVEDAT DATETIME DEFAULT NULL, ',
+            'ANSWERSJSON LONGTEXT, ',
+            'ACTION VARCHAR(255) DEFAULT NULL, ',
+            'PRIMARY KEY (ID), ',
+            'KEY IDX_PATIENTFORMENTRYHISTORY_ENTRY (PATIENTFORMENTRY_ID)) DEFAULT CHARSET=utf8mb4')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- New columns on DESIGNCOMPONENT
+SET @designcomponent_table = (
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' LIMIT 1
+);
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'RESTRICTED'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.RESTRICTED already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN RESTRICTED TINYINT(1) DEFAULT 0')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'FORMVERSION'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.FORMVERSION already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN FORMVERSION INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'SECTIONTITLE'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.SECTIONTITLE already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN SECTIONTITLE VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'UNIT'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.UNIT already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN UNIT VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'DECIMALPLACES'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.DECIMALPLACES already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN DECIMALPLACES INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'MAXLENGTH'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.MAXLENGTH already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN MAXLENGTH INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'REPEATGROUP'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.REPEATGROUP already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN REPEATGROUP VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'CALCULATIONSCRIPT'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.CALCULATIONSCRIPT already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN CALCULATIONSCRIPT LONGTEXT')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'DESIGNCOMPONENT' AND UPPER(COLUMN_NAME) = 'ENCOUNTERTARGET'
+);
+SET @sql = IF(@designcomponent_table IS NULL,
+    'SELECT "SKIPPED: DESIGNCOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: DESIGNCOMPONENT.ENCOUNTERTARGET already exists" AS status',
+        CONCAT('ALTER TABLE ', @designcomponent_table, ' ADD COLUMN ENCOUNTERTARGET VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- New columns on PATIENTFORMENTRY
+SET @patientformentry_table = (
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' LIMIT 1
+);
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'PARENTENTRY_ID'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.PARENTENTRY_ID already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN PARENTENTRY_ID BIGINT DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'DEPARTMENT_ID'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.DEPARTMENT_ID already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN DEPARTMENT_ID BIGINT DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'SAVECOUNT'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.SAVECOUNT already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN SAVECOUNT INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'FORMVERSION'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.FORMVERSION already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN FORMVERSION INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'FINALISED'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.FINALISED already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN FINALISED TINYINT(1) DEFAULT 0')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'FINALISEDBY_ID'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.FINALISEDBY_ID already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN FINALISEDBY_ID BIGINT DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'PATIENTFORMENTRY' AND UPPER(COLUMN_NAME) = 'FINALISEDAT'
+);
+SET @sql = IF(@patientformentry_table IS NULL,
+    'SELECT "SKIPPED: PATIENTFORMENTRY table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: PATIENTFORMENTRY.FINALISEDAT already exists" AS status',
+        CONCAT('ALTER TABLE ', @patientformentry_table, ' ADD COLUMN FINALISEDAT DATETIME DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+-- New columns on CAPTURECOMPONENT
+SET @capturecomponent_table = (
+    SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' LIMIT 1
+);
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'CODE'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.CODE already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN CODE VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'ORDERNO'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.ORDERNO already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN ORDERNO INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'REQUIRED'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.REQUIRED already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN REQUIRED TINYINT(1) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'SECTIONTITLE'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.SECTIONTITLE already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN SECTIONTITLE VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'UNIT'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.UNIT already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN UNIT VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'DECIMALPLACES'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.DECIMALPLACES already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN DECIMALPLACES INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'MAXLENGTH'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.MAXLENGTH already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN MAXLENGTH INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'REPEATGROUP'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.REPEATGROUP already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN REPEATGROUP VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'ROWINDEX'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.ROWINDEX already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN ROWINDEX INTEGER DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'CALCULATIONSCRIPT'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.CALCULATIONSCRIPT already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN CALCULATIONSCRIPT LONGTEXT')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'ENCOUNTERTARGET'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.ENCOUNTERTARGET already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN ENCOUNTERTARGET VARCHAR(255) DEFAULT NULL')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @exists = (
+    SELECT COUNT(*) FROM INFORMATION_SCHEMA.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND UPPER(TABLE_NAME) = 'CAPTURECOMPONENT' AND UPPER(COLUMN_NAME) = 'CHOICESSNAPSHOT'
+);
+SET @sql = IF(@capturecomponent_table IS NULL,
+    'SELECT "SKIPPED: CAPTURECOMPONENT table not found" AS status',
+    IF(@exists > 0,
+        'SELECT "SKIPPED: CAPTURECOMPONENT.CHOICESSNAPSHOT already exists" AS status',
+        CONCAT('ALTER TABLE ', @capturecomponent_table, ' ADD COLUMN CHOICESSNAPSHOT LONGTEXT')
+    )
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+
+SELECT 'Migration v2.56.0 complete' AS status;

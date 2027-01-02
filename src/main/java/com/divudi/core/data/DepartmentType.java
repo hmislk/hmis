@@ -44,4 +44,27 @@ public enum DepartmentType {
     public String getShortLabel() {
         return shortLabel;
     }
+
+    /**
+     * The item type name used in the option keys
+     * "Allow &lt;name&gt; Items In Pharmacy Transactions for ...". This is not
+     * always the label or the short label. Returns null for a type that the
+     * logged-in department check does not support.
+     */
+    public String getPharmacyTransactionKeyName() {
+        switch (this) {
+            case Pharmacy:
+                return "Pharmacy";
+            case Lab:
+                return "Lab";
+            case Store:
+                return "Store";
+            case Etu:
+                return "Etu";
+            case Theatre:
+                return "Theatre";
+            default:
+                return null;
+        }
+    }
 }

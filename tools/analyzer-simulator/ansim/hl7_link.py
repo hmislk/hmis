@@ -6,7 +6,9 @@ from . import SimError, hl7
 from .link import Clock, LinkClosed, LinkTimeout
 
 VT, FS, CR = 0x0B, 0x1C, 0x0D
-MODES = ("mllp", "text", "none")
+ACK, NAK = 0x06, 0x15
+# How the middleware answers: an MLLP message, a message with no frame, nothing, or one ACK byte for each CR.
+MODES = ("mllp", "text", "none", "ack-bytes")
 
 
 class Report:
@@ -77,6 +79,27 @@ def read_text(link, seconds):
     return text, ["The answer has no MLLP frame."] if text else []
 
 
+def ack_count(frame):
+    """The ACK bytes that a middleware of mode ack-bytes sends: one for each CR that it reads."""
+    return frame.count(bytes([CR]))
+
+
+def read_ack_bytes(link, count, seconds):
+    """Reads count answer bytes. Gives the outcome and the notes."""
+    clock, got = Clock(seconds), []
+    try:
+        while len(got) < count:
+            got.append(link.read_byte(clock.left()))
+    except (LinkTimeout, LinkClosed) as problem:
+        return "no-answer", ["Only %d of %d ACK bytes arrived. %s" % (len(got), count, problem)]
+    other = [byte for byte in got if byte not in (ACK, NAK)]
+    if other:
+        return "not-readable", ["An answer byte is not ACK or NAK: %r." % bytes(other[:20])]
+    if NAK in got:
+        return "refused", ["The middleware answered NAK."]
+    return "accepted", []
+
+
 def exchange(link, payload, control_id, mode="mllp", seconds=30, encoding="utf-8"):
     """Sends one message and reads its answer. mode: how the middleware answers."""
     notes = []
@@ -84,6 +107,8 @@ def exchange(link, payload, control_id, mode="mllp", seconds=30, encoding="utf-8
         link.write(wrap(payload))
         if mode == "none":
             return Report("sent", ["This middleware sends no answer."])
+        if mode == "ack-bytes":
+            return Report(*read_ack_bytes(link, ack_count(wrap(payload)), seconds))
         data, notes = read_text(link, seconds) if mode == "text" else read_frame(link, seconds)
     except NoFrame as problem:
         return Report("not-readable", ["%s This arrived: %r" % (problem, problem.data[:200])])

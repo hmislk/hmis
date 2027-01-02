@@ -49,6 +49,8 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
@@ -1940,36 +1942,95 @@ public class AmpController implements Serializable {
     }
 
     /**
-     * Toggle AMP status (Active/Inactive) with audit logging
+     * The Activate / Deactivate button. Activation happens at once. For
+     * deactivation the stock of the item is read
+     * now and the page opens a dialog that shows it (#27357).
+     *
+     * @param shownItemId the item that the page shows
+     * @param shownInactive the status that the page shows. An old page must not
+     * do the opposite of its button.
      */
-    public void toggleAmpStatus() {
-        if (current == null) {
-            JsfUtil.addErrorMessage("No AMP selected");
+    public void onToggleStatusClick(String shownItemId, String shownInactive) {
+        Amp item = current;
+        if (!mayChangeStatus(item, shownItemId, shownInactive)) {
             return;
         }
-
-        // Capture before state for audit
-        Map<String, Object> beforeData = createAuditMap(current);
-        boolean wasInactive = current.isInactive();
-
-        if (wasInactive) {
-            // Activate AMP
-            current.setInactive(false);
-            JsfUtil.addSuccessMessage("AMP Activated Successfully");
-        } else {
-            // Deactivate AMP
-            current.setInactive(true);
-            JsfUtil.addSuccessMessage("AMP Deactivated Successfully");
+        if (item.isInactive()) {
+            saveStatus(item, false);
+            return;
         }
+        openDeactivationDialog(new DeactivationQuestion(item.getId(), item.getName(), stockForDialog(item)));
+    }
 
-        getFacade().edit(current);
+    /** The stock for the dialog, or null if it could not be read. */
+    Double stockForDialog(Item item) {
+        try {
+            return readStockQty(item);
+        } catch (RuntimeException e) {
+            Logger.getLogger(AmpController.class.getName()).log(Level.WARNING, "The stock for the deactivation dialog could not be read", e);
+            return null;
+        }
+    }
+
+    /** Unlike {@link #fetchStockQty(Item)}, a failed query throws. It does not return 0. */
+    double readStockQty(Item item) {
+        Map<String, Object> m = new HashMap<>();
+        m.put("i", item);
+        List<?> sums = getStockFacade().findLightsByJpqlStrict("select sum(s.stock) from Stock s where s.itemBatch.item=:i", m);
+        Object sum = sums.isEmpty() ? null : sums.get(0);
+        return sum == null ? 0 : ((Number) sum).doubleValue();
+    }
+
+    /** Refuses an old page or dialog, a retired item, and an item that is open for editing. */
+    private boolean mayChangeStatus(Amp item, String shownItemId, String shownInactive) {
+        if (item == null || item.isRetired()
+                || !DeactivationQuestion.isShown(item.getId(), item.isInactive(), shownItemId, shownInactive)) {
+            JsfUtil.addErrorMessage("The selected item or its status changed. Nothing was done.");
+            return false;
+        }
+        if (editable) {
+            JsfUtil.addErrorMessage("The item is open for editing. Save or cancel first. Nothing was done.");
+            return false;
+        }
+        return true;
+    }
+
+    void openDeactivationDialog(DeactivationQuestion question) {
+        FacesContext.getCurrentInstance().getExternalContext().getRequestMap()
+                .put(DeactivationQuestion.REQUEST_KEY, question);
+        org.primefaces.PrimeFaces.current().ajax().addCallbackParam("confirmDeactivate", true);
+    }
+
+    /**
+     * Yes on the deactivation dialog. Only ever deactivates, and only the item
+     * that this dialog shows, so a second click cannot activate it again.
+     */
+    public void confirmDeactivate(String shownItemId) {
+        Amp item = current;
+        if (!mayChangeStatus(item, shownItemId, "false")) {
+            return;
+        }
+        saveStatus(item, true);
+    }
+
+    /**
+     * Saves the status of this item, with audit logging. It does not read
+     * {@link #current}: another tab can change that at any time.
+     */
+    void saveStatus(Amp item, boolean inactive) {
+        // Capture before state for audit
+        Map<String, Object> beforeData = createAuditMap(item);
+        item.setInactive(inactive);
+        JsfUtil.addSuccessMessage(inactive ? "AMP Deactivated Successfully" : "AMP Activated Successfully");
+
+        getFacade().edit(item);
 
         // Log audit for status change
-        Map<String, Object> afterData = createAuditMap(current);
-        String action = wasInactive ? "Activate AMP" : "Deactivate AMP";
+        Map<String, Object> afterData = createAuditMap(item);
+        String action = inactive ? "Deactivate AMP" : "Activate AMP";
         auditService.logAudit(beforeData, afterData,
                 getSessionController().getLoggedUser(),
-                "Amp", action, current.getId());
+                "Amp", action, item.getId());
 
         // Refresh displays
         recreateModel();

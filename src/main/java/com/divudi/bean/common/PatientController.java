@@ -290,6 +290,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
     private Integer ageMonthComponant;
     private Integer ageDateComponant;
     private String quickSearchPhoneNumber;
+    // The unsaved patient that a quick search left with nobody or several found.
+    // New gives the search number only to this patient.
+    private transient Patient quickSearchNumberPatient;
 
     Bill bill;
     Bill cancelBill;
@@ -811,6 +814,9 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getPatientEncounterController().fillCurrentEncounterLists(opdVisit);
         getPatientEncounterController().generateDocumentsFromDocumentTemplates(opdVisit);
         getPatientEncounterController().saveSelected();
+        if (webUserController.hasPrivilege("ClinicalFormFill") && opdVisit.getId() != null) {
+            return "/emr/visit_forms?faces-redirect=true&id=" + opdVisit.getId();
+        }
         return "/emr/select_data_entry_form?faces-redirect=true";
     }
 
@@ -1430,7 +1436,8 @@ public class PatientController implements Serializable, ControllerWithPatient {
     }
 
     public int settlePatientDepositReceiveCancelNew() {
-        if (current == null) {
+        Patient patientOfBill = getBill() == null ? null : getBill().getPatient();
+        if (patientOfBill == null) {
             return 1; // No Patient
         }
 
@@ -1457,7 +1464,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         getCancelBill().invertValueOfThisBill();
 
         // Save the cancellation bill (payment creation happens in PatientDepositController)
-        settleCancelBill(BillType.PatientPaymentCanceldBill, HistoryType.PatientDeposit, BillNumberSuffix.PDC, current);
+        settleCancelBill(BillType.PatientPaymentCanceldBill, HistoryType.PatientDeposit, BillNumberSuffix.PDC, patientOfBill);
 
         billFacade.edit(getCancelBill());
         billFacade.edit(getBill());
@@ -2371,6 +2378,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 controller.getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             }
             controller.setPatientDetailsEditable(true);
+            quickSearchNumberPatient = controller.getPatient();
             JsfUtil.addErrorMessage("No Patient found !");
             return;
         } else if (quickSearchPatientList.isEmpty()) {
@@ -2381,6 +2389,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
                 controller.getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             }
             controller.setPatientDetailsEditable(true);
+            quickSearchNumberPatient = controller.getPatient();
             JsfUtil.addErrorMessage("No Patient found !");
             return;
         } else if (quickSearchPatientList.size() == 1) {
@@ -2407,9 +2416,11 @@ public class PatientController implements Serializable, ControllerWithPatient {
             }
             controller.listnerForPaymentMethodChange();
             quickSearchPatientList = null;
+            quickSearchPhoneNumber = null;
         } else {
             controller.setPatient(null);
             patientSearched = null;
+            quickSearchNumberPatient = controller.getPatient();
             controller.setPatientDetailsEditable(false);
             JsfUtil.addErrorMessage("Pleace Select Patient");
         }
@@ -2417,11 +2428,17 @@ public class PatientController implements Serializable, ControllerWithPatient {
 
     public void quickSearchNewPatient(ControllerWithPatient controller) {
         quickSearchPatientList = null;
+        // A new bill, a saved patient or another page has another patient: the number is old then.
+        Patient before = controller.getPatient();
+        if (before == null || before != quickSearchNumberPatient || before.getId() != null) {
+            quickSearchPhoneNumber = null;
+        }
         controller.setPatient(new Patient());
         controller.setPatientDetailsEditable(true);
         if (quickSearchPhoneNumber != null) {
             controller.getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             controller.getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
+            quickSearchNumberPatient = controller.getPatient();
         }
     }
 
@@ -2447,6 +2464,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
             }
         }
         quickSearchPatientList = null;
+        quickSearchPhoneNumber = null;
     }
 
     public void selectQuickSearchOneFromQuickSearchPatient(ControllerWithPatient controller, Patient pt) {
@@ -2463,6 +2481,7 @@ public class PatientController implements Serializable, ControllerWithPatient {
         admissionController.fillCurrentPatientAllergies(current);
         controller.setPatientDetailsEditable(false);
         quickSearchPatientList = null;
+        quickSearchPhoneNumber = null;
     }
 
     public void listAllPatients() {
@@ -3422,9 +3441,51 @@ public class PatientController implements Serializable, ControllerWithPatient {
     private static final ShownPageCheck.Refusal REFUSAL_EMR = new ShownPageCheck.Refusal(PAGE_OF_ANOTHER_PATIENT,
             NEW_PATIENT_NOT_SAVED, NEW_PATIENT_IS_SAVED, "/emr/patient_search.xhtml");
 
-    /** Text at the top of the search page after a refused click. The page template reads it. */
+    private static final String SAVED_PATIENT_OF_BILL_PAGE = "Nothing was saved. Search for the patient and start "
+            + "the bill again.";
+    private static final String NEW_PATIENT_OF_BILL_PAGE_NOT_SAVED = "The new patient was NOT saved and no bill was "
+            + "made. Start a new bill and enter the details again.";
+    /** For the OPD billing pages. They never use the third text, for a new patient that is saved. */
+    public static final ShownPageCheck.Refusal REFUSAL_BILL = new ShownPageCheck.Refusal("bill",
+            SAVED_PATIENT_OF_BILL_PAGE, NEW_PATIENT_OF_BILL_PAGE_NOT_SAVED, SAVED_PATIENT_OF_BILL_PAGE,
+            "/opd/patient_search.xhtml");
+
+    private static final String SAVED_PATIENT_OF_DEPOSIT_PAGE = "Nothing was saved. Search for the patient and "
+            + "start the deposit again.";
+    private static final String NEW_PATIENT_OF_DEPOSIT_PAGE_NOT_SAVED = "The new patient was NOT saved and no "
+            + "deposit was made. Start again and enter the details.";
+    private static final String DEPOSIT_NOT_CANCELLED = "Nothing was cancelled. Search for the deposit bill and "
+            + "open it again.";
+    /** For the pages that receive or return a deposit. They never use the third text. */
+    public static final ShownPageCheck.Refusal REFUSAL_DEPOSIT = new ShownPageCheck.Refusal("deposit",
+            SAVED_PATIENT_OF_DEPOSIT_PAGE, NEW_PATIENT_OF_DEPOSIT_PAGE_NOT_SAVED, SAVED_PATIENT_OF_DEPOSIT_PAGE,
+            "/opd/patient_search.xhtml");
+    /** For the page that cancels a deposit. Its record is a bill, so it has one text. */
+    private static final ShownPageCheck.Refusal REFUSAL_DEPOSIT_CANCEL = new ShownPageCheck.Refusal("cancel",
+            DEPOSIT_NOT_CANCELLED, DEPOSIT_NOT_CANCELLED, DEPOSIT_NOT_CANCELLED,
+            "/patient_deposit/patient_deposit_search.xhtml");
+
+    /** Text at the top of the next page after a refused click. The page template reads it. */
     public String getRefusedPageText() {
-        return REFUSAL_OPD.textOfAddress();
+        for (ShownPageCheck.Refusal refusal : new ShownPageCheck.Refusal[]{REFUSAL_OPD, REFUSAL_BILL,
+            REFUSAL_DEPOSIT, REFUSAL_DEPOSIT_CANCEL}) {
+            String text = refusal.textOfAddress();
+            if (text != null) {
+                return text;
+            }
+        }
+        return null;
+    }
+
+    /** The deposit pages of this controller call this before each phase. See {@link ShownPageCheck}. */
+    public void checkPatientOfDepositPage(PhaseEvent event) {
+        // Read the field. getPatient() is not called here.
+        ShownPageCheck.checkBillPage(event, current, this::getPatient, REFUSAL_DEPOSIT);
+    }
+
+    /** The page that cancels a deposit calls this before each phase. It checks its bill. */
+    public void checkBillOfDepositCancelPage(PhaseEvent event) {
+        ShownPageCheck.check(event, bill, bill == null ? null : bill.getId(), REFUSAL_DEPOSIT_CANCEL);
     }
 
     /** Each page that changes a patient calls this before each phase. See {@link ShownPageCheck}. */

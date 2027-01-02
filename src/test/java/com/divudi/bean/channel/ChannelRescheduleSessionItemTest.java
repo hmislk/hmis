@@ -517,6 +517,22 @@ class ChannelRescheduleSessionItemTest {
         assertEquals(2, created.stream().filter(o -> o instanceof BillFee).count());
     }
 
+    /** The POS receipt prints the start time of the service session (#27095). */
+    @Test
+    void aMoveUsesTheServiceSessionOfTheNewSession() throws Exception {
+        ServiceSession target = new ServiceSession();
+        target.setId(51L);
+        toSession.setOriginatingSession(target);
+        for (Object page : new Object[]{new BookingControllerViewScope(), new BookingControllerViewScopeMonth()}) {
+            wire(page, PaymentMethod.Cash);
+            BillSession old = booking(PaymentMethod.Cash, false);
+            old.setServiceSession(sessionDef);
+            BillSession moved = move(page, old);
+            assertSame(target, moved.getServiceSession());
+            assertSame(sessionDef, old.getServiceSession());
+        }
+    }
+
     @Test
     void secondMoveOfAMovedBookingKeepsOneSessionItem() throws Exception {
         BookingControllerViewScope page = new BookingControllerViewScope();
@@ -796,6 +812,10 @@ class ChannelRescheduleSessionItemTest {
         assertTrue(moveUnderLock(page, pageCopy));
         assertSame(storedBooking.getBill(), storedBooking.getRescheduledToBillSession().getBill());
         assertFalse(pageCopy.getBill() == storedBooking.getRescheduledToBillSession().getBill());
+        // the new session is saved on the locked bill, and the page copy shows it at once (#27095)
+        assertSame(storedBooking.getRescheduledToBillSession(), storedBooking.getBill().getSingleBillSession());
+        assertTrue(edited.contains(storedBooking.getBill()));
+        assertSame(storedBooking.getRescheduledToBillSession(), pageCopy.getBill().getSingleBillSession());
     }
 
     private void wireOldPage(BookingController page) throws Exception {
@@ -804,6 +824,7 @@ class ChannelRescheduleSessionItemTest {
         set(page, "channelService", channelService);
         set(page, "channelMoveService", moveService);
         set(page, "billSessionFacade", billSessionFacade);
+        set(page, "billFacade", billFacade);
         set(page, "selectedSessionInstance", fromSession);
         set(page, "selectedSessionInstanceForRechedule", toSession);
     }

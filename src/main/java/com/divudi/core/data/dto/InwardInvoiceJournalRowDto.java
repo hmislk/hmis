@@ -3,6 +3,8 @@ package com.divudi.core.data.dto;
 import com.divudi.core.data.inward.InwardChargeType;
 import com.divudi.core.entity.inward.AdmissionType;
 import java.io.Serializable;
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.Date;
 import java.util.EnumMap;
 import java.util.Map;
@@ -64,6 +66,10 @@ public class InwardInvoiceJournalRowDto implements Serializable {
     private double creditCompanyDue;
     private double creditSettlementTotal;
     private String creditCompanyName;
+    /** Money returned by refund bills, positive. Already deducted in the payment totals (issue #27364). */
+    private double refundTotal;
+    /** Net of the Post Final Bill payments, their cancellations and refunds (issue #27364). */
+    private double postFinalPayment;
 
     // -------------------------------------------------------------------------
     // Computed helpers
@@ -86,6 +92,37 @@ public class InwardInvoiceJournalRowDto implements Serializable {
 
     public double getGrandTotal() {
         return getGrossTotal() - totalDiscount + totalServiceCharge - chargeTypeDiscount - billLevelDiscount + adjustment;
+    }
+
+    /**
+     * What the Net Total still lacks after the payment columns. Negative means
+     * a refund is due. Refund is not subtracted: the payment totals already
+     * have it deducted.
+     */
+    public double getPatientBalance() {
+        return balanceOf(getGrandTotal(), totalFinalPayment, totalDeposit, creditSettlementTotal,
+                creditCompanyDue, postFinalPayment);
+    }
+
+    /**
+     * Net total less each part, with every figure first rounded as the page
+     * prints it, so that the printed figures add up to zero.
+     */
+    public static double balanceOf(double netTotal, double... parts) {
+        BigDecimal balance = asPrinted(netTotal);
+        for (double part : parts) {
+            balance = balance.subtract(asPrinted(part));
+        }
+        return balance.doubleValue();
+    }
+
+    /** The value to two decimals, rounded as f:convertNumber rounds it; never "-0.00". */
+    public static double roundAsPrinted(double value) {
+        return asPrinted(value).doubleValue();
+    }
+
+    private static BigDecimal asPrinted(double value) {
+        return new BigDecimal(value).setScale(2, RoundingMode.HALF_EVEN);
     }
 
     // -------------------------------------------------------------------------
@@ -141,6 +178,12 @@ public class InwardInvoiceJournalRowDto implements Serializable {
 
     public double getCreditSettlementTotal() { return creditSettlementTotal; }
     public void setCreditSettlementTotal(double creditSettlementTotal) { this.creditSettlementTotal = creditSettlementTotal; }
+
+    public double getRefundTotal() { return refundTotal; }
+    public void setRefundTotal(double refundTotal) { this.refundTotal = refundTotal; }
+
+    public double getPostFinalPayment() { return postFinalPayment; }
+    public void setPostFinalPayment(double postFinalPayment) { this.postFinalPayment = postFinalPayment; }
 
     public String getCreditCompanyName() { return creditCompanyName != null ? creditCompanyName : ""; }
     public void setCreditCompanyName(String creditCompanyName) { this.creditCompanyName = creditCompanyName; }

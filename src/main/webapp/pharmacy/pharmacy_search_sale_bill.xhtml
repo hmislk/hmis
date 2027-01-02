@@ -9,6 +9,7 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <h:outputScript library="js" name="hmis-open-bill-guard.js"/>
                 <h:form>
                     <p:panel header="Pharmacy Sale Bill Search">
                         <div class="row">
@@ -33,8 +34,8 @@
                                     class="w-100"
                                     pattern="#{sessionController.applicationPreference.longDateTimeFormat}" >
                                 </p:calendar>
-                                <p:commandButton class="w-100 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearch" ajax="false" value="Search" action="#{searchController.createPharmacyRetailBills}"/>
-                                <p:commandButton class="w-100 mb-4 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearchAll" ajax="false" value="Search All" action="#{searchController.createPharmacyRetailAllBills()}"/>
+                                <p:commandButton class="w-100 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearch" ajax="false" value="Search" title="Search the latest 25 bills of this date range" action="#{searchController.createPharmacyRetailBills}"/>
+                                <p:commandButton class="w-100 mb-4 mt-2 ui-button-warning" icon="fa fa-search" id="btnSearchAll" ajax="false" value="Search All" title="Search all bills of this date range" action="#{searchController.createPharmacyRetailAllBills()}"/>
 
                                 <h:outputLabel value="Bill No"/>
                                 <p:inputText autocomplete="off"  value="#{searchController.searchKeyword.billNo}" class="w-100"/>
@@ -61,6 +62,7 @@
                                 <p:dataTable
                                     rowIndexVar="i"
                                     id="tblBills"
+                                    styleClass="p-datatable-sm"
                                     value="#{pharmacyBillSearch.saleBillDtos}"
                                     var="bill"
                                     paginator="true"
@@ -165,21 +167,18 @@
                                             ajax="false"
                                             action="#{billSearch.navigateToViewBillByAtomicBillTypeByBillId(bill.id)}"
                                             icon="fa fa-eye"
-                                            styleClass="ui-button-info ui-button-sm mx-1"
+                                            styleClass="ui-button-info ui-button-outlined ui-button-sm mx-1"
                                             title="View Bill">
                                         </p:commandButton>
                                         <p:commandButton
                                             id="btnManage"
                                             ajax="false"
                                             icon="fa fa-file-invoice"
-                                            styleClass="ui-button-warning ui-button-sm mx-1"
+                                            styleClass="ui-button-warning ui-button-sm mx-1 js-open-bill"
                                             style="margin-right: .25rem;"
                                             title="Manage Sale Bill"
-                                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBill()}">
-                                            <f:setPropertyActionListener
-                                                value="#{bill.id}"
-                                                target="#{pharmacyBillSearch.billId}"/>
-                                        </p:commandButton>
+                                            onclick="if (!hmisOpenBill(this)) { return false; }"
+                                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBillById(bill.id)}"/>
                                     </p:column>
 
                                 </p:dataTable>

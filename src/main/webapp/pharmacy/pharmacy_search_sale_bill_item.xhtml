@@ -9,6 +9,7 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <h:outputScript library="js" name="hmis-open-bill-guard.js"/>
                 <h:form>
                     <p:panel header="Search Sale Bill Items">
                         <div class="row">
@@ -43,6 +44,7 @@
                                     icon="fa fa-search"
                                     class="w-100 ui-button-warning mt-2 mb-3"
                                     value="Search" 
+                                    title="Search sale bill items of this date range"
                                     action="#{searchController.createPharmacySaleBillItems()}"/>
 
 
@@ -63,6 +65,8 @@
                                 <p:dataTable 
                                     rowIndexVar="i" 
                                     id="tblBills" 
+                                    styleClass="p-datatable-sm"
+                                    stickyHeader="true"
                                     paginatorPosition="bottom"
                                     rows="10"
                                     value="#{pharmacyBillSearch.saleBillItemDtos}"
@@ -98,13 +102,13 @@
                                         <p:badge value="Cancelled" severity="danger" rendered="#{pi.cancelled}"/>
                                         <p:badge value="Refunded" severity="warning" rendered="#{pi.refunded}"/>
                                     </p:column>
-                                    <p:column headerText="Qty" >
+                                    <p:column headerText="Qty" styleClass="text-end">
                                         <h:outputLabel value="#{pi.qty}" >
                                             <f:convertNumber pattern="#0.00"/>
                                         </h:outputLabel>
                                     </p:column>   
 
-                                    <p:column headerText="Bill item Value">
+                                    <p:column headerText="Bill item Value" styleClass="text-end">
                                         <h:outputLabel value="#{pi.netValue}" >
                                             <f:convertNumber pattern="#,##0.00"/>
                                         </h:outputLabel>
@@ -120,9 +124,9 @@
                                             id="btnViewBill"
                                             ajax="false"
                                             icon="fas fa-file-invoice"
-                                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBill()}">
-                                            <f:setPropertyActionListener value="#{pi.billId}" target="#{pharmacyBillSearch.billId}"/>
-                                        </p:commandButton>
+                                            styleClass="ui-button-info ui-button-outlined ui-button-sm js-open-bill"
+                                            onclick="if (!hmisOpenBill(this)) { return false; }"
+                                            action="#{pharmacyBillSearch.navigatePharmacyReprintRetailBillById(pi.billId)}"/>
                                         
                                         <p:tooltip for="btnViewBill" value="View Bill"  showDelay="0" hideDelay="0"></p:tooltip>
                                         

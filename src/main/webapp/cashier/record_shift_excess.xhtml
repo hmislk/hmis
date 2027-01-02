@@ -15,16 +15,22 @@
                 <h:form>
                     <p:panel >
                         <f:facet name="header">
-                            <i class="fas fa-piggy-bank mt-2"/>
-                            <p:outputLabel value="Shift Excess" class="mx-2 mt-2"></p:outputLabel>
-                            <p:commandButton 
-                                icon="fa-solid fa-check"
-                                class="ui-button-success"
-                                style="float: right;"
-                                value="Confirm" 
-                                ajax="false" 
-                                action="#{financialTransactionController.settleShiftExcesses()}" >
-                            </p:commandButton>
+                            <div class="d-flex justify-content-between align-items-center w-100">
+                                <div class="d-flex align-items-center gap-2">
+                                    <i class="fas fa-piggy-bank"/>
+                                    <p:outputLabel value="Shift Excess"></p:outputLabel>
+                                </div>
+                                <div class="d-flex align-items-center gap-2">
+                                    <p:commandButton
+                                        icon="fas fa-check"
+                                        class="ui-button-success"
+                                        style="min-width:120px"
+                                        value="Confirm"
+                                        ajax="false"
+                                        action="#{financialTransactionController.settleShiftExcesses()}" >
+                                    </p:commandButton>
+                                </div>
+                            </div>
                         </f:facet>
                         <p:panel header="Add Excess" class="my-2">
 
@@ -55,9 +61,9 @@
                                             <p:inputText class="mx-2" autocomplete="off"  value="#{financialTransactionController.currentPayment.chequeRefNo}" id="chequNo">
                                                 <p:ajax process="@this" ></p:ajax>
                                             </p:inputText>
-                                            <p:datePicker value="#{financialTransactionController.currentPayment.chequeDate}" id="ChequeDate">
+                                            <p:calendar value="#{financialTransactionController.currentPayment.chequeDate}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}" id="ChequeDate">
                                                 <p:ajax process="@this" ></p:ajax>
-                                            </p:datePicker>
+                                            </p:calendar>
 
                                             <p:selectOneMenu  value="#{financialTransactionController.currentPayment.bank}">
                                                 <f:selectItem itemLabel="Select Bank"/>
@@ -125,7 +131,7 @@
                                         icon="fa fa-plus"
                                         class="ui-button-success"
                                         process="btnAdd cmdPayment paymentDetails"
-                                        update="tblPayments totals cmdPayment paymentDetails"
+                                        update="tblPayments totals cmdPayment paymentDetails :growl"
                                         action="#{financialTransactionController.addExcessRecord()}" >
                                     </p:commandButton>
                                 </div>
@@ -152,7 +158,7 @@
                                 </h:panelGroup>
                             </f:facet>
 
-                            <p:dataTable id="tblPayments" value="#{financialTransactionController.currentBillPayments}" var="bp" >
+                            <p:dataTable styleClass="p-datatable-sm" id="tblPayments" value="#{financialTransactionController.currentBillPayments}" var="bp" >
                                 <p:column headerText="Payment Method" >
                                     <h:outputText value="#{bp.paymentMethod}" ></h:outputText>
                                     <h:panelGroup rendered="#{bp.paymentMethod eq 'Cheque'}">

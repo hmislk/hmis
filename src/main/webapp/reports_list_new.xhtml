@@ -93,7 +93,7 @@
 
 
                                                                     <h:commandButton  styleClass="btn btn-success" style="margin-left: 20px; height: 30px; }"  id="cmdViewReport" 
-                                                                                      value="View" 
+                                                                                      value="View" rendered="#{dpr.approved eq true}"
                                                                                       action="reports_customer_view_new">
                                                                         <f:setPropertyActionListener value="#{dpr}" target="#{patientReportController.currentPatientReport}"></f:setPropertyActionListener>
                                                                     </h:commandButton>

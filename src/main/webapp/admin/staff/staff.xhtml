@@ -16,16 +16,26 @@
 
                     <p:panel class="w-100" style="align-items: center;">
                         <f:facet name="header" >
-                            <div class="w-100 flex-wrap">
-                                <h:outputLabel value="Edit Staff Details" styleClass="mx-5"></h:outputLabel>
+                            <div class="d-flex justify-content-between align-items-center w-100 flex-wrap gap-2">
+                                <div class="d-flex align-items-center gap-2">
+                                    <h:outputText styleClass="fa fa-user-edit" />
+                                    <h:outputText value="Edit Staff Details" />
+                                </div>
 
-                                <p:commandButton value="Save" ajax="false" action="#{staffController.saveCurrentStaff()}" 
-                                                 icon="fa fa-save" styleClass="ui-button-success m-2 mx-5"></p:commandButton>
-                                <p:commandButton value="Back" ajax="false" action="#{staffController.navigateToListStaff()}" 
-                                                 icon="fa fa-arrow-left" styleClass="ui-button-warning m-2"></p:commandButton>
+                                <div class="d-flex gap-2">
+                                    <p:commandButton value="Back" ajax="false" action="#{staffController.navigateToListStaff()}" 
+                                                     icon="fa fa-arrow-left" styleClass="ui-button-info ui-button-outlined"></p:commandButton>
+                                </div>
 
+                                <div class="d-flex gap-2 align-items-center">
+                                    <p:commandButton id="btnSave" value="Save" ajax="false" action="#{staffController.saveCurrentStaff()}" 
+                                                     icon="fa fa-save" style="min-width:120px" styleClass="ui-button-success"></p:commandButton>
+                                </div>
                             </div>
                         </f:facet>
+
+                        <!-- Back is now before Save in the page, so name the button that Enter fires -->
+                        <p:defaultCommand target="btnSave"/>
 
                         <p:tabView class="w-100 m-1">
                             <p:tab title="Personal Details" >
@@ -232,7 +242,8 @@
 
                                     <p:outputLabel value="Bank"></p:outputLabel>
                                     <p:selectOneMenu  class="form-control"  id="lstSelect" value="#{staffController.current.bankBranch}" style="min-width: 223px">
-                                        <f:selectItems  value="#{bankController.items}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
+                                        <f:selectItem itemLabel="Please select a Bank"/>
+                                        <f:selectItems  value="#{bankController.itemsIncluding(staffController.current.bankBranch)}" var="myItem" itemValue="#{myItem}" itemLabel="#{myItem.name}" ></f:selectItems>
                                     </p:selectOneMenu>
 
                                     <p:outputLabel value="AC No"></p:outputLabel>

@@ -5,7 +5,7 @@ It follows the standards. It is not a copy of a real middleware, and it sends no
 
 import threading
 
-from . import SimError, astm, hl7, hl7_link, wire
+from . import SimError, astm, form, hl7, hl7_link, http_link, wire
 from .link import LinkClosed, LinkTimeout
 
 FAULTS = {
@@ -35,7 +35,7 @@ class Peer:
             if self.fault == "silent":
                 while True:
                     self.ignore(link)
-            handle = self.serve_astm if self.profile.protocol == "astm" else self.serve_hl7
+            handle = {"astm": self.serve_astm, "hl7": self.serve_hl7, "form": self.serve_form}[self.profile.protocol]
             while handle(link):
                 pass
         except LinkClosed:
@@ -65,6 +65,8 @@ class Peer:
             self.say("  peer read: request for the orders of sample %s" % self.asked(message))
 
     def asked(self, message):
+        if self.profile.protocol == "form":
+            return ""  # a web form cannot ask for orders
         return message.get(self.profile.data["fields"]["query"]["sampleId"])
 
     def answer_kind(self, sample):
@@ -109,6 +111,29 @@ class Peer:
         self.note(message)
         return self.asked(message)
 
+    def serve_form(self, link):
+        """One HTTP request: a POST gets 200, other methods get 405, and a refused message gets 400."""
+        try:
+            link.unread(link.read_byte(0.5))  # a request starts; its rest can arrive later
+            request = http_link.read_request(link, self.wait or 30)
+        except http_link.NotHttp as problem:
+            self.say("  peer: %s" % problem)
+            http_link.write_response(link, 400, "Bad Request")
+            return False
+        except LinkTimeout:
+            return True
+        for problem in request.problems:
+            self.say("  peer: %s" % problem)
+        if request.method != "POST":
+            self.say("  peer: %s is not accepted." % request.method)
+            http_link.write_response(link, 405, "Method Not Allowed")
+        elif self.fault == "refuse":
+            http_link.write_response(link, 400, "Bad Request")
+        else:
+            self.note(form.parse(request.body.decode(self.profile.connection["encoding"], "replace")))
+            http_link.write_response(link, 200, "OK", b"Response received and processed")
+        return self.profile.connection["session"] == "keep"
+
     def serve_hl7(self, link):
         try:
             link.unread(link.read_byte(0.5))  # a message starts; its rest can arrive later
@@ -131,7 +156,10 @@ class Peer:
         except SimError as problem:
             self.say("  peer: %s" % problem)
         mode = self.profile.options["answer"]
-        if mode != "none":
+        if mode == "ack-bytes":
+            byte = hl7_link.NAK if self.fault == "refuse" else hl7_link.ACK
+            link.write(bytes([byte]) * hl7_link.ack_count(hl7_link.wrap(payload)))
+        elif mode != "none":
             answer = wire.hl7_payload(self.profile, self.profile.build_peer(kind, sample, control_id, self.values))
             link.write(answer if mode == "text" else hl7_link.wrap(answer))
         return self.profile.connection["session"] == "keep"
