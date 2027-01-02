@@ -302,6 +302,10 @@ public class AnalyzerTestConsumptionService {
             throw new AnalyzerTestConsumptionException("Select an analyzer");
         }
         String testCode = normalizeTestCode(r.getTestCode());
+        if (EACH_RUN.equalsIgnoreCase(testCode)) {
+            // the table shows this text for a rule with no test code
+            throw new AnalyzerTestConsumptionException("\"" + EACH_RUN + "\" is not a test code. Keep the test code empty for a rule for each run");
+        }
         if (testCode != null && testCode.length() > MAX_TEXT_LENGTH) {
             throw new AnalyzerTestConsumptionException("The test code can have a maximum of " + MAX_TEXT_LENGTH + " characters");
         }

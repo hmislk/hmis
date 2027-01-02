@@ -137,18 +137,23 @@ public class AnalyzerTestConsumptionServiceTest {
     }
 
     @Test
-    public void changeFromNoTestCodeToTheTextEachRunIsAudited() {
+    public void theTextEachRunIsRefusedAsATestCode() {
         service.add(values(null, null, 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
-        service.update(opened(1L), values(1L, "Each run", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
-        assertEquals(2, audit.size());
-        assertEquals("Analyzer Reagent Rule Update 1", audit.get(1));
-        assertEquals("Each run", ((Map<?, ?>) auditAfter.get(1)).get("testCode"));
-        assertNull(((Map<?, ?>) auditBefore.get(1)).get("testCode"));
+        for (String code : new String[]{"Each run", "each run", " EACH RUN "}) {
+            String message = "\"Each run\" is not a test code. Keep the test code empty for a rule for each run";
+            assertEquals(message, refusal(values(null, code, 6, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0)));
+            assertEquals(message, updateRefusal(opened(1L), values(1L, code, 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0)));
+        }
+        assertEquals(1, audit.size());
+        assertNull(stored.get(0).getTestCode());
+        service.add(values(null, "Each run 2", 6, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+        assertEquals(2, stored.size());
     }
 
     @Test
-    public void changeFromTheTextEachRunToNoTestCodeIsAudited() {
-        service.add(values(null, "Each run", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+    public void aStoredRuleWithTheTextEachRunCanBeCorrected() {
+        service.add(values(null, "GLU", 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
+        stored.get(0).setTestCode("Each run");
         service.update(opened(1L), values(1L, null, 5, InvestigationConsumptionUsageType.PATIENT_TEST, 1.0), user);
         assertEquals(2, audit.size());
         assertEquals("Each run", ((Map<?, ?>) auditBefore.get(1)).get("testCode"));
