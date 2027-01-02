@@ -56,9 +56,9 @@
                                                      title="Add a new test to the selected analyzer"
                                                      styleClass="ui-button-success"
                                                      action="#{itemController.toCreateNewTest()}"
-                                                     process="@this"
+                                                     process="@this cmbMachine"
                                                      update="dlg growl"
-                                                     oncomplete="PF('dlg').show()" />
+                                                     oncomplete="if (args &amp;&amp; !args.validationFailed) PF('dlg').show()" />
                                 </h:panelGroup>
                             </div>
                         </f:facet>
@@ -132,7 +132,7 @@
                                                      process="@this test"
                                                      update="tbl growl"
                                                      action="#{itemController.createOrUpdateTest()}"
-                                                     oncomplete="PF('dlg').hide();" />
+                                                     oncomplete="if (args &amp;&amp; !args.validationFailed) PF('dlg').hide();" />
                                 </div>
                             </h:panelGroup>
                         </p:dialog>

@@ -1672,22 +1672,32 @@ public class ItemController implements Serializable {
 
     public void toCreateNewTest() {
         if (machine == null) {
-            JsfUtil.addErrorMessage("Select a machine");
+            JsfUtil.addErrorMessage("Select an analyzer");
+            // keeps the window of the new test closed
+            FacesContext.getCurrentInstance().validationFailed();
             return;
         }
         current = new Item();
         current.setItemType(ItemType.AnalyzerTest);
+        current.setMachine(machine);
         current.setCreatedAt(new Date());
         current.setCreater(sessionController.getLoggedUser());
     }
 
     public void createOrUpdateTest() {
         if (current == null) {
-            JsfUtil.addErrorMessage("Select one to delete");
+            JsfUtil.addErrorMessage("Nothing to save");
             return;
         }
-        current.setMachine(machine);
-//        current.setInstitution(machine.getInstitution());
+        // an old test keeps its analyzer, also when another analyzer is selected now
+        if (current.getMachine() == null) {
+            if (machine == null) {
+                JsfUtil.addErrorMessage("Select an analyzer");
+                FacesContext.getCurrentInstance().validationFailed();
+                return;
+            }
+            current.setMachine(machine);
+        }
         current.setItemType(ItemType.AnalyzerTest);
 
         if (current.getId() == null) {
