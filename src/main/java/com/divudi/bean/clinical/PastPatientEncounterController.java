@@ -9,6 +9,7 @@
 package com.divudi.bean.clinical;
 
 import com.divudi.bean.common.BillController;
+import com.divudi.bean.opd.OpdBillController;
 import com.divudi.bean.common.SearchController;
 import com.divudi.bean.common.SessionController;
 
@@ -119,6 +120,8 @@ public class PastPatientEncounterController implements Serializable {
     PharmacySaleController pharmacySaleController;
     @Inject
     BillController billController;
+    @Inject
+    OpdBillController opdBillController;
     @Inject
     DocumentTemplateController documentTemplateController;
 
@@ -2205,16 +2208,11 @@ public class PastPatientEncounterController implements Serializable {
         if (current == null) {
             return "";
         }
-        getBillController().prepareNewBill();
-        getBillController().setSearchedPatient(current.getPatient());
-        getBillController().setFromOpdEncounter(true);
-        getBillController().setOpdEncounterComments(current.getComments());
-        getBillController().setPatientSearchTab(1);
-        getBillController().setPatientTabId("tabSearchPt");
-        getBillController().setReferredBy(doctor);
-        //        getPharmacySaleController().getBill().setPatientEncounter(current);
-        //        getPharmacySaleController().getBill().setPatient(current.getPatient());
-        return "/opd/opd_bill";
+        String nav = opdBillController.navigateToNewOpdBill(current.getPatient());
+        opdBillController.setFromOpdEncounter(true);
+        opdBillController.setOpdEncounterComments(current.getComments());
+        opdBillController.setReferredBy(doctor);
+        return nav;
     }
 
     public PatientEncounter getEncounterToDisplay() {
