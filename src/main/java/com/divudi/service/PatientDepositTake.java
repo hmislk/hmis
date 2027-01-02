@@ -101,6 +101,13 @@ public class PatientDepositTake {
         this.billSaved = true;
     }
 
+    /**
+     * The bill of this settle was retired, so the deposit can be given back (#27473).
+     */
+    public void markBillNotSaved() {
+        this.billSaved = false;
+    }
+
     public PatientDepositHistory getHistoryRow() {
         return historyRow;
     }
