@@ -1,0 +1,275 @@
+{
+ "analyzerType": "AutoLumo",
+ "title": "Autobio AutoLumo, immunoassay",
+ "protocol": "autobio",
+ "specification": {
+  "middleware": [
+   "ccmw-autolumo"
+  ],
+  "source": [
+   "ccmw-autolumo"
+  ],
+  "why": "ccmw-autolumo is the only middleware of this analyzer. It reads the commands of the Autobio protocol and writes the answers."
+ },
+ "connection": {
+  "role": "client",
+  "port": 11119,
+  "session": "keep",
+  "encoding": "utf-8"
+ },
+ "autobio": {
+  "answerSeconds": 5
+ },
+ "tests": [
+  {
+   "code": "TSH",
+   "unit": "uIU/mL",
+   "value": "2.35",
+   "rlu": "123456"
+  },
+  {
+   "code": "FT4",
+   "unit": "pmol/L",
+   "value": "14.2",
+   "rlu": "98765"
+  }
+ ],
+ "defaults": {
+  "systemId": "1",
+  "sequence": "1",
+  "position": "1",
+  "flag": ""
+ },
+ "testList": {
+  "resultItems": {
+   "item": "[S]{{code}},{{rlu}}L,{{value}}F",
+   "join": ","
+  },
+  "orderItems": {
+   "item": "[S]{{code}}, 1",
+   "join": ", "
+  }
+ },
+ "messages": {
+  "results": [
+   "{7,{{systemId}},{{sequence}},[S]{{sampleId}},{{count}},<<resultItems>>}"
+  ],
+  "result-by-test": [
+   {
+    "each": [
+     "{5,{{systemId}},[S]{{sampleId}},[S]{{code}},{{n}},{{rlu}}L,{{value}}F,[S]{{now}},[S],[S]{{flag}}}"
+    ]
+   }
+  ],
+  "text-result": [
+   {
+    "each": [
+     "{5,{{systemId}},[S]{{sampleId}},[S]{{code}},{{n}},{{rlu}}L,[S]{{value}},[S]{{now}},[S],[S]{{flag}}}"
+    ]
+   }
+  ],
+  "short-result": [
+   "{5,{{systemId}},[S]{{sampleId}}}"
+  ],
+  "query": [
+   "{1,{{systemId}},[S]{{sampleId}}}"
+  ],
+  "quick-query": [
+   "{9,{{systemId}},[S]{{sampleId}},[S]{{sampleId}},{{position}}}"
+  ],
+  "version": [
+   "{11,{{systemId}}}"
+  ],
+  "sample-info": [
+   "{19,{{systemId}},[S]{{sampleId}}}"
+  ]
+ },
+ "peer": {
+  "resultAck": [
+   "{6, {{errorCode}}, {{requestId}}, [S]{{sampleId}}, [S]{{patientNo}}, [S]{{item}}}"
+  ],
+  "sampleAck": [
+   "{8, {{errorCode}}, {{sequence}}, [S]{{sampleId}}, [S]}"
+  ],
+  "orders": [
+   "{2, 0, [S]{{sampleId}}, 1, 0, [S]MWSIM-1, [S]MWSIM Patient, [S], 0, 0, [S], [S], [S], [S], [S], [S], [S], {{count}}, <<orderItems>>}"
+  ],
+  "noOrders": [
+   "{2, 1, [S]{{sampleId}}}"
+  ],
+  "quickOrders": [
+   "{10, 0, [S]{{sampleId}}, 1, 0, [S]0, [S]MWSIM-1, {{count}}, <<orderItems>>}"
+  ],
+  "quickNoOrders": [
+   "{10, 1, [S]{{sampleId}}}"
+  ],
+  "version": [
+   "{12, 0, [S]1.0}"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "All results of one sample in one command (7)",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ]
+  },
+  "resend": {
+   "title": "The same command two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value (command 5, it has the time)",
+   "steps": [
+    {
+     "message": "result-by-test",
+     "results": [
+      {
+       "test": "TSH",
+       "value": "2.35"
+      }
+     ]
+    },
+    {
+     "message": "result-by-test",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "TSH",
+       "value": "2.61"
+      }
+     ]
+    }
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ],
+   "note": "Known behaviour of ccmw-autolumo, see its source."
+  },
+  "control": {
+   "title": "A control specimen: name in the sample number field",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL"
+    }
+   ],
+   "note": "Known behaviour of ccmw-autolumo, see its source."
+  },
+  "calibrator": {
+   "notPossible": "The middleware and the settings guide have no message that marks a calibrator of this analyzer."
+  },
+  "text-result": {
+   "title": "A value that is not a number (command 5, text field)",
+   "steps": [
+    {
+     "message": "text-result",
+     "results": [
+      {
+       "test": "TSH",
+       "value": "<0.01"
+      }
+     ]
+    }
+   ]
+  },
+  "order-request": {
+   "title": "Asks for the orders of a sample (command 1)",
+   "steps": [
+    {
+     "message": "query"
+    }
+   ]
+  },
+  "order-request-unknown-sample": {
+   "title": "Asks for the orders of an unknown sample",
+   "steps": [
+    {
+     "message": "query",
+     "sample": "unknown"
+    }
+   ],
+   "expect": [
+    "no-orders"
+   ]
+  },
+  "quick-order-request": {
+   "title": "Asks for the orders of a sample with its position (command 9)",
+   "steps": [
+    {
+     "message": "quick-query"
+    }
+   ]
+  },
+  "result-by-test": {
+   "title": "One command (5) for each test",
+   "steps": [
+    {
+     "message": "result-by-test"
+    }
+   ]
+  },
+  "version": {
+   "title": "Asks for the version of the middleware (command 11)",
+   "steps": [
+    {
+     "message": "version"
+    }
+   ]
+  },
+  "sample-info": {
+   "title": "Information about a sample (command 19). The middleware does not answer",
+   "steps": [
+    {
+     "message": "sample-info"
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "error": {
+   "title": "A result command that is too short",
+   "steps": [
+    {
+     "message": "short-result"
+    }
+   ],
+   "expect": [
+    "no-answer"
+   ],
+   "note": "Known behaviour of ccmw-autolumo, see its source. A real analyzer waits for its time-out and then sends the command again."
+  }
+ },
+ "notes": [
+  "The analyzer is the TCP client, and the middleware listens. Use the command send.",
+  "Command 7 (all results of a sample) is the setting \"By sample\" of the analyzer. Command 5 (one test) is the setting \"By test\". The cases use both.",
+  "Command 5 has the time of the result in field 8, as the analyzer setting \"Completion time sending switch\" does. Command 7 has no time.",
+  "Each test result has the signal (RLU, with L) and the concentration (with F). A text value goes in a text field and has no F.",
+  "The middleware answers command 1 and command 9 with the orders of the sample, or with error code 1 when it has none.",
+  "The error case ends after the time limit of the profile (answerSeconds, 5 seconds). The analyzer setting for this time is a number of seconds."
+ ],
+ "notVerified": [
+  "The real test codes of the analyzer. TSH and FT4 are only examples.",
+  "The format of the time in field 8 of command 5, and the numbers of the signal and the concentration.",
+  "The layout of the messages. It follows the reading rules of the middleware and the settings guide in its repository. We have no manual of the protocol here.",
+  "That the analyzer writes a comma and a space, or a comma only, between the fields. The middleware reads both.",
+  "How the analyzer marks a control or a calibrator.",
+  "The address and the port. Port 11119 is the example of the settings guide."
+ ]
+}

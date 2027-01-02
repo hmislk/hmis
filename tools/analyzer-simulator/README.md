@@ -1,6 +1,6 @@
 # Analyzer simulator
 
-This tool acts as a lab analyzer. It sends ASTM or HL7 messages on TCP to a middleware program, asks for orders, and reads the answers.
+This tool acts as a lab analyzer. It sends ASTM or HL7 messages, web forms or the messages of a maker protocol on TCP to a middleware program. It asks for orders and reads the answers.
 Use it to test a middleware when you have no analyzer.
 
 It does not send anything to HMIS. The middleware simulator (issue #27254) does that.
@@ -95,6 +95,7 @@ The engines follow these rules.
 - The receiver drops a frame that arrives two times with the same number. It answers NAK to a frame with no number.
 - A message is not complete when its last frame was refused, or when it has no L record.
 - To ask for orders, the analyzer sends a Q record. After EOT the middleware starts its own transmission with the order records.
+- Stream mode (`"link": "stream"`) does not follow the standard. The analyzer sends ENQ, frames with no frame number, and EOT. It waits for no answer, and each message ends with the outcome `sent`.
 
 **HL7 version 2 on TCP (MLLP)**
 
@@ -102,6 +103,39 @@ The engines follow these rules.
 - The answer has the message number (MSH-10) of the message in MSA-2. The codes AA and CA mean accepted. AE, AR, CE and CR mean refused.
 - To ask for orders, the analyzer sends a query (QBP). The answer has the orders.
 - The tool reads one answer for each message.
+- Some middleware programs send no answer message. They send one ACK byte (`0x06`) for each CR that they read: one for each segment, and one for the CR after the end byte. The answer mode is `ack-bytes`. All bytes are ACK: `accepted`. A NAK byte: `refused`. Fewer bytes in time: `no-answer`.
+
+**Web form (HTTP POST)**
+
+- Some analyzers send the results as a web form. The analyzer is the HTTP client, and the middleware is the web server.
+- The first record of a message is the request line, such as `POST /`. Each other record is a pair `name=value`. The tool encodes only the values that come from a mark such as `{{value}}`, as a browser does. The fixed text of a record is sent as it is, so it must be encoded already: write `label=A%26B` for the value `A&B`.
+- The tool opens a new connection for each request.
+- A status from 200 to 299 means `accepted`. Another status means `refused`.
+- A web form has no orders, so the cases `order-request` and `calibrator` are not possible.
+
+**Maker protocols**
+
+Some analyzers do not use ASTM or HL7. Each of these protocols has its own engine, and the profile has its settings in a part with the name of the protocol.
+
+`autobio` (AutoLumo, TCP, the analyzer is the client):
+
+- A message is `{COMMAND,field,...}`. A text field starts with `[S]`. A comma in a text is written as a semicolon.
+- The analyzer sends the commands 1, 5, 7, 9, 11 and 19. The middleware answers with 2, 6, 8, 10 and 12. The command 19 has no answer.
+- The second field of an answer is the error code. 0 means no error. For a request for orders, 1 means `no-orders`.
+
+`diaweb` (BioRadD10, HTTP, the analyzer is the web server):
+
+- Use `serve`. The middleware asks for the result page of a day, and then for the PDF report of each new sample. The tool makes the PDF.
+- `accepted`: the middleware read the page and took each new report. `incomplete`: it did not take a report in time. `no-answer`: it did not read the page in time.
+- Give a `--limit` that is longer than the time between two requests of the middleware.
+- Use a new `--sample` for each case. A middleware can remember a sample number and not take its report again.
+
+`dimension` (Dimension, a serial port on the real analyzer, TCP here):
+
+- A message is STX, the fields with FS (`0x1C`) after each field, two checksum digits and ETX. The checksum is the sum of all bytes after STX, modulo 256.
+- The analyzer sends ENQ before its first message. The middleware answers each message with ACK, and then sends N (no request), D (sample request), M (result accepted) or NAK.
+- The analyzer asks for work again and again. The case `poll` does this four times.
+- To test a program that uses a serial port, join the port to the tool with a serial-to-TCP bridge.
 
 The standards are not free documents, and we did not have them here. The rules come from general knowledge of these standards and from the installed middleware. Check a detail in the standard before you depend on it.
 
@@ -121,8 +155,10 @@ A profile is one JSON file in `profiles/`. It is data only.
 | `analyzerType` | The name in the analyzer list of HMIS (`Analyzer.java`) |
 | `specification` | The middleware programs, their repositories, and why this parser is a good specification |
 | `connection` | `role` of the analyzer: `client` or `server`. `port`. `session`: `keep` one connection, or a new one for each `message`. `encoding` |
-| `astm` | `recordsPerFrame`: `one` or `all`. `frameText`: the limit of the text of a frame. Time limits |
-| `hl7` | `answer`: `mllp`, `text` (no frame) or `none`. `answerSeconds`. `maxMessageBytes` |
+| `astm` | `link`: `handshake` (the default) or `stream`. `recordsPerFrame`: `one` or `all`. `frameText`: the limit of the text of a frame. Time limits |
+| `hl7` | `answer`: `mllp`, `text` (no frame), `ack-bytes` or `none`. `answerSeconds`. `maxMessageBytes` |
+| `form` | `answerSeconds` |
+| `autobio`, `diaweb`, `dimension` | The settings of a maker protocol. See the profile of the analyzer |
 | `messages` | The layout: one text for each record. `{"each": [...]}` repeats records for each result |
 | `fields` | The place of each value, such as `O-3.1` (record O, field 3, component 1). The tool reads orders with it, and the peer reads results |
 | `tests` | The test codes, with a unit and a value |
@@ -134,7 +170,7 @@ A profile is one JSON file in `profiles/`. It is data only.
 | `knownDefects` | In a case: the outcome that a named middleware gives in place of the expected one. `when` gives the exact values of that answer |
 | `notes`, `notVerified` | What a user must know, and what nobody checked |
 
-The marks in a layout are `{{sampleId}}`, `{{now}}`, `{{controlId}}`, and in `each` also `{{n}}`, `{{code}}`, `{{value}}` and `{{unit}}`.
+The marks in a layout are `{{sampleId}}`, `{{now}}`, `{{millis}}`, `{{controlId}}`, and in `each` also `{{n}}`, `{{code}}`, `{{value}}` and `{{unit}}`.
 
 | Outcome | Meaning |
 |---|---|
@@ -160,8 +196,6 @@ A control name must have no digits, and a sample number must never be the number
 
 ## The 18 analyzer types
 
-"Profile only" means that the engines and the profile format are sufficient. We checked this on paper against the parser of the middleware.
-
 | Analyzer type | State | What is missing |
 |---|---|---|
 | `IndikoPlus` | Profile ready | Profile `indiko-plus` (ASTM). A test with the real middleware program |
@@ -172,13 +206,13 @@ A control name must have no digits, and a sample number must never be the number
 | `HumaCount5D` | Profile ready | Profile `humacount-5d` (HL7, no answer). A test with the real middleware program |
 | `MindrayBC5150` | Profile ready | Profile `mindray-bc5150` (HL7, no answer, the analyzer is the TCP server). A test with the real middleware program |
 | `MindrayCL1000i` | Profile ready | Profile `mindray-cl1000i` (ASTM). It follows `MindrayCL1000i`, not `ccmwMindrayCL1000i`. A test with the real middleware program |
-| `SwelabLumi` | To do | HL7. The HL7 engine needs one more kind of answer |
-| `HumaStar600` | To do | ASTM variant, on a serial port |
-| `Dimension_Clinical_Chemistry_System` | To do | Maker protocol engine, and a serial port. The analyzer asks the middleware for work again and again |
-| `AutoLumo` | To do | Maker protocol engine: text commands in braces, on TCP |
-| `BioRadD10` | To do | Maker protocol engine: the analyzer is a web server with a result page and PDF reports |
-| `SmartLytePlus` | To do | Maker protocol engine: the analyzer sends a web form (HTTP POST) |
-| `HumaLyte` | To do | The same engine as `SmartLytePlus` |
+| `SwelabLumi` | Profile ready | Profile `swelab-lumi` (HL7, one ACK byte for each segment). A test with the real middleware program |
+| `HumaStar600` | Profile ready | Profile `humastar-600` (ASTM stream mode, no answer). The real analyzer uses a serial port; the profile sends the same bytes on TCP. A test with the real middleware program |
+| `Dimension_Clinical_Chemistry_System` | Profile ready | Profile `dimension` (maker protocol). The real analyzer uses a serial port; the profile sends the same bytes on TCP. A test with the real middleware program |
+| `AutoLumo` | Profile ready | Profile `autolumo` (maker protocol). A test with the real middleware program |
+| `BioRadD10` | Profile ready | Profile `biorad-d10` (maker protocol, the analyzer is the web server). It follows `ccmw-biorad-d10-v2`. A test with the real middleware program |
+| `SmartLytePlus` | Profile ready | Profile `smartlyte-plus` (web form). A test with the real middleware program |
+| `HumaLyte` | Profile ready | Profile `humalyte` (web form). A test with the real middleware program |
 | `Gallery_Indiko` | To do | No middleware source and no protocol document |
 | `Celltac_MEK` | To do | No middleware source and no protocol document |
 | `AIA_360` | To do | No middleware source and no protocol document |
@@ -201,7 +235,13 @@ The tests use 127.0.0.1 and free ports only.
 | `simulate.py` | The commands |
 | `ansim/link.py` | One TCP connection, as client or as server |
 | `ansim/frames.py`, `ansim/astm_link.py`, `ansim/astm.py` | ASTM: frames, link rules, records |
+| `ansim/astm_stream.py` | ASTM stream mode |
+| `ansim/form.py`, `ansim/http_link.py` | Web form: pairs, HTTP requests and answers |
 | `ansim/hl7_link.py`, `ansim/hl7.py` | HL7: MLLP frames and answers, messages |
+| `ansim/makers.py` | The list of the maker protocols, and the base of their profiles and test peers |
+| `ansim/autobio.py` | AutoLumo commands |
+| `ansim/diaweb.py`, `ansim/pdf.py` | BioRadD10: web pages and the PDF report |
+| `ansim/dimension.py` | Dimension messages |
 | `ansim/records.py` | Fields, components and places such as `O-3.1`, for both protocols |
 | `ansim/profile.py`, `ansim/wire.py` | Reads a profile, builds its messages, and joins it with an engine |
 | `ansim/runner.py`, `ansim/peer.py` | The analyzer side and the test peer |
