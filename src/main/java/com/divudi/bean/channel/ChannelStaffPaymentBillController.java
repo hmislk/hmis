@@ -119,6 +119,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
     private List<BillFee> filteredBillFee;
     List<BillFee> dueBillFees;
     List<BillFee> payingBillFees;
+    /** What the page sent back: see getWarnedAbsentBookings(). */
+    private String warnedAbsentBookings = "";
     private List<BillFee> billFees;
     private List<ServiceSession> serviceSessions;
     private List<ServiceSession> serviceSessionList;
@@ -842,11 +844,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
     /**
      * Reads the absent status of the selected bookings again, because another
      * user can change it after this page listed the fees (#27075).
-     *
-     * @return true when a selected patient is absent now but was not when the
-     * fees were listed
      */
-    private boolean refreshSelectedAbsentStatus() {
+    private void refreshSelectedAbsentStatus() {
         List<BillSession> bookings = new ArrayList<>();
         for (BillFee bf : payingBillFees) {
             BillSession bs = bf.getBill() == null ? null : bf.getBill().getSingleBillSession();
@@ -855,7 +854,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
             }
         }
         if (bookings.isEmpty()) {
-            return false;
+            return;
         }
         Map<String, Object> params = new HashMap<>();
         params.put("ids", bookings.stream().map(BillSession::getId).distinct().collect(Collectors.toList()));
@@ -865,13 +864,30 @@ public class ChannelStaffPaymentBillController implements Serializable {
             Object[] values = (Object[]) row;
             absentNow.put((Long) values[0], Boolean.TRUE.equals(values[1]));
         }
-        boolean newlyAbsent = false;
         for (BillSession bs : bookings) {
-            boolean absent = absentNow.getOrDefault(bs.getId(), bs.isAbsent());
-            newlyAbsent = newlyAbsent || (absent && !bs.isAbsent());
-            bs.setAbsent(absent);
+            bs.setAbsent(absentNow.getOrDefault(bs.getId(), bs.isAbsent()));
         }
-        return newlyAbsent;
+    }
+
+    /**
+     * The ids of the selected absent bookings. The page keeps them in a hidden
+     * field next to the warning, so each Pay Doctor click sends the bookings
+     * that the user was warned about (#27075).
+     */
+    public String getWarnedAbsentBookings() {
+        if (payingBillFees == null) {
+            return "";
+        }
+        return payingBillFees.stream()
+                .filter(bf -> bf != null && bf.getBill() != null)
+                .map(bf -> bf.getBill().getSingleBillSession())
+                .filter(bs -> bs != null && bs.isAbsent())
+                .map(bs -> String.valueOf(bs.getId()))
+                .distinct().sorted().collect(Collectors.joining(","));
+    }
+
+    public void setWarnedAbsentBookings(String warnedAbsentBookings) {
+        this.warnedAbsentBookings = warnedAbsentBookings == null ? "" : warnedAbsentBookings;
     }
 
     /**
@@ -1173,15 +1189,17 @@ public class ChannelStaffPaymentBillController implements Serializable {
             JsfUtil.addErrorMessage("There is a Credit Bill");
             return true;
         }
-        boolean newlyAbsent = refreshSelectedAbsentStatus();
+        refreshSelectedAbsentStatus();
         String absentPatientsError = getSessionAbsentPatientsError();
         if (!absentPatientsError.isEmpty()) {
             JsfUtil.addErrorMessage(absentPatientsError);
             return true;
         }
-        if (newlyAbsent) {
-            // The user did not see the warning for these patients yet
-            JsfUtil.addErrorMessage("A selected patient was marked as absent after this list was loaded. Check the warning and click Pay Doctor again.");
+        String absentBookings = getWarnedAbsentBookings();
+        if (!absentBookings.isEmpty()
+                && !Arrays.asList(warnedAbsentBookings.split(",")).containsAll(Arrays.asList(absentBookings.split(",")))) {
+            // The page did not show the warning for these patients yet, so the user did not confirm
+            JsfUtil.addErrorMessage("Absent patients are selected. Check the warning and click Pay Doctor again.");
             return true;
         }
 

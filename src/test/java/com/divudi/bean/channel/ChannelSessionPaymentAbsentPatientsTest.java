@@ -85,8 +85,29 @@ class ChannelSessionPaymentAbsentPatientsTest {
         c.setPayingBillFees(Collections.singletonList(present));
         absentInDatabase = true;
 
-        assertTrue(pay(c).contains("marked as absent after this list was loaded"));
-        // The user saw the warning now, so the later checks run
+        assertTrue(pay(c).contains("Check the warning and click Pay Doctor again"));
+        // The page shows the warning now and sends it back, so the later checks run
+        c.setWarnedAbsentBookings(c.getWarnedAbsentBookings());
+        assertTrue(pay(c).contains("Total Paying Amount is zero"));
+    }
+
+    @Test
+    void clickBeforeTheWarningShowsIsStoppedWhenThePaymentIsAllowed() {
+        ChannelStaffPaymentBillController c = controller(false, true);
+        c.setPayingBillFees(Collections.singletonList(absent));
+        absentInDatabase = true;
+        // The hidden field is still empty: the selection update did not return yet
+        c.setWarnedAbsentBookings("");
+
+        assertTrue(pay(c).contains("Check the warning and click Pay Doctor again"));
+    }
+
+    @Test
+    void unselectingAnAbsentPatientIsNotStoppedByTheOldWarning() {
+        ChannelStaffPaymentBillController c = controller(false, false);
+        c.setPayingBillFees(Collections.singletonList(present));
+        c.setWarnedAbsentBookings("8");
+
         assertTrue(pay(c).contains("Total Paying Amount is zero"));
     }
 

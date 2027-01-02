@@ -209,6 +209,7 @@
                                     </h:panelGrid>
                                 </p:panel>
                                 <h:panelGroup id="pnlAbsentWarning" layout="block" pt:aria-live="polite">
+                                    <h:inputHidden id="hdnWarnedAbsentBookings" value="#{channelStaffPaymentBillController.warnedAbsentBookings}" />
                                     <h:outputText id="txtAbsentError"
                                                   value="#{channelStaffPaymentBillController.sessionAbsentPatientsError}"
                                                   rendered="#{not empty channelStaffPaymentBillController.sessionAbsentPatientsError}"
