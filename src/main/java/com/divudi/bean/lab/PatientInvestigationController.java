@@ -46,6 +46,8 @@ import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.util.ResultNumber;
 import com.divudi.core.util.UnsavedResultLog;
+import com.divudi.service.lab.AnalyzerMessageDraft;
+import com.divudi.service.lab.AnalyzerMessageRecorder;
 import com.divudi.service.lab.AnalyzerResultReceivingService;
 import com.divudi.service.lab.AnalyzerResultSaveException;
 import com.divudi.core.data.BillTypeAtomic;
@@ -152,6 +154,8 @@ public class PatientInvestigationController implements Serializable {
     private InstitutionLabSumeryController labReportSearchByInstitutionController;
     @Inject
     SessionController sessionController;
+    @Inject
+    private AnalyzerMessageRecorder analyzerMessageRecorder;
     @Inject
     private BillBeanController billBeanController;
     @Inject
@@ -971,11 +975,85 @@ public class PatientInvestigationController implements Serializable {
             return;
         }
         if (machine.trim().equals("SysMex")) {
-            apiResponse = msgFromSysmex();
+            apiResponse = recordedMessage(this::msgFromSysmex);
             return;
         } else if (machine.trim().equals("Dimension")) {
-            apiResponse = msgFromDimension();
+            apiResponse = recordedMessage(this::msgFromDimension);
             return;
+        }
+    }
+
+    /**
+     * Runs the work of one mwapi message and writes the status of its raw
+     * message row at the end (issue 27236). The row never changes the answer
+     * or the fault of the work.
+     */
+    private String recordedMessage(java.util.function.Supplier<String> work) {
+        try {
+            return work.get();
+        } catch (RuntimeException e) {
+            if (analyzerMessageRecorder != null) {
+                analyzerMessageRecorder.fault(e);
+            }
+            throw e;
+        } finally {
+            if (analyzerMessageRecorder != null) {
+                analyzerMessageRecorder.finish();
+            }
+        }
+    }
+
+    /** Saves the raw message of the mwapi page (after the login check); never throws. */
+    private void recordMwapiMessage(String endpoint, String messageType, Integer resultCount) {
+        try {
+            if (analyzerMessageRecorder == null) {
+                return;
+            }
+            AnalyzerMessageDraft d = new AnalyzerMessageDraft();
+            d.endpoint = endpoint;
+            d.messageType = messageType;
+            d.user = sessionController.getLoggedUser();
+            d.ipAddress = mwapiClientIp();
+            d.resultCount = resultCount;
+            analyzerMessageRecorder.beginMachineText(d, machine, msg);
+        } catch (Throwable t) {
+            System.err.println("Analyzer message could not be recorded: " + t.getClass().getName());
+        }
+    }
+
+    /** The client address of the request, or null when it cannot be found. */
+    private static String mwapiClientIp() {
+        try {
+            FacesContext fc = FacesContext.getCurrentInstance();
+            if (fc != null && fc.getExternalContext().getRequest() instanceof javax.servlet.http.HttpServletRequest) {
+                return com.divudi.service.ApiUserAuthenticationService.clientIpOf(
+                        (javax.servlet.http.HttpServletRequest) fc.getExternalContext().getRequest());
+            }
+        } catch (Throwable t) {
+            // the address is only information for the row
+        }
+        return null;
+    }
+
+    /** The message cannot be read: a row with no body, status FAILED and the size. */
+    private void recordMwapiUnreadable(String endpoint) {
+        try {
+            if (analyzerMessageRecorder == null) {
+                return;
+            }
+            AnalyzerMessageDraft d = new AnalyzerMessageDraft();
+            d.endpoint = endpoint;
+            d.user = sessionController.getLoggedUser();
+            d.ipAddress = mwapiClientIp();
+            analyzerMessageRecorder.beginUnreadable(d, msg == null ? 0 : msg.length());
+        } catch (Throwable t) {
+            System.err.println("Analyzer message could not be recorded: " + t.getClass().getName());
+        }
+    }
+
+    private void recordMwapiReason(String reason) {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.reason(reason);
         }
     }
 
@@ -983,7 +1061,14 @@ public class PatientInvestigationController implements Serializable {
         String temMsgs = "";
         Dimension dim = new Dimension();
         dim.setInputStringBytesSpaceSeperated(msg);
-        dim.analyzeReceivedMessage();
+        try {
+            dim.analyzeReceivedMessage();
+        } catch (RuntimeException e) {
+            // a message that cannot be read: a FAILED row with the size, and the same fault
+            recordMwapiUnreadable("mwapi/Dimension");
+            throw e;
+        }
+        recordDimensionMessage(dim);
 
         if (dim.getAnalyzerMessageType() == com.divudi.core.data.lab.MessageType.Poll) {
             PatientSample nps = nextPatientSampleToSendToDimension();
@@ -1040,17 +1125,51 @@ public class PatientInvestigationController implements Serializable {
         return temMsgs;
     }
 
+    /**
+     * Saves the raw message of a Dimension result or calibration message or of
+     * an unknown type. A poll, a query and a request acceptance are not saved.
+     */
+    private void recordDimensionMessage(Dimension dim) {
+        com.divudi.core.data.lab.MessageType t = dim.getAnalyzerMessageType();
+        if (t == com.divudi.core.data.lab.MessageType.Poll
+                || t == com.divudi.core.data.lab.MessageType.QueryMessage
+                || t == com.divudi.core.data.lab.MessageType.EnhancedQueryMessage
+                || t == com.divudi.core.data.lab.MessageType.ResultAcceptance
+                || t == com.divudi.core.data.lab.MessageType.NoRequest
+                || t == com.divudi.core.data.lab.MessageType.RequestAcceptance) {
+            return;
+        }
+        boolean result = t == com.divudi.core.data.lab.MessageType.ResultMessage;
+        Integer count = result && dim.getAnalyzerTestResults() != null ? dim.getAnalyzerTestResults().size() : 0;
+        recordMwapiMessage("mwapi/Dimension", t == null ? null : t.name(), count);
+        if (analyzerMessageRecorder != null) {
+            if (t == com.divudi.core.data.lab.MessageType.CaliberationResultMessage) {
+                analyzerMessageRecorder.expectNoResults();
+            } else if (!result) {
+                analyzerMessageRecorder.reason("Unknown message type");
+            }
+        }
+    }
+
     public boolean addResultsToReportsForDimension(String sampleId, String testStr, String result, String unit, String error) {
         boolean saved;
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.resultReceived();
+        }
         try {
             saved = saveResultForDimension(sampleId, testStr, result);
         } catch (RuntimeException e) {
             UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
+            if (analyzerMessageRecorder != null) {
+                analyzerMessageRecorder.fault(e);
+            }
             throw e;
         }
         if (!saved) {
             // A result that is not saved is written to the server log; the answer is false as before
             UnsavedResultLog.log("mwapi Dimension", sampleId, testStr, result);
+        } else if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.resultSaved();
         }
         return saved;
     }
@@ -1156,6 +1275,7 @@ public class PatientInvestigationController implements Serializable {
 
     private String msgFromSysmex() {
         String temMsgs = "";
+        recordMwapiMessage("mwapi/SysMex", null, 1);
         SysMexOld sysMex = new SysMexOld();
         sysMex.setInputStringBytesSpaceSeperated(msg);
 
@@ -1163,23 +1283,32 @@ public class PatientInvestigationController implements Serializable {
             SysMexAdf1 m1 = new SysMexAdf1();
             m1.setInputStringBytesSpaceSeperated(msg);
             if (m1.isCorrectReport()) {
+                recordMwapiReason("Result format 1 is not saved");
                 return "#{success=true|msg=Received Result Format 1 for sample ID " + m1.getSampleId() + "}";
             }
         } else if (sysMex.getBytes().size() > 253 && sysMex.getBytes().size() < 258) {
             SysMexAdf2 m2 = new SysMexAdf2();
             m2.setInputStringBytesSpaceSeperated(msg);
             if (m2.isCorrectReport()) {
+                recordMwapiReason("Result format 2 is not saved");
                 return "#{success=true|msg=Received Result Format 2 for sample ID " + m2.getSampleId() + "}";
             } else {
                 return extractDataFromSysMexAdf2(m2);
             }
         }
+        recordMwapiReason("Wrong data communication");
         return "#{success=false|msg=Wrong Data Communication}";
     }
+
+    /** The codes that the 255-byte SysMex message writes (the cases of the switch below). */
+    private static final java.util.Set<String> SYSMEX_ADF2_CODES = new java.util.HashSet<>(java.util.Arrays.asList(
+            "WBC", "NEUT%", "LYMPH%", "BASO%", "MONO%", "EO%", "RBC", "HGB", "HCT", "MCV", "MCH", "MCHC", "PLT"));
 
     public String extractDataFromSysMexAdf2(SysMexAdf2 adf2) {
         StringBuilder temMsgs = new StringBuilder();
         long sampleId = adf2.getSampleId();
+        boolean anySaved = false;
+        boolean noted = false;
         PatientSample ps = getPatientSampleFromId(adf2.getSampleId());
         if (ps == null) {
             return "#{success=false|msg=Wrong Sample ID. Please resent results " + sampleId + "}";
@@ -1213,6 +1342,9 @@ public class PatientInvestigationController implements Serializable {
                 for (PatientReportItemValue priv : tpr.getPatientReportItemValues()) {
                     if (priv.getInvestigationItem() != null && priv.getInvestigationItem().getTest() != null && priv.getInvestigationItem().getIxItemType() == InvestigationItemType.Value) {
                         String test = priv.getInvestigationItem().getTest().getCode().toUpperCase();
+                        if (SYSMEX_ADF2_CODES.contains(test)) {
+                            anySaved = true;
+                        }
                         switch (test) {
                             case "WBC":
                                 priv.setStrValue(adf2.getWbc());
@@ -1264,7 +1396,15 @@ public class PatientInvestigationController implements Serializable {
                 temMsgs.append("Bill No = ").append(tpr.getPatientInvestigation().getBillItem().getBill().getInsId()).append("\n");
                 temMsgs.append("Investigation = ").append(tpr.getPatientInvestigation().getInvestigation().getName()).append("\n");
                 getPrFacade().edit(tpr);
+                if (anySaved && !noted && analyzerMessageRecorder != null) {
+                    // noted at the first saved report: a fault in a later report then gives PARTIAL, not FAILED
+                    noted = true;
+                    analyzerMessageRecorder.resultSaved();
+                }
             }
+        }
+        if (!anySaved && analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.reason("No value of the message was saved");
         }
         return "#{success=true|msg=Data Added to LIMS \n" + temMsgs + "}";
     }

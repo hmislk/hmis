@@ -27,6 +27,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import com.divudi.service.ApiUserAuthenticationService;
+import com.divudi.service.lab.AnalyzerMessageDraft;
+import com.divudi.service.lab.AnalyzerMessageRecorder;
 import javax.ejb.EJB;
 import org.carecode.lims.libraries.AnalyzerDetails;
 import org.carecode.lims.libraries.DataBundle;
@@ -46,6 +48,8 @@ public class MiddlewareController {
 
     @Inject
     LimsMiddlewareController limsMiddlewareController;
+    @Inject
+    private AnalyzerMessageRecorder analyzerMessageRecorder;
 
     private static final Gson gson = new Gson();
 
@@ -170,6 +174,14 @@ public class MiddlewareController {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_JSON)
     public Response receivePatientResults(String jsonInput) {
+        try {
+            return receiveAndProcessPatientResults(jsonInput);
+        } finally {
+            finishMessageRecord();
+        }
+    }
+
+    private Response receiveAndProcessPatientResults(String jsonInput) {
         System.out.println("receivePatientResults");
         try {
             Gson gson = new Gson();
@@ -187,6 +199,7 @@ public class MiddlewareController {
                 }
                 // New reports carry the sender as creator, with the department and the institution of the sender
                 limsMiddlewareController.rememberSender(requestSendingUser);
+                recordReceivedMessage(jsonInput, dataBundle, requestSendingUser);
 
                 AnalyzerDetails analyzerDetails = dataBundle.getMiddlewareSettings().getAnalyzerDetails();
                 limsMiddlewareController.setResultSource(analyzerDetails.getAnalyzerName());
@@ -229,9 +242,74 @@ public class MiddlewareController {
             }
         } catch (Exception e) {
             e.printStackTrace();
+            noteMessageFault(e);
             return Response.status(Response.Status.INTERNAL_SERVER_ERROR)
                     .entity("{\"status\":\"error\",\"message\":\"An error occurred while processing results: " + e.getMessage() + "\"}")
                     .build();
+        }
+    }
+
+    /**
+     * Saves the raw message (issue 27236): after the login check, with no login
+     * data in the text. Never throws and never changes the answer.
+     */
+    private void recordReceivedMessage(String jsonInput, DataBundle dataBundle, WebUser sender) {
+        if (analyzerMessageRecorder == null) {
+            return;
+        }
+        try {
+            AnalyzerMessageDraft d = new AnalyzerMessageDraft();
+            d.endpoint = "middleware/test_results";
+            d.user = sender;
+            d.ipAddress = ApiUserAuthenticationService.clientIpOf(servletRequest);
+            AnalyzerDetails a = dataBundle.getMiddlewareSettings().getAnalyzerDetails();
+            if (a != null) {
+                d.analyzerText = joinNonEmpty(a.getAnalyzerName(), a.getAnalyzerId(), a.getDepartmentAnalyzerId(), a.getSerialNumber());
+                d.departmentMachineId = a.getDepartmentAnalyzerId();
+                d.machineId = a.getAnalyzerId();
+            }
+            List<ResultsRecord> records = dataBundle.getResultsRecords();
+            int count = 0;
+            boolean allTimed = true;
+            if (records != null) {
+                for (ResultsRecord rr : records) {
+                    // an empty element counts: it is received and it is never saved
+                    count++;
+                    if (rr == null || rr.getResultDateTime() == null || rr.getResultDateTime().trim().isEmpty()) {
+                        allTimed = false;
+                    }
+                }
+            }
+            d.resultCount = count;
+            d.trustedTime = count > 0 && allTimed;
+            analyzerMessageRecorder.beginJson(d, jsonInput);
+        } catch (Throwable t) {
+            System.err.println("Analyzer message could not be recorded: " + t.getClass().getName());
+        }
+    }
+
+    private static String joinNonEmpty(String... parts) {
+        StringBuilder b = new StringBuilder();
+        for (String s : parts) {
+            if (s != null && !s.trim().isEmpty()) {
+                if (b.length() > 0) {
+                    b.append(" / ");
+                }
+                b.append(s.trim());
+            }
+        }
+        return b.length() == 0 ? null : b.toString();
+    }
+
+    private void noteMessageFault(Exception e) {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.fault(e);
+        }
+    }
+
+    private void finishMessageRecord() {
+        if (analyzerMessageRecorder != null) {
+            analyzerMessageRecorder.finish();
         }
     }
 
