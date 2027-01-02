@@ -88,14 +88,14 @@
                                                         value="List Done Payments" 
                                                         title="List the fees that are paid"
                                                         icon="fa fa-list-alt"
-                                                        styleClass="ui-button-info mx-2 my-1"
+                                                        styleClass="ui-button-secondary mx-2 my-1"
                                                         action="#{channelStaffPaymentBillController.calculateSessionDoneFees()}"/>
                                                     <p:commandButton 
                                                         ajax="false"
                                                         value="List All" 
                                                         title="List all the fees of this session"
                                                         icon="fa fa-list"
-                                                        styleClass="ui-button-primary mx-2 my-1"
+                                                        styleClass="ui-button-secondary mx-2 my-1"
                                                         action="#{channelStaffPaymentBillController.calculateSessionAllFees()}"/>
                                                     <p:commandButton 
                                                         ajax="false"
@@ -113,7 +113,8 @@
 
                                 <p:dataTable 
                                     id="tblFee"
-                                    styleClass="p-datatable-sm" 
+                                    styleClass="p-datatable-sm"
+                                    stickyHeader="true"
                                     value="#{channelStaffPaymentBillController.dueBillFees}"
                                     selection="#{channelStaffPaymentBillController.payingBillFees}" 
                                     rowIndexVar="i" var="bf" rowKey="#{bf.id}"
@@ -121,7 +122,6 @@
                                     paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
                                     currentPageReportTemplate="{startRecord}-{endRecord} of {totalRecords} records"
                                     rowsPerPageTemplate="{ShowAll|'All'}"
-                                    scrollable="true"
                                     selectionMode="multiple"
                                     >
 

@@ -98,7 +98,8 @@
 
                                 <p:dataTable 
                                     id="tblFee"
-                                    styleClass="p-datatable-sm" 
+                                    styleClass="p-datatable-sm"
+                                    stickyHeader="true"
                                     value="#{channelStaffPaymentBillController.dueBillFees}"
                                     selection="#{channelStaffPaymentBillController.payingBillFees}" 
                                     rowIndexVar="i" var="bf" rowKey="#{bf.id}"
