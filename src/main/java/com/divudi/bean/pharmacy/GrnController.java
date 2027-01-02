@@ -48,6 +48,7 @@ import java.util.Calendar;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.ejb.EJB;
@@ -108,6 +109,8 @@ public class GrnController implements Serializable {
     private Bill approveBill;
     private Bill grnBill;
     private Bill currentGrnBillPre;
+    // The saved GRN whose items are in billItems; null when they belong to none
+    private Long openedGrnId;
     //   private Double cashPaid;
     private Date fromDate;
     private Date toDate;
@@ -282,6 +285,7 @@ public class GrnController implements Serializable {
         pos = null;
         printPreview = false;
         billItems = null;
+        openedGrnId = null;
         difference = 0;
         insTotal = 0;
     }
@@ -348,6 +352,9 @@ public class GrnController implements Serializable {
 
     public String navigateToEditGrn() {
         clear();
+        openedGrnId = getCurrentGrnBillPre().getId();
+        // The GRN keeps its own purchase order; null when it has none
+        setApproveBill(getCurrentGrnBillPre().getReferenceBill());
         billItems = getCurrentGrnBillPre().getBillItems();
         invoiceDate = getCurrentGrnBillPre().getInvoiceDate();
         invoiceNumber = getCurrentGrnBillPre().getInvoiceNumber();
@@ -387,6 +394,7 @@ public class GrnController implements Serializable {
         pos = null;
         printPreview = false;
         billItems = null;
+        openedGrnId = null;
         createGrnWholesale();
         return "/pharmacy/pharmacy_grn?faces-redirect=true";
     }
@@ -415,6 +423,7 @@ public class GrnController implements Serializable {
         pos = null;
         printPreview = false;
         billItems = null;
+        openedGrnId = null;
         difference = 0;
         insTotal = 0;
         createGrnWholesale();
@@ -2094,11 +2103,33 @@ public class GrnController implements Serializable {
         return true;
     }
 
+    /**
+     * The session holds one purchase order and one item list. Receive on an
+     * order, or another GRN, replaces them while a page of an earlier GRN can
+     * still be used (#27619).
+     */
+    private boolean refuseIfOtherGrnWork() {
+        if (currentGrnBillPre == null || currentGrnBillPre.getId() == null) {
+            return false;
+        }
+        Bill own = currentGrnBillPre.getReferenceBill();
+        if (Objects.equals(currentGrnBillPre.getId(), openedGrnId)
+                && Objects.equals(own == null ? null : own.getId(),
+                        approveBill == null ? null : approveBill.getId())) {
+            return false;
+        }
+        JsfUtil.addErrorMessage("Another GRN or purchase order was opened after this GRN. Open this GRN again from the list.");
+        return true;
+    }
+
     public void requestWithSaveApprove() {
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
         if (refuseClosedGrn(true)) {
+            return;
+        }
+        if (refuseIfOtherGrnWork()) {
             return;
         }
         doRequestWithSaveApprove();
@@ -2118,7 +2149,9 @@ public class GrnController implements Serializable {
         // Set basic bill information
         getCurrentGrnBillPre().setBillDate(new Date());
         getCurrentGrnBillPre().setBillTime(new Date());
-        getCurrentGrnBillPre().setReferenceBill(getApproveBill());
+        if (approveBill != null && approveBill.getId() != null) {
+            getCurrentGrnBillPre().setReferenceBill(approveBill);
+        }
         
         // Set invoice date if provided
         if (invoiceDate != null) {
@@ -2155,6 +2188,7 @@ public class GrnController implements Serializable {
         } else {
             getBillFacade().edit(getCurrentGrnBillPre());
         }
+        openedGrnId = getCurrentGrnBillPre().getId();
 
         // Ensure billItems collection is initialized to prevent NPE
         if (getCurrentGrnBillPre().getBillItems() == null) {
@@ -2209,6 +2243,9 @@ public class GrnController implements Serializable {
             return;
         }
         if (refuseClosedGrn(true)) {
+            return;
+        }
+        if (refuseIfOtherGrnWork()) {
             return;
         }
         // Always use bill's invoice number, ignore controller reference
@@ -2311,12 +2348,17 @@ public class GrnController implements Serializable {
         Payment p = createPayment(getCurrentGrnBillPre(), getCurrentGrnBillPre().getPaymentMethod());
 
         // Check if Purchase Order is fully received and update fullyIssued status
-        if (getApproveBill() != null && !getApproveBill().isFullyIssued()) {
+        if (approveBill != null && approveBill.getId() != null && !approveBill.isFullyIssued()) {
             if (isPurchaseOrderFullyReceived(getApproveBill())) {
-                getApproveBill().setFullyIssued(true);
-                getApproveBill().setFullyIssuedAt(new Date());
-                getApproveBill().setFullyIssuedBy(getSessionController().getLoggedUser());
-                getBillFacade().edit(getApproveBill());
+                // Mark a fresh copy, so that a later change to the order is kept
+                Bill order = getBillFacade().findWithoutCache(approveBill.getId());
+                if (order != null && !order.isFullyIssued()) {
+                    order.setFullyIssued(true);
+                    order.setFullyIssuedAt(new Date());
+                    order.setFullyIssuedBy(getSessionController().getLoggedUser());
+                    getBillFacade().edit(order);
+                    setApproveBill(order);
+                }
             }
         }
 
