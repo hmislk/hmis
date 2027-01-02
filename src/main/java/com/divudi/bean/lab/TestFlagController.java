@@ -446,6 +446,8 @@ public class TestFlagController implements Serializable {
             tfss.add(f.getLowMessage());
 
         }
+        // A flag can have a message that is not set. A null makes the sort fail.
+        tfss.remove(null);
         List<String> sortedList = new ArrayList(tfss);
         Collections.sort(sortedList);
         return sortedList;
