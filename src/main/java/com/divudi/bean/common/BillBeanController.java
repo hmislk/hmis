@@ -1630,6 +1630,38 @@ public class BillBeanController implements Serializable {
         return getBillFacade().findDoubleByJpql(jpql, params, TemporalType.TIMESTAMP);
     }
 
+    /** Same as calBillTotal with site and department, but a query failure propagates. */
+    public double calBillTotalStrict(List<BillTypeAtomic> billTypeAtomics, Date fromDate, Date toDate, Institution institution, Institution site, Department department) {
+        String jpql;
+        jpql = " SELECT sum(b.netTotal) "
+                + " FROM Bill b"
+                + " WHERE b.retired=false "
+                + " and b.billTypeAtomic in :btas "
+                + " and b.createdAt between :fromDate and :toDate ";
+
+        Map params = new HashMap();
+
+        if (institution != null) {
+            jpql += " and b.institution=:ins ";
+            params.put("ins", institution);
+        }
+        if (department != null) {
+            jpql += " and b.department=:dep ";
+            params.put("dep", department);
+        }
+        if (site != null) {
+            jpql += " and b.department.site=:site ";
+            params.put("site", site);
+        }
+        jpql += " order by b.id";
+
+        params.put("fromDate", fromDate);
+        params.put("toDate", toDate);
+        params.put("btas", billTypeAtomics);
+
+        return getBillFacade().findDoubleByJpqlStrict(jpql, params, TemporalType.TIMESTAMP);
+    }
+
     @Deprecated // Use calBillTotal(List<BillTypeAtomic> billTypeAtomics, Date fromDate, Date toDate, Institution institution, Institution site, Department department)
     public double calBillTotal(BillType billType, boolean isOpd, Date fromDate, Date toDate, Institution institution) {
         String sql;
