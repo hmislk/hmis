@@ -437,21 +437,63 @@ public class AnalyzerEventService {
     }
 
     /**
-     * IDs of the department analyzers (retired ones too) of the given analyzers
-     * that have not-deleted events in the date range. A report uses them so that
-     * a retired department analyzer keeps its past tasks.
+     * Not-deleted event counts of each department analyzer, analyzer and event
+     * type, in one query. The analyzer is the one kept on the event, so an event
+     * recorded before the department analyzer moved to another analyzer stays
+     * with its own analyzer. Key: department analyzer ID, then analyzer ID (null
+     * when the event has no analyzer), then event type.
+     */
+    public Map<Long, Map<Long, Map<AnalyzerConsumptionUsageType, Long>>> countDepartmentAnalyzerEventsByAnalyzer(
+            Date from, Date to, Collection<Long> departmentAnalyzerIds) {
+        Map<Long, Map<Long, Map<AnalyzerConsumptionUsageType, Long>>> out = new HashMap<>();
+        if (departmentAnalyzerIds == null || departmentAnalyzerIds.isEmpty()) {
+            return out;
+        }
+        String jpql = "select d.id, a.id, e.eventType, count(e) "
+                + " from AnalyzerEvent e join e.departmentAnalyzer d left join e.analyzer a "
+                + " where e.retired = :ret "
+                + " and e.eventAt between :fd and :td "
+                + " and d.id in :ids "
+                + " group by d.id, a.id, e.eventType";
+        Map<String, Object> params = new HashMap<>();
+        params.put("ret", false);
+        params.put("fd", from);
+        params.put("td", to);
+        params.put("ids", new ArrayList<>(departmentAnalyzerIds));
+        List<Object[]> rows = analyzerEventFacade.findAggregates(jpql, params, TemporalType.TIMESTAMP);
+        if (rows == null) {
+            // findAggregates returns null when the query fails. Never show that as zero events.
+            throw new AnalyzerEventException("The analyzer event counts could not be loaded. Try again.");
+        }
+        for (Object[] r : rows) {
+            if (r[0] == null) {
+                continue;
+            }
+            out.computeIfAbsent((Long) r[0], k -> new HashMap<>())
+                    .computeIfAbsent((Long) r[1], k -> new HashMap<>())
+                    .merge((AnalyzerConsumptionUsageType) r[2], ((Number) r[3]).longValue(), Long::sum);
+        }
+        return out;
+    }
+
+    /**
+     * IDs of the department analyzers (retired ones too) that have not-deleted
+     * events in the date range, for the given analyzers. An event matches when
+     * its own analyzer or the current analyzer of its department analyzer is one
+     * of them. A report uses them so that a retired department analyzer keeps its
+     * past tasks.
      */
     public Set<Long> findDepartmentAnalyzerIdsWithEvents(Date from, Date to, Collection<Long> machineIds) {
         Set<Long> out = new HashSet<>();
         if (machineIds == null || machineIds.isEmpty()) {
             return out;
         }
-        String jpql = "select e.departmentAnalyzer.id, count(e) "
-                + " from AnalyzerEvent e "
+        String jpql = "select d.id, count(e) "
+                + " from AnalyzerEvent e join e.departmentAnalyzer d left join d.machine dm left join e.analyzer a "
                 + " where e.retired = :ret "
                 + " and e.eventAt between :fd and :td "
-                + " and e.departmentAnalyzer.machine.id in :mids "
-                + " group by e.departmentAnalyzer.id";
+                + " and (dm.id in :mids or a.id in :mids) "
+                + " group by d.id";
         Map<String, Object> params = new HashMap<>();
         params.put("ret", false);
         params.put("fd", from);

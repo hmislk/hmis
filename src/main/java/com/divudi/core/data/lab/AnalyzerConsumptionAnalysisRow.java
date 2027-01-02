@@ -9,10 +9,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * One department analyzer line of the Consumption Analysis report. The five task
- * counts come from the Analyzer Events log of that department analyzer and are
- * read-only; the consumption is the reagent quantity of each usage type (set for
- * its analyzer) times its count.
+ * One department analyzer and analyzer line of the Consumption Analysis report.
+ * The five task counts come from the Analyzer Events log of that department
+ * analyzer, recorded for that analyzer, and are read-only; the consumption is the
+ * reagent quantity of each usage type (set for that analyzer) times its count.
  *
  * @author H.K. Damith Deshan | hkddrajapaksha@gmail.com
  */
@@ -165,14 +165,26 @@ public class AnalyzerConsumptionAnalysisRow implements Serializable {
 
     /**
      * The department analyzer name, or the analyzer name when the department
-     * analyzer has no name.
+     * analyzer has no name. When the row is for an analyzer that is not the
+     * current analyzer of the department analyzer (events recorded before it
+     * moved), the analyzer name is added in brackets.
      */
     public String getAnalyzerName() {
+        String analyzerName = analyzer == null ? "-" : analyzer.getName();
         if (departmentAnalyzer != null && departmentAnalyzer.getName() != null
                 && !departmentAnalyzer.getName().trim().isEmpty()) {
+            if (isPreviousAnalyzer()) {
+                return departmentAnalyzer.getName() + " (" + analyzerName + ")";
+            }
             return departmentAnalyzer.getName();
         }
-        return analyzer == null ? "-" : analyzer.getName();
+        return analyzerName;
+    }
+
+    private boolean isPreviousAnalyzer() {
+        Machine current = departmentAnalyzer == null ? null : departmentAnalyzer.getMachine();
+        return analyzer != null && analyzer.getId() != null
+                && (current == null || !analyzer.getId().equals(current.getId()));
     }
 
     public String getDepartmentName() {
@@ -183,11 +195,13 @@ public class AnalyzerConsumptionAnalysisRow implements Serializable {
     }
 
     /**
-     * A key that is unique in the table: the department analyzer ID, else the analyzer ID.
+     * A key that is unique in the table: the department analyzer ID with the
+     * analyzer ID (one department analyzer can have a row for each analyzer it
+     * has events for), else the analyzer ID.
      */
     public String getRowKey() {
         if (departmentAnalyzer != null && departmentAnalyzer.getId() != null) {
-            return "da" + departmentAnalyzer.getId();
+            return "da" + departmentAnalyzer.getId() + (analyzer == null || analyzer.getId() == null ? "" : "m" + analyzer.getId());
         }
         return analyzer == null || analyzer.getId() == null ? "" : "m" + analyzer.getId();
     }
