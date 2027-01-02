@@ -312,6 +312,7 @@
                                                 style="font-size:0.8em;"
                                                 ajax="true"
                                                 process="@this"
+                                                update="addRelationshipDlg"
                                                 action="#{personRelationshipController.prepareAdd(patientController.current)}"
                                                 oncomplete="PF('addRelationshipDlg').show()"
                                                 rendered="#{webUserController.hasPrivilege('OpdBilling')}"/>
@@ -344,7 +345,7 @@
                                                         styleClass="ui-button-danger"
                                                         style="font-size:0.8em;"
                                                         ajax="true"
-                                                        update=":mainForm:relPanel"
+                                                        update=":mainForm:relPanel :mainForm:msg"
                                                         onclick="return confirm('Remove this relationship?')"
                                                         action="#{personRelationshipController.deleteRelationship(rel)}"/>
                                                 </p:column>
@@ -686,7 +687,6 @@
                                         styleClass="w-100"
                                         forceSelection="true"
                                         dropdown="false">
-                                        <p:ajax event="itemSelect" update="addRelationshipDlg"/>
                                     </p:autoComplete>
 
                                     <p:outputLabel value="Relationship Type:" styleClass="fw-bold"/>
@@ -712,7 +712,7 @@
                                         process="addRelationshipDlg"
                                         action="#{personRelationshipController.saveRelationship()}"
                                         oncomplete="if (!args.validationFailed) PF('addRelationshipDlg').hide();"
-                                        update="relPanel addRelationshipDlg"/>
+                                        update="relPanel msg"/>
                                     <p:commandButton
                                         value="Cancel"
                                         icon="pi pi-times"

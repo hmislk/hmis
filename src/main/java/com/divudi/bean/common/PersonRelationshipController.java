@@ -22,6 +22,7 @@ import java.util.Map;
 import javax.annotation.PostConstruct;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
+import javax.faces.context.FacesContext;
 import javax.inject.Inject;
 import javax.inject.Named;
 
@@ -80,17 +81,25 @@ public class PersonRelationshipController implements Serializable {
         relatedPatient = null;
     }
 
+    private void addRelationshipValidationError(String message) {
+        JsfUtil.addErrorMessage(message);
+        FacesContext fc = FacesContext.getCurrentInstance();
+        if (fc != null) {
+            fc.validationFailed();
+        }
+    }
+
     public void saveRelationship() {
         if (currentPatient == null || currentPatient.getPerson() == null) {
-            JsfUtil.addErrorMessage("No patient selected.");
+            addRelationshipValidationError("No patient selected.");
             return;
         }
         if (relatedPatient == null || relatedPatient.getPerson() == null) {
-            JsfUtil.addErrorMessage("Please select the related person.");
+            addRelationshipValidationError("Please select the related person.");
             return;
         }
         if (current.getApToBpRelationship() == null) {
-            JsfUtil.addErrorMessage("Please select the relationship type.");
+            addRelationshipValidationError("Please select the relationship type.");
             return;
         }
         current.setAperson(currentPatient.getPerson());
