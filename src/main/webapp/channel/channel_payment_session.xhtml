@@ -5,6 +5,7 @@
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:p="http://primefaces.org/ui"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
+      xmlns:pt="http://xmlns.jcp.org/jsf/passthrough"
       xmlns:bi="http://xmlns.jcp.org/jsf/composite/bill">
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
@@ -109,16 +110,19 @@
                                     >
 
                                     <f:ajax  event="rowSelectCheckbox" execute="tblFee" listener="#{channelStaffPaymentBillController.performCalculations()}"   
-                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId}"  />  
+                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId} :#{p:resolveFirstComponentWithId('pnlAbsentWarning',view).clientId}"  />
 
                                     <f:ajax  event="rowUnselectCheckbox" execute="tblFee" listener="#{channelStaffPaymentBillController.performCalculations()}"   
-                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId}"  />  
+                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId} :#{p:resolveFirstComponentWithId('pnlAbsentWarning',view).clientId}"  />
 
                                     <f:ajax  event="toggleSelect" execute="tblFee" listener="#{channelStaffPaymentBillController.performCalculations()}"   
-                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId}"  />
+                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId} :#{p:resolveFirstComponentWithId('pnlAbsentWarning',view).clientId}"  />
 
                                     <f:ajax  event="rowSelect" execute="tblFee" listener="#{channelStaffPaymentBillController.performCalculations()}"   
-                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId}"  />
+                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId} :#{p:resolveFirstComponentWithId('pnlAbsentWarning',view).clientId}"  />
+
+                                    <f:ajax  event="rowUnselect" execute="tblFee" listener="#{channelStaffPaymentBillController.performCalculations()}"
+                                             render=":#{p:resolveFirstComponentWithId('lblDue',view).clientId} :#{p:resolveFirstComponentWithId('lblPay',view).clientId} :#{p:resolveFirstComponentWithId('pnlAbsentWarning',view).clientId}"  />
 
                                     <p:column selectionBox="true" ></p:column>
 
@@ -139,6 +143,8 @@
                                     <p:column headerText="Patient">
                                         <h:outputLabel value="#{bf.bill.patient.person.nameWithTitle}" rendered="#{bf.bill.patientEncounter eq null}"/>                                    
                                         <h:outputLabel value="#{bf.bill.patientEncounter.patient.person.nameWithTitle}"/>                                    
+                                        <h:outputLabel rendered="#{bf.bill.billTypeAtomic eq 'CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT'}" value="#{bf.bill.referenceBill.onlineBooking.title}. #{bf.bill.referenceBill.onlineBooking.patientName}"/>
+                                        <p:tag class="m-1" severity="warning" rendered="#{bf.bill.singleBillSession.absent}" value="Absent"/>
                                     </p:column>
 
                                     <p:column headerText="Booked on" rendered="false">
@@ -201,9 +207,21 @@
                                         </h:outputLabel>  
                                     </h:panelGrid>
                                 </p:panel>
+                                <h:panelGroup id="pnlAbsentWarning" layout="block" pt:aria-live="polite">
+                                    <h:outputText id="txtAbsentError"
+                                                  value="#{channelStaffPaymentBillController.sessionAbsentPatientsError}"
+                                                  rendered="#{not empty channelStaffPaymentBillController.sessionAbsentPatientsError}"
+                                                  styleClass="text-danger fw-bold" />
+                                    <h:outputText id="txtAbsentWarning"
+                                                  value="#{channelStaffPaymentBillController.absentPatientsWarning}"
+                                                  rendered="#{channelStaffPaymentBillController.absentPatientsAllowedInSessionPayment and not empty channelStaffPaymentBillController.absentPatientsWarning}"
+                                                  styleClass="text-danger fw-bold" />
+                                </h:panelGroup>
+
                                 <div class="w-50" >
 
                                     <p:commandButton id="btnPay"
+                                                     onclick="var w = document.getElementById('#{p:resolveFirstComponentWithId('txtAbsentWarning',view).clientId}'); if (w &amp;&amp; w.textContent.length > 0) { return confirm(w.textContent); }"
                                                      value="Pay Doctor"
                                                      icon="fa-solid fa-check"
                                                      title="Pay the selected fees to the doctor"

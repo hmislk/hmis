@@ -193,6 +193,8 @@ public class ConfigOptionApplicationController implements Serializable {
     private void loadChannelConfigurationDefaults() {
         // Seeded so an admin can find it before the first channel cancel or refund (#26833).
         getBooleanValueByKey(com.divudi.bean.channel.BookingControllerViewScope.CONFIG_DEFAULT_CASH_FOR_CANCEL_AND_REFUND, false);
+        // Seeded so an admin can find it before the first session payment (#27075).
+        getBooleanValueByKey(com.divudi.bean.channel.ChannelStaffPaymentBillController.CONFIG_ALLOW_ABSENT_PATIENTS_IN_PAY_SESSION, false);
     }
 
     private void loadInwardConfigurationDefaults() {
