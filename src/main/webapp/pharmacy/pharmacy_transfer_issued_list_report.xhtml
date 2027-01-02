@@ -44,7 +44,7 @@
                                 id="btnSearch"
                                 ajax="false"
                                 icon="fas fa-fill"
-                                class="ui-button-warning"
+                                class="ui-button-success"
                                 value="Fill"
                                 action="#{searchController.createIssuePharmacyReport()}"/>
                         <p:commandButton
@@ -52,14 +52,14 @@
                                 ajax="false"
                                 value="Excel"
                                 icon="fas fa-file-excel"
-                                class="ui-button-success mx-2">
+                                class="ui-button-info mx-2">
                             <p:dataExporter type="xlsx" target="tbl1" fileName="Pharmacy_Transfer_Issued_List_Report"/>
                         </p:commandButton>
                         <p:commandButton
                                 ajax="false"
                                 value="Print"
                                 icon="fas fa-print"
-                                class="ui-button-info"
+                                class="ui-button-warning"
                                 action="pharmacy_transfer_issued_list_report_print?faces-redirect=true">
                         </p:commandButton>
 
@@ -68,12 +68,12 @@
                 </f:facet>
 
                 <p:panel id="datatable">
-                    <p:dataTable id="tbl1" value="#{searchController.bills}" var="p"
+                    <p:dataTable styleClass="p-datatable-sm" id="tbl1" value="#{searchController.bills}" var="p"
                                  rows="20"
                                  paginator="true"
                                  paginatorPosition="bottom"
                                  paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
-                                 rowsPerPageTemplate="5, 10, 15"
+                                 rowsPerPageTemplate="5, 10, 15, 20"
                     >
 
                         <p:column headerText="Issue No"

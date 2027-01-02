@@ -15,7 +15,7 @@
                     <div class="col-md-12">
                         <p:commandButton 
                             style="float: right"
-                            class="ui-button-warning"
+                            class="ui-button-success"
                             icon="fa fa-refresh"
                             ajax="false" 
                             value="Process"
@@ -24,14 +24,14 @@
                     </div>
                 </div>
                 
-                <p:dataTable 
+                <p:dataTable styleClass="p-datatable-sm" 
                     value="#{pharmacySaleReportController.distributerWithDestributorItems}" 
                     var="di"
                     paginatorPosition="bottom"
                     rows="10"
                     paginator="true"
                     paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
-                    rowsPerPageTemplate="20,30,50"
+                    rowsPerPageTemplate="10,20,30,50"
 
                     >
                     <f:facet name="header">

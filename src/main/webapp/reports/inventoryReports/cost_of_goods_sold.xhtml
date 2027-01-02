@@ -13,16 +13,18 @@
 
                     <p:panel >
                         <f:facet name="header" >
-                            <h:outputLabel value="Cost Of Goods Sold" class="mx-1" ></h:outputLabel>
-                            <p:commandButton
-                                rendered="#{webUserController.hasPrivilege('Admin')}"
-                                value="Config"
-                                icon="fa fa-cog"
-                                title="Page Configuration Management"
-                                action="#{pageAdminController.navigateToPageAdmin('reports/inventoryReports/cost_of_goods_sold')}"
-                                ajax="false"
-                                styleClass="ui-button-secondary ms-5">
-                            </p:commandButton>
+                            <div class="d-flex align-items-center gap-2">
+                                <h:outputLabel value="Cost Of Goods Sold" class="mx-1" ></h:outputLabel>
+                                <p:commandButton
+                                    rendered="#{webUserController.hasPrivilege('Admin')}"
+                                    value="Config"
+                                    icon="fa fa-cog"
+                                    title="Page Configuration Management"
+                                    action="#{pageAdminController.navigateToPageAdmin('reports/inventoryReports/cost_of_goods_sold')}"
+                                    ajax="false"
+                                    styleClass="ui-button-secondary">
+                                </p:commandButton>
+                            </div>
                         </f:facet>
 
                         <h:panelGrid columns="8" styleClass="w-100 form-grid" columnClasses="label-icon-column, input-column">
@@ -220,7 +222,7 @@
                         </h:panelGrid>
 
                         <div class="d-flex align-items-center">
-                            <p:commandButton class="ui-button-warning mx-1"
+                            <p:commandButton class="ui-button-success mx-1"
                                              icon="fas fa-cogs"
                                              value="Process"
                                              widgetVar="wBtnProcess"
@@ -233,14 +235,14 @@
                             
                             <p:commandButton 
                                     icon="fa-solid fa-print"
-                                    class="mx-2 ui-button-info m-1"
+                                    class="mx-2 ui-button-warning m-1"
                                     ajax="false"
                                     action="cost_of_goods_sold_print?faces-redirect=true"
                                     value="To Print">
                                 </p:commandButton>
 
                             <p:commandButton 
-                                class="ui-button-success mx-1"
+                                class="ui-button-info mx-1"
                                 icon="fas fa-file-excel"
                                 ajax="false"
                                 value="Download"
@@ -270,7 +272,7 @@
                             };
                         </h:outputScript>
 
-                        <p:dataTable id="tbl1" 
+                        <p:dataTable styleClass="p-datatable-sm" id="tbl1" 
                                      value="#{pharmacyReportController.cogsRows.entrySet()}" 
                                      var="f" 
                                      rowIndexVar="n" 
@@ -279,7 +281,7 @@
                                      rows="20" 
                                      paginatorTemplate="{CurrentPageReport} {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}" 
                                      currentPageReportTemplate="Showing {startRecord} to {endRecord} of {totalRecords}" 
-                                     rowsPerPageTemplate="5,10,15,25,50,100,500,1000">
+                                     rowsPerPageTemplate="5,10,15,20,25,50,100,500,1000">
 
                             <p:column headerText="Type">
                                 <p:commandLink 

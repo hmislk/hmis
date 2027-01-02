@@ -34,17 +34,17 @@
 
                 <h:form>
 
-                    <p:commandButton ajax="false" value="Update Names of Selected" 
+                    <p:commandButton ajax="false" value="Update Names of Selected" class="ui-button-success" icon="fas fa-save" 
                                      action="#{pharmacyItemExcelManager.updateNamesOfSelectedAmps()}">
                     </p:commandButton>
 
-                    <p:dataTable id="tblItem" value="#{pharmacyItemExcelManager.allAmps}" var="i"
+                    <p:dataTable styleClass="p-datatable-sm" id="tblItem" value="#{pharmacyItemExcelManager.allAmps}" var="i"
                                  rowIndexVar="n"
                                  rowKey="#{i.id}" selection="#{pharmacyItemExcelManager.updatingAmps}"
                                  rows="10"
                                  paginator="true"
                                  paginatorTemplate="{CurrentPageReport}  {FirstPageLink} {PreviousPageLink} {PageLinks} {NextPageLink} {LastPageLink} {RowsPerPageDropdown}"
-                                 rowsPerPageTemplate="20,50,100,1000,5000"
+                                 rowsPerPageTemplate="10,20,50,100,1000,5000"
                                  >
                         <p:column selectionBox="true" ></p:column>
                         <p:column id="colSelect"  >
