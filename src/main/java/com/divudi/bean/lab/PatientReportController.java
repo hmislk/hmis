@@ -2466,19 +2466,33 @@ public class PatientReportController implements Serializable {
     }
 
     /**
-     * Server-side privilege gate for approving reports of bypass-sample tests.
-     * Returns true when the report may be approved by the current user.
+     * True when the report's test is marked "bypass sample workflow" (for
+     * example a glucometer test). Only these reports may open on
+     * lab/patient_report_without_sample_sending_process.xhtml.
      */
-    private boolean bypassSampleApprovalAllowed(PatientReport report) {
-        if (report == null || report.getPatientInvestigation() == null
-                || report.getPatientInvestigation().getInvestigation() == null) {
+    public boolean isBypassSampleWorkflowReport(PatientReport pr) {
+        if (pr == null || pr.getPatientInvestigation() == null
+                || pr.getPatientInvestigation().getInvestigation() == null) {
+            return false;
+        }
+        return pr.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow();
+    }
+
+    public boolean isCurrentReportBypassSampleWorkflow() {
+        return isBypassSampleWorkflowReport(currentPatientReport);
+    }
+
+    /**
+     * Server-side approval privilege check, also used by the Approve button of
+     * the bypass page. A bypass-sample-workflow test needs LabAutherizing or
+     * LabApproveBypassSampleTests; every other test needs LabAutherizing.
+     */
+    public boolean hasApprovalPrivilegeFor(PatientReport pr) {
+        if (webUserController.hasPrivilege("LabAutherizing")) {
             return true;
         }
-        if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
-            return true;
-        }
-        return webUserController.hasPrivilege("LabAutherizing")
-                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+        return isBypassSampleWorkflowReport(pr)
+                && webUserController.hasPrivilege("LabApproveBypassSampleTests");
     }
 
     public void approvePatientReport() {
@@ -2487,8 +2501,8 @@ public class PatientReportController implements Serializable {
             return;
         }
 
-        if (!bypassSampleApprovalAllowed(currentPatientReport)) {
-            JsfUtil.addErrorMessage("You do not have the privilege to approve this report");
+        if (!hasApprovalPrivilegeFor(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
 
@@ -2668,6 +2682,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {
@@ -2917,6 +2935,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabDeAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse the approval of this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {

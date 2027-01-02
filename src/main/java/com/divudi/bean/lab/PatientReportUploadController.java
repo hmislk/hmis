@@ -1,6 +1,7 @@
 package com.divudi.bean.lab;
 
 import com.divudi.bean.common.SessionController;
+import com.divudi.bean.common.WebUserController;
 import com.divudi.core.util.JsfUtil;
 import com.divudi.core.data.UploadType;
 import com.divudi.core.entity.Upload;
@@ -48,6 +49,8 @@ public class PatientReportUploadController implements Serializable {
     private PatientReportController patientReportController;
     @Inject
     SessionController sessionController;
+    @Inject
+    WebUserController webUserController;
     // </editor-fold>
 
     // <editor-fold defaultstate="collapsed" desc="Variables">
@@ -158,6 +161,10 @@ public class PatientReportUploadController implements Serializable {
             JsfUtil.addErrorMessage("Please select a patient report.");
             return;
         }
+        if (!webUserController.hasPrivilege("LabAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
+            return;
+        }
         if (reportUpload.getBaImage() == null) {
             JsfUtil.addErrorMessage("Please select a patient report.");
             return;
@@ -180,6 +187,10 @@ public class PatientReportUploadController implements Serializable {
         System.out.println("reportApprovalCancel");
         if (patientReportController.getCurrentPatientReport() == null) {
             JsfUtil.addErrorMessage("Please select a patient report.");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabDeAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse the approval of this report.");
             return;
         }
         patientReportController.getCurrentPatientReport().setApproveAt(null);
