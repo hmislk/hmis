@@ -613,7 +613,7 @@ public class PettyCashBillController implements Serializable {
     public Payment createPaymentForPettyCashBillReturn(Bill rb, PaymentMethod pm) {
         Payment p = new Payment();
         p.setBill(rb);
-        p.setPaidValue(0 - Math.abs(rb.getNetTotal()));
+        p.setPaidValue(Math.abs(rb.getNetTotal()));
         setPaymentMethodData(p, pm);
         return p;
     }
@@ -621,7 +621,7 @@ public class PettyCashBillController implements Serializable {
     public Payment createPaymentForPettyCashBillCancellation(Bill cb, PaymentMethod pm) {
         Payment p = new Payment();
         p.setBill(cb);
-        p.setPaidValue(0 - Math.abs(cb.getNetTotal()));
+        p.setPaidValue(Math.abs(cb.getNetTotal()));
         setPaymentMethodData(p, pm);
         return p;
     }
@@ -642,10 +642,12 @@ public class PettyCashBillController implements Serializable {
         p.setCreatedAt(new Date());
         p.setCreater(getSessionController().getLoggedUser());
         p.setPaymentMethod(pm);
-        if (p.getBill().getBillType() == BillType.PettyCash) {
-            p.setPaidValue(p.getBill().getNetTotal());
-        } else {
-            p.setPaidValue(p.getBill().getCashPaid());
+        if (p.getPaidValue() == 0 && p.getBill() != null) {
+            if (p.getBill().getBillType() == BillType.PettyCash) {
+                p.setPaidValue(p.getBill().getNetTotal());
+            } else {
+                p.setPaidValue(p.getBill().getCashPaid());
+            }
         }
         if (p.getId() == null) {
             paymentFacade.create(p);
