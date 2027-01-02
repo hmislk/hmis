@@ -298,6 +298,10 @@ public class GrnCostingNativeSqlController implements Serializable {
         pageToken = UUID.randomUUID().toString();
     }
 
+    private boolean leftStalePage() {
+        return ShownGrnPhaseListener.leftStalePage("shownGrnTokenNative", pageToken);
+    }
+
     public void clear() {
         newPageToken();
         currentGrnBillPre = null;
@@ -381,10 +385,19 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     /**
+     * Opens a saved GRN in one step. It waits for a running action on the GRN
+     * that is open now (#27626).
+     */
+    public synchronized String openSavedGrn(Bill savedGrn, Request openedSendBack) {
+        setCurrentGrnBillPre(savedGrn);
+        return navigateToEditGrnCosting(openedSendBack);
+    }
+
+    /**
      * @param openedSendBack the newest Send back record, read before the bill
      * that the caller set was loaded, or null
      */
-    public String navigateToEditGrnCosting(Request openedSendBack) {
+    private String navigateToEditGrnCosting(Request openedSendBack) {
         Bill savedBill = getCurrentGrnBillPre();
         clear();
         setCurrentGrnBillPre(savedBill);
@@ -458,25 +471,32 @@ public class GrnCostingNativeSqlController implements Serializable {
      * native draft already exists. The only working precedent in this codebase
      * for opening an existing saved GRN in the legacy bean is
      * {@code PharmacyBillSearch.navigateToEditSavedGrnCosting()}, which hands
-     * the Bill over directly via {@code setCurrentGrnBillPre()} rather than a
+     * the Bill over directly via {@code openSavedGrn()} rather than a
      * request parameter -- that is the pattern mirrored here.
      */
     public String navigateToLegacyView() {
-        if (currentGrnBillPre == null || currentGrnBillPre.getId() == null) {
-            JsfUtil.addErrorMessage("Please save this GRN before switching to Legacy View");
-            return "";
+        Request sendBack;
+        Bill reloaded;
+        // The lock ends before the legacy controller takes its own lock.
+        synchronized (this) {
+            if (leftStalePage()) {
+                return null;
+            }
+            if (currentGrnBillPre == null || currentGrnBillPre.getId() == null) {
+                JsfUtil.addErrorMessage("Please save this GRN before switching to Legacy View");
+                return "";
+            }
+            // Read first: a Send back between the two reads makes a later save refused.
+            sendBack = grnReviewService.findLatestSendBack(currentGrnBillPre.getId());
+            reloaded = billFacade.findWithoutCache(currentGrnBillPre.getId());
+            if (reloaded == null) {
+                JsfUtil.addErrorMessage("Bill not found");
+                return "";
+            }
+            // The native page of this GRN is left behind.
+            newPageToken();
         }
-        // Read first: a Send back between the two reads makes a later save refused.
-        Request sendBack = grnReviewService.findLatestSendBack(currentGrnBillPre.getId());
-        Bill reloaded = billFacade.findWithoutCache(currentGrnBillPre.getId());
-        if (reloaded == null) {
-            JsfUtil.addErrorMessage("Bill not found");
-            return "";
-        }
-        // The native page of this GRN is left behind.
-        newPageToken();
-        grnCostingController.setCurrentGrnBillPre(reloaded);
-        return grnCostingController.navigateToEditGrnCosting(sendBack);
+        return grnCostingController.openSavedGrn(reloaded, sendBack);
     }
 
     // ==================================================================
@@ -485,6 +505,9 @@ public class GrnCostingNativeSqlController implements Serializable {
     // synchronized: the Save button has no double-click guard - see
     // navigateToResiveCostingWithSaveApprove() above for the same bug class this closes.
     public synchronized void requestWithSaveApprove() {
+        if (leftStalePage()) {
+            return;
+        }
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
@@ -666,6 +689,9 @@ public class GrnCostingNativeSqlController implements Serializable {
     // TransferRequestController.approveTransferRequestBill() (issue #22194), and the same
     // guard legacy GrnCostingController.finalizeGrnWithSaveApprove() already applies.
     public synchronized void finalizeGrnWithSaveApprove() {
+        if (leftStalePage()) {
+            return;
+        }
         if (!isAuthorized("FINALIZE_GRN_WITH_SAVE_APPROVE", "PharmacyGrnFinalize")) {
             return;
         }
@@ -767,6 +793,9 @@ public class GrnCostingNativeSqlController implements Serializable {
     // .approveTransferRequestBill() (issue #22194), and the same guard legacy
     // GrnCostingController.approveGrnWithSaveApprove() already applies.
     public synchronized void approveGrnWithSaveApprove() {
+        if (leftStalePage()) {
+            return;
+        }
         if (!isAuthorized("APPROVE_GRN_WITH_SAVE_APPROVE", "PharmacyGrnApprove")) {
             return;
         }
@@ -1302,8 +1331,8 @@ public class GrnCostingNativeSqlController implements Serializable {
      * dropped from that list would never otherwise get its {@code retired}
      * flag written.
      */
-    public void removeItem(BillItem bi) {
-        if (bi == null || refuseRemoval()) {
+    public synchronized void removeItem(BillItem bi) {
+        if (leftStalePage() || bi == null || refuseRemoval()) {
             return;
         }
         boolean removed;
@@ -1350,8 +1379,8 @@ public class GrnCostingNativeSqlController implements Serializable {
         }
     }
 
-    public void removeSelected() {
-        if (selectedBillItems == null || refuseRemoval()) {
+    public synchronized void removeSelected() {
+        if (leftStalePage() || selectedBillItems == null || refuseRemoval()) {
             return;
         }
         List<Long> savedIds = new ArrayList<>();
@@ -1704,8 +1733,8 @@ public class GrnCostingNativeSqlController implements Serializable {
      * Retires a previously-saved expense row immediately (same reasoning as
      * {@link #removeItem(BillItem)}) rather than deferring to the next Save.
      */
-    public void removeExpense(BillItem expense) {
-        if (expense == null || refuseIfGrnChanged()) {
+    public synchronized void removeExpense(BillItem expense) {
+        if (leftStalePage() || expense == null || refuseIfGrnChanged()) {
             return;
         }
         if (expense.getId() != null) {
@@ -3457,6 +3486,9 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     public synchronized String rejectGrn() {
+        if (leftStalePage()) {
+            return null;
+        }
         boolean finalized = getCurrentGrnBillPre().isCompleted();
         if (refuseReview("REJECT_GRN", finalized ? "PharmacyGrnApprove" : "PharmacyGrnFinalize")) {
             return "";
@@ -3477,6 +3509,9 @@ public class GrnCostingNativeSqlController implements Serializable {
     }
 
     public synchronized String sendBackGrn() {
+        if (leftStalePage()) {
+            return null;
+        }
         if (refuseReview("SEND_BACK_GRN", "PharmacyGrnApprove")) {
             return "";
         }

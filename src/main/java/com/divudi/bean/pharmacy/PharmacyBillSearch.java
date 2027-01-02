@@ -2041,8 +2041,7 @@ public class PharmacyBillSearch implements Serializable {
         // Read first: a Send back between the two reads makes a later save refused.
         Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
         bill = billService.reloadBill(bill);
-        grnCostingController.setCurrentGrnBillPre(bill);
-        return grnCostingController.navigateToEditGrnCosting(sendBack);
+        return grnCostingController.openSavedGrn(bill, sendBack);
     }
 
     /**
@@ -2087,8 +2086,7 @@ public class PharmacyBillSearch implements Serializable {
         // Read first: a Send back between the two reads makes a later save refused.
         Request sendBack = grnReviewService.findLatestSendBack(bill.getId());
         bill = billService.reloadBill(bill);
-        grnCostingNativeSqlController.setCurrentGrnBillPre(bill);
-        return grnCostingNativeSqlController.navigateToEditGrnCosting(sendBack);
+        return grnCostingNativeSqlController.openSavedGrn(bill, sendBack);
     }
 
     /**

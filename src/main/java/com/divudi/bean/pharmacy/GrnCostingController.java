@@ -222,6 +222,10 @@ public class GrnCostingController implements Serializable {
         pageToken = UUID.randomUUID().toString();
     }
 
+    private boolean leftStalePage() {
+        return ShownGrnPhaseListener.leftStalePage("shownGrnTokenLegacy", pageToken);
+    }
+
     public void clear() {
         newPageToken();
         // grnBill = null; // Field removed
@@ -235,8 +239,8 @@ public class GrnCostingController implements Serializable {
         reviewReason = null;
     }
 
-    public void removeItem(BillItem bi) {
-        if (bi == null || refuseRemoval()) {
+    public synchronized void removeItem(BillItem bi) {
+        if (leftStalePage() || bi == null || refuseRemoval()) {
             return;
         }
 
@@ -428,8 +432,8 @@ public class GrnCostingController implements Serializable {
         JsfUtil.addSuccessMessage("Free item added. Enter the received free quantity.");
     }
 
-    public void removeSelected() {
-        if (selectedBillItems == null || refuseRemoval()) {
+    public synchronized void removeSelected() {
+        if (leftStalePage() || selectedBillItems == null || refuseRemoval()) {
             return;
         }
         List<Long> savedIds = new ArrayList<>();
@@ -2352,7 +2356,10 @@ public class GrnCostingController implements Serializable {
         return bill;
     }
 
-    public void addExpense() {
+    public synchronized void addExpense() {
+        if (leftStalePage()) {
+            return;
+        }
         // This saves the bill, which would undo a rejection made meanwhile (#23810).
         if (refuseIfGrnChanged()) {
             return;
@@ -2438,7 +2445,10 @@ public class GrnCostingController implements Serializable {
     }
 
     // Method to handle expense costing checkbox changes
-    public void updateExpenseCosting(BillItem expense) {
+    public synchronized void updateExpenseCosting(BillItem expense) {
+        if (leftStalePage()) {
+            return;
+        }
         recalculateExpenseTotals();
         calculateBillTotalsFromItems();
         distributeProportionalBillValuesToItems(getBillItems(), getGrnBill());
@@ -2484,8 +2494,8 @@ public class GrnCostingController implements Serializable {
         return total;
     }
 
-    public void removeExpense(BillItem expense) {
-        if (expense == null || refuseIfGrnChanged()) {
+    public synchronized void removeExpense(BillItem expense) {
+        if (leftStalePage() || expense == null || refuseIfGrnChanged()) {
             return;
         }
         try {
@@ -2940,10 +2950,19 @@ public class GrnCostingController implements Serializable {
     }
 
     /**
+     * Opens a saved GRN in one step. It waits for a running action on the GRN
+     * that is open now (#27626).
+     */
+    public synchronized String openSavedGrn(Bill savedGrn, Request openedSendBack) {
+        setCurrentGrnBillPre(savedGrn);
+        return navigateToEditGrnCosting(openedSendBack);
+    }
+
+    /**
      * @param openedSendBack the newest Send back record, read before the bill
      * that the caller set was loaded, or null
      */
-    public String navigateToEditGrnCosting(Request openedSendBack) {
+    private String navigateToEditGrnCosting(Request openedSendBack) {
         // Load the saved GRN for editing
         // Save the bill reference before clearing
         Bill savedBill = getCurrentGrnBillPre();
@@ -3065,6 +3084,9 @@ public class GrnCostingController implements Serializable {
     // double-click guard - see navigateToResiveCostingWithSaveApprove() above for the
     // same bug class this closes.
     public synchronized void requestWithSaveApprove() {
+        if (leftStalePage()) {
+            return;
+        }
         if (!isAuthorized("REQUEST_WITH_SAVE_APPROVE", "PharmacyGrnSave")) {
             return;
         }
@@ -3238,6 +3260,9 @@ public class GrnCostingController implements Serializable {
     // (same bug class as PurchaseOrderController.approve() / TransferRequestController
     // .approveTransferRequestBill(), issue #22194).
     public synchronized void finalizeGrnWithSaveApprove() {
+        if (leftStalePage()) {
+            return;
+        }
         if (!isAuthorized("FINALIZE_GRN_WITH_SAVE_APPROVE", "PharmacyGrnFinalize")) {
             return;
         }
@@ -3580,6 +3605,9 @@ public class GrnCostingController implements Serializable {
     // PurchaseOrderController.approve() / TransferRequestController
     // .approveTransferRequestBill(), issue #22194).
     public synchronized void approveGrnWithSaveApprove() {
+        if (leftStalePage()) {
+            return;
+        }
         if (!isAuthorized("APPROVE_GRN_WITH_SAVE_APPROVE", "PharmacyGrnApprove")) {
             return;
         }
@@ -5126,6 +5154,9 @@ public class GrnCostingController implements Serializable {
     }
 
     public synchronized String rejectGrn() {
+        if (leftStalePage()) {
+            return null;
+        }
         boolean finalized = getCurrentGrnBillPre().isCompleted();
         if (refuseReview("REJECT_GRN", finalized ? "PharmacyGrnApprove" : "PharmacyGrnFinalize")) {
             return "";
@@ -5146,6 +5177,9 @@ public class GrnCostingController implements Serializable {
     }
 
     public synchronized String sendBackGrn() {
+        if (leftStalePage()) {
+            return null;
+        }
         if (refuseReview("SEND_BACK_GRN", "PharmacyGrnApprove")) {
             return "";
         }
