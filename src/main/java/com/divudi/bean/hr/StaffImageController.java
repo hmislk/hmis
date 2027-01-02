@@ -15,8 +15,6 @@ import com.divudi.core.entity.Staff;
 import com.divudi.core.entity.lab.PatientReport;
 import com.divudi.core.facade.StaffFacade;
 import java.io.ByteArrayInputStream;
-import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.Serializable;
@@ -50,6 +48,7 @@ public class StaffImageController implements Serializable {
     StreamedContent scCircular;
     StreamedContent scCircularById;
     private UploadedFile file;
+    private Long staffIdOfPage;
     private static final long serialVersionUID = 1L;
     private String viewImageType;
 
@@ -78,54 +77,65 @@ public class StaffImageController implements Serializable {
     }
 
     public String uploadSignature() {
-        InputStream in;
         if (file == null || "".equals(file.getFileName())) {
-            return "";
-        }
-        if (file == null) {
             JsfUtil.addErrorMessage("Please select an image");
             return "";
         }
-        if (getStaffController().getCurrent().getId() == null || getStaffController().getCurrent().getId() == 0) {
+        Staff staff = getStaffController().getCurrent();
+        if (staff.getId() == null || staff.getId() == 0) {
             JsfUtil.addErrorMessage("Please select staff member");
             return "";
         }
-
-        try {
-            in = getFile().getInputStream();
-            File f = new File(getStaffController().getCurrent().toString() + getStaffController().getCurrent().getFileType());
-            FileOutputStream out = new FileOutputStream(f);
-
-            //            OutputStream out = new FileOutputStream(new File(fileName));
-            int read = 0;
-            byte[] bytes = new byte[1024];
-            while ((read = in.read(bytes)) != -1) {
-                out.write(bytes, 0, read);
-            }
-            in.close();
-            out.flush();
-            out.close();
-
-            getStaffController().getCurrent().setRetireComments(f.getAbsolutePath());
-            getStaffController().getCurrent().setFileName(file.getFileName());
-            getStaffController().getCurrent().setFileType(file.getContentType());
-            in = file.getInputStream();
-            getStaffController().getCurrent().setBaImage(IOUtils.toByteArray(in));
-            getStaffFacade().edit(getStaffController().getCurrent());
-            return "";
+        byte[] image;
+        try (InputStream in = file.getInputStream()) {
+            image = IOUtils.toByteArray(in);
         } catch (IOException e) {
-            //////System.out.println("Error " + e.getMessage());
+            JsfUtil.addErrorMessage("The signature was not saved. Please select the file again.");
             return "";
         }
-
+        String type = file.getContentType();
+        if (image.length == 0 || type == null || !type.startsWith("image/")) {
+            JsfUtil.addErrorMessage("The signature was not saved. The file is empty or is not an image.");
+            return "";
+        }
+        staff.setFileName(file.getFileName());
+        staff.setFileType(type);
+        staff.setBaImage(image);
+        getStaffFacade().edit(staff);
+        JsfUtil.addSuccessMessage("Signature saved for " + nameOf(staff) + ".");
+        return "";
     }
 
     public void removeSignature() {
-        getStaffController().getCurrent().setRetireComments(null);
-        getStaffController().getCurrent().setFileName(null);
-        getStaffController().getCurrent().setFileType(null);
-        getStaffController().getCurrent().setBaImage(null);
-        getStaffFacade().edit(getStaffController().getCurrent());
+        Staff staff = getStaffController().getCurrent();
+        if (staff.getId() == null) {
+            JsfUtil.addErrorMessage("Please select staff member");
+            return;
+        }
+        if (!staff.getId().equals(staffIdOfPage)) {
+            JsfUtil.addErrorMessage("Nothing was removed. This page was opened for another staff member. This page now shows "
+                    + nameOf(staff) + ".");
+            return;
+        }
+        staff.setRetireComments(null);
+        staff.setFileName(null);
+        staff.setFileType(null);
+        staff.setBaImage(null);
+        getStaffFacade().edit(staff);
+        JsfUtil.addSuccessMessage("Signature removed for " + nameOf(staff) + ".");
+    }
+
+    private static String nameOf(Staff staff) {
+        return staff.getPerson() == null ? "" : staff.getPerson().getNameWithTitle();
+    }
+
+    /** Remove sends the id of the staff member. */
+    public Long getStaffIdOfPage() {
+        return getStaffController().getCurrent().getId();
+    }
+
+    public void setStaffIdOfPage(Long staffIdOfPage) {
+        this.staffIdOfPage = staffIdOfPage;
     }
 
     public StreamedContent getSignatureById() {
@@ -175,7 +185,7 @@ public class StaffImageController implements Serializable {
             return new DefaultStreamedContent();
         } else {
             Staff temImg = getStaffController().getCurrent();
-            if (temImg != null) {
+            if (temImg != null && temImg.getBaImage() != null) {
                 byte[] imgArr = null;
                 try {
                     imgArr = temImg.getBaImage();
