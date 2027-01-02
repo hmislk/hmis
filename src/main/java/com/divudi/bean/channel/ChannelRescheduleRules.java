@@ -38,6 +38,16 @@ public final class ChannelRescheduleRules {
         return bs != null && (bs.isRecheduledSession() || bs.getRescheduledToBillSession() != null);
     }
 
+    public static final String REFUND_MOVED_MESSAGE = "This booking is moved to another session. Open it there and refund it.";
+
+    /**
+     * The message that stops a refund, or null. A page that was opened before the move still has
+     * the old session. A save from that page removes the move, so the stored session decides. (#27542)
+     */
+    public static String refundError(BillSession storedSession) {
+        return isRescheduledAway(storedSession) ? REFUND_MOVED_MESSAGE : null;
+    }
+
     /**
      * True when the fresh database copies show that the booking can no longer be moved:
      * its bill was cancelled, or its bill session was already rescheduled.

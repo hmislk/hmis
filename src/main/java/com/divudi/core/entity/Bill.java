@@ -2455,6 +2455,21 @@ public class Bill implements Serializable, RetirableEntity {
         this.referenceInstitution = referenceInstitution;
     }
 
+    /**
+     * The session name for a channel receipt. A moved booking keeps its bill item, so the name comes
+     * from the present session. A bill without a session uses the bill item. (#27542)
+     */
+    public String getChannelSessionName() {
+        if (singleBillSession != null && singleBillSession.getServiceSession() != null
+                && singleBillSession.getServiceSession().getName() != null) {
+            return singleBillSession.getServiceSession().getName();
+        }
+        if (singleBillItem != null && singleBillItem.getItem() != null) {
+            return singleBillItem.getItem().getName();
+        }
+        return null;
+    }
+
     public BillSession getSingleBillSession() {
         return singleBillSession;
     }
