@@ -42,7 +42,7 @@ class ChannelRescheduleAdditionalItemsTest {
         nb.setBillItems(new ArrayList<>());
         List<BillItem> created = new ArrayList<>();
         List<BillFee> createdFees = new ArrayList<>();
-        List<BillFee> result = ChannelRescheduleRules.copyAdditionalItems(old, nb, null, new Date(),
+        List<BillFee> result = ChannelRescheduleRules.copyAdditionalItems(old, nb, new Date(),
                 created::add, createdFees::add, bi -> { });
 
         assertEquals(1, created.size());
@@ -66,7 +66,7 @@ class ChannelRescheduleAdditionalItemsTest {
         fee(old, session, 100);
         Bill nb = new BilledBill();
         nb.setBillItems(new ArrayList<>());
-        assertTrue(ChannelRescheduleRules.copyAdditionalItems(old, nb, null, new Date(), bi -> fail(), bf -> fail(), bi -> fail()).isEmpty());
+        assertTrue(ChannelRescheduleRules.copyAdditionalItems(old, nb, new Date(), bi -> fail(), bf -> fail(), bi -> fail()).isEmpty());
         assertTrue(nb.getBillItems().isEmpty());
     }
 
@@ -85,7 +85,7 @@ class ChannelRescheduleAdditionalItemsTest {
         Bill nb = new BilledBill();
         nb.setBillItems(new ArrayList<>());
         List<BillItem> created = new ArrayList<>();
-        List<BillFee> result = ChannelRescheduleRules.copyAdditionalItems(old, nb, null, new Date(),
+        List<BillFee> result = ChannelRescheduleRules.copyAdditionalItems(old, nb, new Date(),
                 created::add, bf -> fail(), bi -> { });
         assertTrue(result.isEmpty());
         assertEquals(1, created.size());

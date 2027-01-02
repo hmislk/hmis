@@ -1346,7 +1346,6 @@ public class BookingControllerViewScope implements Serializable, ControllerWithP
                 bi.copy(originalBillItem);
                 bi.setBill(printingBill);
                 bi.setSessionDate(si.getSessionAt());
-                bi.setBillSession(newBillSession);
                 bi.setBillFees(new ArrayList<>());
                 getBillItemFacade().create(bi);
                 billItemsByItem.put(originalBillItem.getId(), bi);

@@ -195,9 +195,10 @@ public final class ChannelRescheduleRules {
      * Copies the additional items (every bill item that is not the session item) and their
      * fees from the moved bill to the reschedule bill, as the By Date page does. The copies
      * carry the old fee values and make no payment. The new fees are returned; the new items
-     * are added to the new bill.
+     * are added to the new bill. Only the session item has the bill session: a receipt repeats the number
+     * and the doctor for each item that has it. (#27548)
      */
-    public static List<BillFee> copyAdditionalItems(Bill from, Bill to, BillSession newBillSession, Date sessionAt,
+    public static List<BillFee> copyAdditionalItems(Bill from, Bill to, Date sessionAt,
             Consumer<BillItem> createItem, Consumer<BillFee> createFee, Consumer<BillItem> editItem) {
         List<BillFee> newFees = new ArrayList<>();
         if (from == null || to == null) {
@@ -210,7 +211,7 @@ public final class ChannelRescheduleRules {
                 if (originalItem == null || originalItem.getItem() instanceof ServiceSession) {
                     continue;
                 }
-                BillItem newItem = copyItem(originalItem, to, newBillSession, sessionAt, createItem, copies);
+                BillItem newItem = copyItem(originalItem, to, sessionAt, createItem, copies);
                 BillFee newFee = new BillFee();
                 newFee.copy(originalFee);
                 newFee.setBillItem(newItem);
@@ -227,14 +228,14 @@ public final class ChannelRescheduleRules {
                 if (originalItem == null || originalItem.getItem() instanceof ServiceSession) {
                     continue;
                 }
-                copyItem(originalItem, to, newBillSession, sessionAt, createItem, copies);
+                copyItem(originalItem, to, sessionAt, createItem, copies);
             }
         }
         to.getBillItems().addAll(copies.values());
         return newFees;
     }
 
-    private static BillItem copyItem(BillItem originalItem, Bill to, BillSession newBillSession, Date sessionAt,
+    private static BillItem copyItem(BillItem originalItem, Bill to, Date sessionAt,
             Consumer<BillItem> createItem, Map<BillItem, BillItem> copies) {
         BillItem newItem = copies.get(originalItem);
         if (newItem == null) {
@@ -242,7 +243,6 @@ public final class ChannelRescheduleRules {
             newItem.copy(originalItem);
             newItem.setBill(to);
             newItem.setSessionDate(sessionAt);
-            newItem.setBillSession(newBillSession);
             newItem.setBillFees(new ArrayList<>());
             createItem.accept(newItem);
             copies.put(originalItem, newItem);

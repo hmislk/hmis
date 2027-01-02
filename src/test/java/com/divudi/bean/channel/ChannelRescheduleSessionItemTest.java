@@ -587,7 +587,32 @@ class ChannelRescheduleSessionItemTest {
         assertEquals(1, extra.getBillFees().size());
         assertEquals(3, bill.getBillFees().size());
         assertEquals(2, createdBillItems());
-        assertSame(moved, extra.getBillSession());
+        assertOnlyTheSessionItemHasTheSession(moved);
+    }
+
+    @Test
+    void byMonthMoveGivesTheSessionToTheSessionItemOnly() throws Exception {
+        BookingControllerViewScopeMonth page = new BookingControllerViewScopeMonth();
+        wire(page, PaymentMethod.Cash);
+        BillSession moved = move(page, booking(PaymentMethod.Cash, true));
+        assertEquals(2, moved.getBill().getBillItems().size());
+        assertOnlyTheSessionItemHasTheSession(moved);
+    }
+
+    /** The receipts repeat the number and the doctor for each item that has the session (#27548). */
+    private static void assertOnlyTheSessionItemHasTheSession(BillSession moved) {
+        for (BillItem bi : moved.getBill().getBillItems()) {
+            assertSame(bi == moved.getBillItem() ? moved : null, bi.getBillSession());
+        }
+    }
+
+    @Test
+    void byMonthPanelsReadTheMoveOfTheBooking() throws Exception {
+        String page = new String(java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(
+                "src/main/webapp/channel/manage_booking_by_month.xhtml")), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(page.contains("header=\"Rescheduled From\" class=\"w-100 mx-1\" rendered=\"#{bookingControllerViewScopeMonth.selectedBillSession.rescheduledFromBillSession ne null}\""));
+        assertTrue(page.contains("header=\"Rescheduled To\" class=\"w-100 mx-1\" rendered=\"#{bookingControllerViewScopeMonth.selectedBillSession.rescheduledToBillSession ne null}\""));
+        assertFalse(page.contains("selectedBillSession.referenceBillSession"));
     }
 
     @Test
