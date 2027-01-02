@@ -110,6 +110,12 @@ public class InwardFormController implements Serializable {
         m.put("pt", ComponentPresentationType.DataEntryForm);
         m.put("ret", false);
         availableTemplates = designComponentFacade.findByJpql(jpql, m);
+        // Restricted clinic forms (#27576) are not offered here
+        if (availableTemplates != null) {
+            availableTemplates = new ArrayList<>(availableTemplates);
+            availableTemplates.removeIf(d -> d.isRestricted()
+                    || (d.getParent() != null && d.getParent().isRestricted()));
+        }
     }
 
     private List<DesignComponent> listTemplateFields(DesignComponent template) {

@@ -364,11 +364,8 @@ public class PatientInvestigationController implements Serializable {
             return "";
         }
 
-        if (!configOptionApplicationController.getBooleanValueByKey("Allow a sample to be separated in any Status. ", true)) {
-            if (currentPatientSample.getSampleSent() || currentPatientSample.getOutsourced()) {
-                JsfUtil.addErrorMessage("This Sample Already Sent to Laboratory !. ");
-                return "";
-            }
+        if (!isSampleStatusValidForSeparation(currentPatientSample)) {
+            return "";
         }
 
         if (getPatientSampleComponents(currentPatientSample).size() == 1) {
@@ -379,6 +376,46 @@ public class PatientInvestigationController implements Serializable {
         selectedPatientSampleComponents = new ArrayList<>();
 
         return "/lab/sample_separate?faces-redirect=true";
+    }
+
+    /**
+     * Checks if the status of the sample permits separation, and shows the
+     * reason if it does not. Used when the separation page opens and again when
+     * the separation is saved, so that both steps apply the same rule.
+     */
+    private boolean isSampleStatusValidForSeparation(PatientSample sample) {
+        boolean restrictByStatus = !configOptionApplicationController.getBooleanValueByKey("Allow a sample to be separated in any Status. ", true);
+        if (!restrictByStatus) {
+            return true;
+        }
+
+        boolean barcodeGenerated = Boolean.TRUE.equals(sample.getBarcodeGenerated());
+        boolean collected = Boolean.TRUE.equals(sample.getSampleCollected());
+        boolean sent = Boolean.TRUE.equals(sample.getSampleSent());
+        boolean receivedAtLab = Boolean.TRUE.equals(sample.getSampleReceivedAtLab());
+        boolean outsourced = Boolean.TRUE.equals(sample.getOutsourced());
+
+        // Not collected, with or without a barcode. Old samples with no barcode
+        // and no collection value (null) are not blocked.
+        boolean markedNotCollected = Boolean.FALSE.equals(sample.getSampleCollected());
+        if (markedNotCollected || (barcodeGenerated && !collected)) {
+            JsfUtil.addErrorMessage("Sample has not been collected yet. Please collect the sample first.");
+            return false;
+        }
+
+        // Outsourced samples cannot be separated
+        if (outsourced) {
+            JsfUtil.addErrorMessage("This sample has been outsourced and cannot be separated.");
+            return false;
+        }
+
+        // Sent, but not received at the lab
+        if (sent && !receivedAtLab) {
+            JsfUtil.addErrorMessage("Sample has been sent but not yet received at the lab. Please receive the sample first.");
+            return false;
+        }
+
+        return true;
     }
 
     public String navigateToPrintBarcodeFromMenu() {
@@ -408,7 +445,14 @@ public class PatientInvestigationController implements Serializable {
             return "";
         }
 
-        currentPatientSample = selectedPatientSamples.get(0);
+        // Reload the sample, because another user can change its status (for
+        // example cancel the collection) while the separation page is open.
+        PatientSample latestPatientSample = patientSampleFacade.findWithoutCache(selectedPatientSamples.get(0).getId());
+        if (latestPatientSample == null) {
+            JsfUtil.addErrorMessage("Sample is Missing.");
+            return "";
+        }
+        currentPatientSample = latestPatientSample;
 
         if (currentPatientSample.getBill().isCancelled()) {
             JsfUtil.addErrorMessage("This Sample Bill is Already Canceled !.");
@@ -422,11 +466,8 @@ public class PatientInvestigationController implements Serializable {
             JsfUtil.addErrorMessage("Sample is Already Rejected !.");
             return "";
         }
-        if (!configOptionApplicationController.getBooleanValueByKey("Allow a sample to be separated in any Status. ", true)) {
-            if (currentPatientSample.getSampleSent() || currentPatientSample.getOutsourced()) {
-                JsfUtil.addErrorMessage("This Sample Already Sent to Laboratory !. ");
-                return "";
-            }
+        if (!isSampleStatusValidForSeparation(currentPatientSample)) {
+            return "";
         }
 
         Map<Long, PatientInvestigation> collectedPtixs = new HashMap<>();

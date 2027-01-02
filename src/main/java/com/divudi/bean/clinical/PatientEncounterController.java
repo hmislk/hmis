@@ -80,8 +80,11 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import javax.annotation.PostConstruct;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
@@ -1532,29 +1535,97 @@ public class PatientEncounterController implements Serializable {
             return;
         }
 
+        // Taken before the loop: profile rows of one item (e.g. morning and night) are all copied.
+        Set<Long> visitMedicineItemIds = activeVisitMedicineItemIds();
+        Set<String> skippedMedicines = new LinkedHashSet<>();
+        int addedCount = 0;
+
         for (ClinicalFindingValue cli : tmpCli) {
             if (cli == null) {
                 continue;
             }
-
-            cli.setEncounter(current);
-            cli.setClinicalFindingValueType(ClinicalFindingValueType.VisitMedicine);
-            if (cli.getPrescription().getId() == null) {
-                prescriptionFacade.create(cli.getPrescription());
-            } else {
-                prescriptionFacade.edit(cli.getPrescription());
+            Prescription profilePrescription = cli.getPrescription();
+            // A PatientMedicine row without a prescription returns a new, empty one.
+            if (profilePrescription == null
+                    || (profilePrescription.getId() == null && profilePrescription.getItem() == null)) {
+                continue;
             }
-            if (cli.getId() == null) {
-                clinicalFindingValueFacade.create(cli);
-            } else {
-                clinicalFindingValueFacade.edit(cli);
-            }
-            getEncounterFindingValues().add(cli);
-            encounterMedicines.add(cli);
 
+            Item item = profilePrescription.getItem();
+            if (item != null && item.getId() != null && visitMedicineItemIds.contains(item.getId())) {
+                skippedMedicines.add(item.getName());
+                continue;
+            }
+
+            Prescription copiedPrescription = copyPrescriptionForVisit(profilePrescription);
+            prescriptionFacade.create(copiedPrescription);
+
+            ClinicalFindingValue visitMedicine = new ClinicalFindingValue();
+            visitMedicine.setEncounter(current);
+            visitMedicine.setClinicalFindingValueType(ClinicalFindingValueType.VisitMedicine);
+            visitMedicine.setOrderNo(cli.getOrderNo());
+            visitMedicine.setPrescription(copiedPrescription);
+            clinicalFindingValueFacade.create(visitMedicine);
+
+            getEncounterFindingValues().add(visitMedicine);
+            encounterMedicines.add(visitMedicine);
+            addedCount++;
+        }
+        if (!skippedMedicines.isEmpty()) {
+            String skipped = String.join(", ", skippedMedicines);
+            if (addedCount == 0) {
+                JsfUtil.addWarningMessage("Nothing was added. Already in this visit: " + skipped);
+            } else {
+                JsfUtil.addWarningMessage("Already in this visit, so not added again: " + skipped);
+            }
+        }
+        if (addedCount == 0) {
+            return;
         }
         refreshIssuableSuggestions();
         updateOrGeneratePrescription();
+    }
+
+    private Set<Long> activeVisitMedicineItemIds() {
+        Set<Long> itemIds = new HashSet<>();
+        for (ClinicalFindingValue cfv : getEncounterFindingValues()) {
+            if (cfv == null || cfv.isRetired()
+                    || cfv.getClinicalFindingValueType() != ClinicalFindingValueType.VisitMedicine
+                    || cfv.getPrescription() == null) {
+                continue;
+            }
+            Item item = cfv.getPrescription().getItem();
+            if (item != null && item.getId() != null) {
+                itemIds.add(item.getId());
+            }
+        }
+        return itemIds;
+    }
+
+    private Prescription copyPrescriptionForVisit(Prescription source) {
+        Prescription copy = new Prescription();
+        if (source == null) {
+            return copy;
+        }
+        copy.setItem(source.getItem());
+        copy.setCategory(source.getCategory());
+        copy.setDose(source.getDose());
+        copy.setDoseUnit(source.getDoseUnit());
+        copy.setFrequencyUnit(source.getFrequencyUnit());
+        copy.setDuration(source.getDuration());
+        copy.setDurationUnit(source.getDurationUnit());
+        copy.setIssue(source.getIssue());
+        copy.setIssueUnit(source.getIssueUnit());
+        copy.setIndoor(source.isIndoor());
+        copy.setOrderNo(source.getOrderNo());
+        copy.setComment(source.getComment());
+        copy.setRoute(source.getRoute());
+        copy.setPriority(source.getPriority());
+        copy.setPrn(source.isPrn());
+        copy.setPrnIndication(source.getPrnIndication());
+        copy.setPrescribedFrom(source.getPrescribedFrom());
+        copy.setPrescribedTo(source.getPrescribedTo());
+        return copy;
     }
 
     /**
@@ -2585,7 +2656,7 @@ public class PatientEncounterController implements Serializable {
         updateOrGeneratePrescription();
     }
 
-    private void updateOrGeneratePrescription() {
+    void updateOrGeneratePrescription() {
         if (userDocumentTemplates == null) {
             return;
         }
@@ -2758,6 +2829,7 @@ public class PatientEncounterController implements Serializable {
         removeCfv();
         encounterMedicines = fillEncounterMedicines(current);
         refreshIssuableSuggestions();
+        updateOrGeneratePrescription();
     }
 
     public void removeEncounterDiagnosticImage() {

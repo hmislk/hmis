@@ -157,7 +157,7 @@
                                                 value="Settle" 
                                                 ajax="true"
                                                 action="#{onlineBookingAgentController.createPaymentForHospital()}"
-                                                update="onlineBookings printPaidBill"
+                                                update="onlineBookings printPaidBill :growl"
                                                 class="ui-button-success" icon="fas fa-cogs">
                                             </p:commandButton>
                                         </h:panelGroup>
@@ -207,7 +207,7 @@
                             </f:facet>
 
                             <h:panelGroup id="dialogContentForPayment">
-                                <p:dataTable value="#{onlineBookingAgentController.paidToHospitalList}" 
+                                <p:dataTable styleClass="p-datatable-sm" value="#{onlineBookingAgentController.paidToHospitalList}" 
                                              var="ob" 
                                              scrollable="true"
                                              selection="false" 
@@ -253,7 +253,7 @@
 
 
 
-                        <p:dataTable value="#{onlineBookingAgentController.onlineBookingList}" var="ob"
+                        <p:dataTable styleClass="p-datatable-sm" value="#{onlineBookingAgentController.onlineBookingList}" var="ob"
                                      paginator="true" rows="10"
                                      id="onlineBookings"
                                      selection="#{onlineBookingAgentController.paidToHospitalList}"

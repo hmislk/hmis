@@ -255,7 +255,7 @@
                                                             <p:ajax process="@this" ></p:ajax>
                                                         </p:selectOneMenu>
 
-                                                        <p:calendar value="#{financialTransactionController.currentPayment.chequeDate}" pattern="#{sessionController.applicationPreference.longDateFormat}" id="ChequeDate">                            
+                                                        <p:calendar value="#{financialTransactionController.currentPayment.chequeDate}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}" id="ChequeDate">                            
                                                             <p:ajax process="@this" ></p:ajax>
                                                         </p:calendar>
 
@@ -288,7 +288,7 @@
                                                 icon="fa fa-plus"
                                                 class="ui-button-success"
                                                 process="btnAdd cmdPayment paymentDetails"
-                                                update="tblPayments totals cmdPayment paymentDetails tblShiftEndPayments"
+                                                update="tblPayments totals cmdPayment paymentDetails tblShiftEndPayments :growl"
                                                 action="#{financialTransactionController.addPaymentToShiftEndFundBill()}" >
                                             </p:commandButton>
                                         </div>

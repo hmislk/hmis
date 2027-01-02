@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml"
+<html xmlns:pt="http://xmlns.jcp.org/jsf/passthrough" xmlns="http://www.w3.org/1999/xhtml"
       xmlns:cc="http://xmlns.jcp.org/jsf/composite"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
@@ -15,7 +15,7 @@
     <cc:implementation>
 
         <h:panelGroup rendered="#{cc.attrs.patient ne null}">
-            <h:form>
+            <h:form pt:autocomplete="off">
 
                 <p:panel class="m-2 p-2">
                     <f:facet name="header">
@@ -72,21 +72,21 @@
                             </div>
                             <div class="col-md-6">
                                 <p:outputLabel value="Date of Birth:"  class="form-label" />
-                                <p:datePicker value="#{cc.attrs.patient.person.dob}" id="calNewPtDob"
+                                <p:datePicker value="#{cc.attrs.patient.person.dob}" showOnFocus="false" showIcon="true" inputStyleClass="hmis-dob-input" id="calNewPtDob"
                                               pattern="#{sessionController.applicationPreference.longDateFormat}" style="border: none; padding: 0px;" yearNavigator="true"
-                                              maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control" >
-                                    <p:ajax event="dateSelect" process="calNewPtDob" update="year month day"/>
+                                              maxdate="#{sessionController.currentDate}" inputStyle="width:100%;" class="form-control d-flex" >
+                                    <p:ajax event="change" process="calNewPtDob" update="year month day :growl"/>
                                 </p:datePicker>
                             </div>
                         </div>
                         <div class="row form-group">
                             <div class="col-md-3">
                                 <p:outputLabel value="Phone:"  class="form-label" />
-                                <p:inputText value="#{cc.attrs.patient.person.phone}" class="form-control" />
+                                <p:inputText value="#{cc.attrs.patient.phoneNumberStringTransient}" class="form-control" />
                             </div>
                             <div class="col-md-3">
                                 <p:outputLabel value="Mobile:"  class="form-label" />
-                                <p:inputText value="#{cc.attrs.patient.person.mobile}" class="form-control" />
+                                <p:inputText value="#{cc.attrs.patient.mobileNumberStringTransient}" class="form-control" />
                             </div>
                             <div class="col-md-3">
                                 <p:outputLabel value="Email:"  class="form-label" />

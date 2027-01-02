@@ -1,0 +1,215 @@
+{
+ "analyzerType": "SwelabLumi",
+ "title": "Swelab Lumi, immunoassay",
+ "protocol": "hl7",
+ "specification": {
+  "middleware": [
+   "SwelabLumi"
+  ],
+  "source": [
+   "SwelabLumi (public repository)"
+  ],
+  "why": "It is the only program for this analyzer. It reads the sample number and the results of each segment, and it answers each segment with one ACK byte."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5008,
+  "session": "keep",
+  "encoding": "latin-1"
+ },
+ "hl7": {
+  "answer": "ack-bytes",
+  "answerSeconds": 10
+ },
+ "fields": {
+  "results": {
+   "sampleId": "OBR-3",
+   "code": "OBX-3.2",
+   "value": "OBX-5",
+   "unit": "OBX-6"
+  },
+  "orders": {
+   "sampleId": "OBR-3",
+   "code": "OBR-4.2"
+  },
+  "query": {
+   "sampleId": "QRD-8"
+  }
+ },
+ "orderAnswer": {
+  "MSH-9.1": [
+   "ORR"
+  ]
+ },
+ "tests": [
+  {
+   "code": "TSH",
+   "id": "1001",
+   "unit": "uIU/mL",
+   "value": "2.35"
+  },
+  {
+   "code": "FT4",
+   "id": "1002",
+   "unit": "ng/dL",
+   "value": "1.12"
+  }
+ ],
+ "defaults": {
+  "valueType": "NM",
+  "flag": "N"
+ },
+ "messages": {
+  "results": [
+   "MSH|^~\\&|SwelabLumi|MWSIM|||{{now}}||ORU^R01|{{controlId}}|P|2.3.1",
+   "PID|1||MWSIM-1||MWSIM^Patient",
+   "OBR|1||{{sampleId}}|00001^Immunoassay^99MRC|||{{now}}",
+   {
+    "each": [
+     "OBX|{{n}}|{{valueType}}|{{id}}^{{code}}^99MRC||{{value}}|{{unit}}||{{flag}}|||F"
+    ]
+   }
+  ],
+  "short-results": [
+   "MSH|^~\\&|SwelabLumi|MWSIM|||{{now}}||ORU^R01|{{controlId}}|P|2.3.1",
+   "PID|1||MWSIM-1||MWSIM^Patient",
+   "OBR|1||{{sampleId}}|00001^Immunoassay^99MRC|||{{now}}",
+   {
+    "each": [
+     "OBX|{{n}}|{{valueType}}|{{id}}^{{code}}^99MRC||{{value}}"
+    ]
+   }
+  ]
+ },
+ "peer": {},
+ "cases": {
+  "normal": {
+   "title": "Two results for one sample",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ],
+   "expect": [
+    "accepted"
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ],
+   "expect": [
+    "accepted"
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "TSH",
+       "value": "2.35"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "TSH",
+       "value": "2.61"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "accepted"
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ],
+   "expect": [
+    "accepted"
+   ],
+   "note": "Known behaviour of SwelabLumi, see its source."
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL"
+    }
+   ],
+   "expect": [
+    "accepted"
+   ],
+   "note": "Known behaviour of SwelabLumi, see its source."
+  },
+  "calibrator": {
+   "notPossible": "We have no manual and no sample message that shows a calibrator of this analyzer, and the parser reads no field that marks one."
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "TSH",
+       "value": "<0.01",
+       "valueType": "ST",
+       "flag": "L"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "accepted"
+   ]
+  },
+  "order-request": {
+   "notPossible": "The middleware reads no query from an HL7 message and sends no orders, so the analyzer cannot get orders from it."
+  },
+  "error": {
+   "title": "Result segments that are too short",
+   "steps": [
+    {
+     "message": "short-results"
+    }
+   ],
+   "expect": [
+    "accepted"
+   ],
+   "note": "Known behaviour of SwelabLumi, see its source."
+  }
+ },
+ "notes": [
+  "This profile is made from the program SwelabLumi.",
+  "The program does not send an HL7 answer message. It sends one ACK byte (0x06) for each CR that it reads. A message in an MLLP frame has one CR for each segment and one CR after the end byte, so the analyzer waits for that number of ACK bytes. A case passes when all of them arrive.",
+  "The sample number is field OBR-3. The test code is component 2 of field OBX-3. The unit is field OBX-6 and must not be empty.",
+  "The program reads each OBX segment alone. The time of a result is not read."
+ ],
+ "notVerified": [
+  "The real names of the tests in the analyzer. TSH and FT4 are only examples.",
+  "The message of the real analyzer, and whether it uses an MLLP frame. The program accepts a message with or with no frame. The layout follows the parser and the form of other HL7 analyzers.",
+  "Whether the real analyzer sends ENQ before a message. The program answers ENQ with ACK, but this profile sends no ENQ.",
+  "How the analyzer marks a control. The program reads no field for this.",
+  "The port. It is a setting of the middleware. 5008 is only our example."
+ ]
+}

@@ -1,0 +1,40 @@
+{
+  "version": "v2.56.0",
+  "description": "Create the DESIGNCOMPONENTDEPARTMENT and PATIENTFORMENTRYHISTORY tables and add the clinic form columns to DESIGNCOMPONENT, PATIENTFORMENTRY and CAPTURECOMPONENT",
+  "githubIssue": "27576",
+  "author": "Dr M H B Ariyaratne",
+  "date": "2027-01-01",
+  "requiresDowntime": false,
+  "estimatedDurationMinutes": 1,
+  "affectedTables": [
+    "designcomponentdepartment",
+    "patientformentryhistory",
+    "designcomponent",
+    "patientformentry",
+    "capturecomponent"
+  ],
+  "affectedModules": [
+    "EMR",
+    "Clinical Forms"
+  ],
+  "preRequisites": [
+    "Idempotent; changes no data. A table or column that already exists is left as it is.",
+    "Run before deploying the build that maps the new entities and columns.",
+    "Admin > Missing Database Fields can also add the columns; it can run before or after this migration."
+  ],
+  "migrationSteps": [
+    {
+      "description": "Create DESIGNCOMPONENTDEPARTMENT with an index on the form"
+    },
+    {
+      "description": "Create PATIENTFORMENTRYHISTORY with an index on the entry"
+    },
+    {
+      "description": "Add 9 columns to DESIGNCOMPONENT, 7 to PATIENTFORMENTRY and 12 to CAPTURECOMPONENT, each only when missing"
+    }
+  ],
+  "rollbackNotes": [
+    "rollback.sql drops both tables and deletes the clinic form save history.",
+    "rollback.sql does not drop the added columns: they are nullable and an older build ignores them."
+  ]
+}

@@ -29,6 +29,7 @@ import com.divudi.core.entity.lab.Investigation;
 import com.divudi.core.entity.lab.InvestigationItem;
 import com.divudi.core.entity.lab.IxCal;
 import com.divudi.core.entity.lab.PatientInvestigation;
+import com.divudi.core.data.lab.PendingReportNote;
 import com.divudi.core.entity.lab.PatientReport;
 import com.divudi.core.entity.lab.PatientReportItemValue;
 import com.divudi.core.entity.lab.TestFlag;
@@ -41,6 +42,7 @@ import com.divudi.core.facade.PatientReportItemValueFacade;
 import com.divudi.core.facade.SmsFacade;
 import com.divudi.core.facade.TestFlagFacade;
 import com.divudi.core.util.JsfUtil;
+import com.divudi.core.util.OrganismNameFormatter;
 import com.divudi.core.data.ReportType;
 import com.divudi.core.data.UploadType;
 import com.divudi.core.data.lab.PatientInvestigationStatus;
@@ -174,6 +176,8 @@ public class PatientReportController implements Serializable {
     //Class Variables
     String selectText = "";
     private String groupName;
+    // Length of the PatientReportGroup.groupName column
+    private static final int ORGANISM_NAME_MAX_LENGTH = 255;
     private PatientReportGroup organismToRename;
     private String organismNewName;
     /**
@@ -182,6 +186,11 @@ public class PatientReportController implements Serializable {
     private String organismDuplicateMessage;
     private PatientInvestigation currentPtIx;
     private PatientReport currentPatientReport;
+    /**
+     * Texts of the pending approval note for the report link and customer view
+     * pages. Set only when the report of that page is not approved.
+     */
+    private PendingReportNote pendingReportNote;
     /**
      * Report whose values {@link #loadedValues} holds.
      */
@@ -441,6 +450,9 @@ public class PatientReportController implements Serializable {
 
     public void preparePatientReportByIdForRequests() {
         currentPatientReport = null;
+        currentPtIx = null;
+        pendingReportNote = null;
+        rememberLoadedValues();
         if (encryptedPatientReportId == null) {
             return;
         }
@@ -457,7 +469,15 @@ public class PatientReportController implements Serializable {
             if (new Date().getTime() > decoded[1]) {
                 return; // link expired
             }
-            currentPatientReport = getFacade().find(decoded[0]);
+            PatientReport report = getFacade().find(decoded[0]);
+            if (report == null) {
+                return;
+            }
+            if (!Boolean.TRUE.equals(report.getApproved())) {
+                pendingReportNote = new PendingReportNote(report);
+                return;
+            }
+            currentPatientReport = report;
             rememberLoadedValues();
         }
         // Legacy jasypt-encrypted links (fixed key, issue #19863) are no longer
@@ -479,6 +499,29 @@ public class PatientReportController implements Serializable {
         // it is no longer accepted.
         preparePatientReportByIdForRequests();
         setShowBackground(true);
+    }
+
+    /**
+     * Keeps the current report for a customer view page only while it is
+     * approved. If it is not, the page gets the pending approval note.
+     */
+    public void prepareReportForCustomerView() {
+        if (currentPatientReport == null) {
+            return;
+        }
+        pendingReportNote = null;
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                && isPatientReportApprovedInDatabase(currentPatientReport)) {
+            return;
+        }
+        pendingReportNote = new PendingReportNote(currentPatientReport);
+        currentPatientReport = null;
+        currentPtIx = null;
+        rememberLoadedValues();
+    }
+
+    public PendingReportNote getPendingReportNote() {
+        return pendingReportNote;
     }
 
     private String reportLinkToken(PatientReport r) {
@@ -2205,7 +2248,10 @@ public class PatientReportController implements Serializable {
         }
         // Results are matched to organisms by name, so two organisms in one
         // report must not share a name.
-        String newName = groupName.trim();
+        String newName = OrganismNameFormatter.toStored(groupName);
+        if (refuseInvalidOrganismName(newName)) {
+            return;
+        }
         if (refuseDuplicateOrganismName(newName, null)) {
             return;
         }
@@ -2257,7 +2303,8 @@ public class PatientReportController implements Serializable {
 
         // Save the report so its cached lists no longer hold the deleted rows.
         savePatientReport();
-        JsfUtil.addSuccessMessage("Organism removed" + (removedName == null ? "" : ": " + removedName));
+        JsfUtil.addSuccessMessage("Organism removed"
+                + (removedName == null ? "" : ": " + OrganismNameFormatter.toPlainText(removedName)));
     }
 
     /**
@@ -2265,7 +2312,7 @@ public class PatientReportController implements Serializable {
      */
     public void prepareRenamePatientReportGroupForMicrobiology(PatientReportGroup group) {
         organismToRename = group;
-        organismNewName = group == null ? null : group.getGroupName();
+        organismNewName = group == null ? null : OrganismNameFormatter.toEditor(group.getGroupName());
     }
 
     /**
@@ -2282,17 +2329,19 @@ public class PatientReportController implements Serializable {
             JsfUtil.addErrorMessage("No organism selected");
             return;
         }
-        if (Boolean.TRUE.equals(currentPatientReport.getApproved())) {
+        // Also read the saved state: another user may have approved the report
+        // while this dialog was open.
+        if (Boolean.TRUE.equals(currentPatientReport.getApproved())
+                || isPatientReportApprovedInDatabase(currentPatientReport)) {
             JsfUtil.addErrorMessage("Cannot rename an organism in an approved report");
             return;
         }
-        String newName = organismNewName == null ? "" : organismNewName.trim();
-        if (newName.isEmpty()) {
-            JsfUtil.addErrorMessage("Enter an Organism Name");
+        String newName = OrganismNameFormatter.toStored(organismNewName);
+        if (refuseInvalidOrganismName(newName)) {
             return;
         }
         String oldName = organismToRename.getGroupName();
-        if (newName.equals(oldName)) {
+        if (newName.equals(OrganismNameFormatter.toStored(oldName))) {
             organismToRename = null;
             organismNewName = null;
             org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
@@ -2311,16 +2360,51 @@ public class PatientReportController implements Serializable {
         organismToRename = null;
         organismNewName = null;
         org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismRenamed", true);
-        JsfUtil.addSuccessMessage("Organism renamed to " + newName);
+        JsfUtil.addSuccessMessage("Organism renamed to " + OrganismNameFormatter.toPlainText(newName));
+    }
+
+    /**
+     * Refuses an empty organism name, and one that is too long for its column
+     * (the format tags count too).
+     *
+     * @param newName the name to check, as it is saved
+     * @return true when the name cannot be used
+     */
+    private boolean refuseInvalidOrganismName(String newName) {
+        if (OrganismNameFormatter.toPlainText(newName).isEmpty()) {
+            JsfUtil.addErrorMessage("Enter an Organism Name");
+            return true;
+        }
+        if (newName.length() > ORGANISM_NAME_MAX_LENGTH) {
+            JsfUtil.addErrorMessage("The Organism Name is too long. Enter a shorter name.");
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * The organism name for display with escape="false": text, bold, italic and
+     * underline only.
+     */
+    public String organismNameHtml(String name) {
+        return OrganismNameFormatter.toHtml(name);
+    }
+
+    /**
+     * A name without any formatting is bold as a whole, as it always was. When
+     * staff formatted the name, only the words they made bold are bold.
+     */
+    public String organismNameFontWeight(String name) {
+        return OrganismNameFormatter.isFormatted(name) ? "normal" : "bold";
     }
 
     /**
      * Refuses an organism name that another organism of the current report
-     * already has (spaces around the name and letter case are ignored). On a
+     * already has (spaces around the name, letter case and format are ignored). On a
      * refusal it sets the dialog message and the "organismDuplicate" callback
      * parameter, so the page shows the error in the middle of the screen.
      *
-     * @param newName the trimmed name to check
+     * @param newName the name to check, as it is saved
      * @param exclude the organism being renamed, or null when adding
      * @return true when the name is already used
      */
@@ -2329,6 +2413,7 @@ public class PatientReportController implements Serializable {
         if (currentPatientReport == null || currentPatientReport.getPatientReportGroups() == null) {
             return false;
         }
+        String newPlainName = OrganismNameFormatter.toPlainText(newName);
         Long excludeId = exclude == null ? null : exclude.getId();
         for (PatientReportGroup g : currentPatientReport.getPatientReportGroups()) {
             if (g == null) {
@@ -2336,8 +2421,8 @@ public class PatientReportController implements Serializable {
             }
             boolean sameGroup = exclude != null
                     && (g == exclude || (excludeId != null && excludeId.equals(g.getId())));
-            if (!sameGroup && g.getGroupName() != null && g.getGroupName().trim().equalsIgnoreCase(newName)) {
-                organismDuplicateMessage = "An organism named '" + g.getGroupName().trim()
+            if (!sameGroup && g.getGroupName() != null && OrganismNameFormatter.toPlainText(g.getGroupName()).equalsIgnoreCase(newPlainName)) {
+                organismDuplicateMessage = "An organism named '" + OrganismNameFormatter.toPlainText(g.getGroupName())
                         + "' is already added to this report. Enter a different Organism Name.";
                 org.primefaces.PrimeFaces.current().ajax().addCallbackParam("organismDuplicate", true);
                 return true;
@@ -2381,19 +2466,33 @@ public class PatientReportController implements Serializable {
     }
 
     /**
-     * Server-side privilege gate for approving reports of bypass-sample tests.
-     * Returns true when the report may be approved by the current user.
+     * True when the report's test is marked "bypass sample workflow" (for
+     * example a glucometer test). Only these reports may open on
+     * lab/patient_report_without_sample_sending_process.xhtml.
      */
-    private boolean bypassSampleApprovalAllowed(PatientReport report) {
-        if (report == null || report.getPatientInvestigation() == null
-                || report.getPatientInvestigation().getInvestigation() == null) {
+    public boolean isBypassSampleWorkflowReport(PatientReport pr) {
+        if (pr == null || pr.getPatientInvestigation() == null
+                || pr.getPatientInvestigation().getInvestigation() == null) {
+            return false;
+        }
+        return pr.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow();
+    }
+
+    public boolean isCurrentReportBypassSampleWorkflow() {
+        return isBypassSampleWorkflowReport(currentPatientReport);
+    }
+
+    /**
+     * Server-side approval privilege check, also used by the Approve button of
+     * the bypass page. A bypass-sample-workflow test needs LabAutherizing or
+     * LabApproveBypassSampleTests; every other test needs LabAutherizing.
+     */
+    public boolean hasApprovalPrivilegeFor(PatientReport pr) {
+        if (webUserController.hasPrivilege("LabAutherizing")) {
             return true;
         }
-        if (!report.getPatientInvestigation().getInvestigation().isBypassSampleWorkflow()) {
-            return true;
-        }
-        return webUserController.hasPrivilege("LabAutherizing")
-                || webUserController.hasPrivilege("LabApproveBypassSampleTests");
+        return isBypassSampleWorkflowReport(pr)
+                && webUserController.hasPrivilege("LabApproveBypassSampleTests");
     }
 
     public void approvePatientReport() {
@@ -2402,8 +2501,8 @@ public class PatientReportController implements Serializable {
             return;
         }
 
-        if (!bypassSampleApprovalAllowed(currentPatientReport)) {
-            JsfUtil.addErrorMessage("You do not have the privilege to approve this report");
+        if (!hasApprovalPrivilegeFor(currentPatientReport)) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
 
@@ -2583,6 +2682,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to approve this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {
@@ -2832,6 +2935,10 @@ public class PatientReportController implements Serializable {
         Date startTime = new Date();
         if (currentPatientReport == null) {
             JsfUtil.addErrorMessage("Nothing to approve");
+            return;
+        }
+        if (!webUserController.hasPrivilege("LabDeAutherizing")) {
+            JsfUtil.addErrorMessage("You do not have the privilege to reverse the approval of this report.");
             return;
         }
         if (currentPatientReport.getDataEntered() == false) {

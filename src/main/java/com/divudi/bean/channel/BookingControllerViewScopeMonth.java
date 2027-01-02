@@ -325,6 +325,11 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     private PaymentMethodData paymentMethodData;
     private AppointmentActivity appointmentActivity;
     private String quickSearchPhoneNumber;
+    // The unsaved patient that a quick search left with nobody or several found.
+    // New gives the search number only to this patient.
+    private transient Patient quickSearchNumberPatient;
+    // False for a number typed after the last search: New always uses that one.
+    private boolean quickSearchNumberFromSearch;
 
     private ScheduleModel eventModel;
     boolean patientDetailsEditable;
@@ -548,6 +553,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         newBillSession.setSessionDate(getSelectedSessionInstanceForRechedule().getSessionDate());
         newBillSession.setSessionTime(getSelectedSessionInstanceForRechedule().getSessionTime());
         newBillSession.setStaff(getSelectedSessionInstanceForRechedule().getStaff());
+        ChannelRescheduleRules.useServiceSessionOf(newBillSession, getSelectedSessionInstanceForRechedule());
         newBillSession.setSerialNo(0);
 
         newBillSession.setPaidBillSession(bs.getPaidBillSession());
@@ -3181,12 +3187,10 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 break; // No need to continue checking if alreadyExists is true
             }
 
-            for (BillItem bi : bs.getBill().getBillItems()) {
-                if (bi != null && bi.getBillSession() != null && serealNo == bi.getBillSession().getSerialNo()) {
-                    alreadyExists = true;
-                    JsfUtil.addErrorMessage("This Number Is Already Exist");
-                    break; // No need to continue checking if alreadyExists is true
-                }
+            // the number of this row, not of the bill item: a moved booking has its item in another session (#27095)
+            if (serealNo == bs.getSerialNo()) {
+                JsfUtil.addErrorMessage("This Number Is Already Exist");
+                return true;
             }
         }
 
@@ -3229,25 +3233,15 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
     }
 
     public boolean billSessionErrorPresent() {
-        boolean flag = false;
         if (billSessions != null && getSelectedBillSession() != null) {
             for (BillSession bs : billSessions) {
-                if (!bs.equals(selectedBillSession)) {
-                    List<BillItem> billItems = bs.getBill().getBillItems();
-                    if (billItems != null) {
-                        for (BillItem bi : billItems) {
-                            BillSession selectedBillSession = bi.getBillSession();
-                            if (selectedBillSession != null && serealNo == selectedBillSession.getSerialNo()) {
-                                JsfUtil.addErrorMessage("This Number Is Already Exist");
-                                flag = true;
-                                break; // No need to continue checking if flag is already true
-                            }
-                        }
-                    }
+                if (!bs.equals(selectedBillSession) && serealNo == bs.getSerialNo()) {
+                    JsfUtil.addErrorMessage("This Number Is Already Exist");
+                    return true;
                 }
             }
         }
-        return flag;
+        return false;
     }
 
     public double getAbsentCount() {
@@ -5642,6 +5636,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
                 case Cheque:
                     p.setChequeDate(paymentMethodData.getCheque().getDate());
                     p.setChequeRefNo(paymentMethodData.getCheque().getNo());
+                    p.setBank(paymentMethodData.getCheque().getInstitution());
                     break;
                 case Cash:
                     break;
@@ -8355,6 +8350,7 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
         setPatient(patient);
         setPatientDetailsEditable(false);
         quickSearchPatientList = null;
+        quickSearchPhoneNumber = null;
     }
 
     /**
@@ -8424,6 +8420,9 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 
 //    @Override
     public void setQuickSearchPhoneNumber(String quickSearchPhoneNumber) {
+        if (!java.util.Objects.equals(this.quickSearchPhoneNumber, quickSearchPhoneNumber)) {
+            quickSearchNumberFromSearch = false;
+        }
         this.quickSearchPhoneNumber = quickSearchPhoneNumber;
     }
 
@@ -8443,6 +8442,8 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             setPatientDetailsEditable(true);
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
             return;
         } else if (quickSearchPatientList.isEmpty()) {
             JsfUtil.addErrorMessage("No Patient found !");
@@ -8450,15 +8451,20 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
             getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
             setPatientDetailsEditable(true);
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
             return;
         } else if (quickSearchPatientList.size() == 1) {
             patientSearched = quickSearchPatientList.get(0);
             setPatient(patientSearched);
             setPatientDetailsEditable(false);
             quickSearchPatientList = null;
+            quickSearchPhoneNumber = null;
         } else {
             setPatient(null);
             patientSearched = null;
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
             setPatientDetailsEditable(false);
             JsfUtil.addErrorMessage("Pleace Select Patient");
         }
@@ -8467,11 +8473,17 @@ public class BookingControllerViewScopeMonth implements Serializable, Controller
 //    @Override
     public void quickSearchNewPatient() {
         quickSearchPatientList = null;
+        Patient before = getPatient();
+        if (quickSearchNumberFromSearch && (before != quickSearchNumberPatient || before.getId() != null)) {
+            quickSearchPhoneNumber = null;
+        }
         setPatient(new Patient());
         setPatientDetailsEditable(true);
         if (quickSearchPhoneNumber != null) {
             getPatient().setPhoneNumberStringTransient(quickSearchPhoneNumber);
             getPatient().setMobileNumberStringTransient(quickSearchPhoneNumber);
+            quickSearchNumberPatient = getPatient();
+            quickSearchNumberFromSearch = true;
         }
     }
 

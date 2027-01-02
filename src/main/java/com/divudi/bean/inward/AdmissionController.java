@@ -1075,6 +1075,8 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         // An unsaved allergy left from the previous patient must not be saved for the baby.
         patientAllergies = null;
         currentPatientAllergy = null;
+        encounterCreditCompanies = new ArrayList<>();
+        encounterCreditCompany = new EncounterCreditCompany();
         yearMonthDay = null;
         getPatient();
         // A baby registered from the mother's admission profile is a newborn. The
@@ -1141,6 +1143,28 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         bhtText = "";
         printPreview = false;
         return navigateToAdmissionProfilePage();
+    }
+
+    public String navigateToNewBabyAdmission() {
+        if (parentAdmission == null) {
+            JsfUtil.addErrorMessage("Select a saved admission before adding a baby admission.");
+            return "";
+        }
+        current = parentAdmission;
+        appointmentBill = null;
+        currentReservation = null;
+        patientForiegner = false;
+        bhtText = "";
+        String outcome = navigateToAddBabyAdmission();
+        if (outcome == null || outcome.isEmpty()) {
+            Admission refreshedParent = getEjbFacade().findWithoutCache(parentAdmission.getId());
+            if (refreshedParent != null) {
+                parentAdmission = refreshedParent;
+            }
+            FacesContext.getCurrentInstance().getExternalContext().getFlash().setKeepMessages(true);
+            return navigateCancelBabyAdmission();
+        }
+        return outcome;
     }
 
 //    // Services & Items Submenu Methods
@@ -2089,23 +2113,18 @@ public class AdmissionController implements Serializable, ControllerWithPatient 
         bhtNumberCalculation();
     }
 
-    public String toAdmitAMember() {
-        patientRoom = null;
-        appointmentBill = null;
-        currentReservation = null;
-        items = null;
-        bhtText = "";
-        ageText = null;
-        patientList = null;
+    /** The Admit button of a family member: a new admission with that member as the patient. */
+    public String toAdmitAMember(Patient member) {
+        if (member == null) {
+            JsfUtil.addErrorMessage("No patient selected");
+            return "";
+        }
+        prepereToAdmitNewPatient();
         patientTabId = "tabSearchPt";
         patientSearchTab = 1;
-        selectText = "";
-        selectedItems = null;
-        patient = null;
-        yearMonthDay = null;
-        printPreview = false;
-        showActiveAdmissionWarning = false;
-        bhtNumberCalculation();
+        getCurrent();
+        setPatient(member);
+        setPatientDetailsEditable(member.getId() == null);
         return "/inward/inward_admission";
     }
 

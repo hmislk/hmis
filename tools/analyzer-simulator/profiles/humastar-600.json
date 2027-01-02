@@ -1,0 +1,234 @@
+{
+ "analyzerType": "HumaStar600",
+ "title": "HUMAN HumaStar 600, clinical chemistry (serial port)",
+ "protocol": "astm",
+ "specification": {
+  "middleware": [
+   "HumaStar600"
+  ],
+  "source": [
+   "HumaStar600 (public repository)"
+  ],
+  "why": "It is the only program for this analyzer. It reads the records of each message after the EOT byte."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5009,
+  "session": "keep",
+  "encoding": "latin-1"
+ },
+ "astm": {
+  "recordsPerFrame": "one",
+  "link": "stream",
+  "frameText": 240
+ },
+ "fields": {
+  "results": {
+   "sampleId": "O-3.1",
+   "code": "R-3.4",
+   "value": "R-4",
+   "unit": "R-5",
+   "time": "R-13"
+  },
+  "orders": {
+   "sampleId": "O-3.1",
+   "code": "O-5.4"
+  },
+  "query": {
+   "sampleId": "Q-3.2"
+  }
+ },
+ "orderAnswer": {
+  "L-3": [
+   "",
+   "N",
+   "F",
+   "I"
+  ]
+ },
+ "tests": [
+  {
+   "code": "GLU",
+   "unit": "mg/dL",
+   "value": "98.4"
+  },
+  {
+   "code": "CREA",
+   "unit": "mg/dL",
+   "value": "1.02"
+  }
+ ],
+ "testList": {
+  "item": "^^^{{code}}",
+  "join": "\\"
+ },
+ "defaults": {
+  "flag": "N"
+ },
+ "messages": {
+  "results": [
+   "H|\\^&|||HumaStar600^MWSIM^1.0|||||||P|1|{{now}}",
+   "P|1|MWSIM-1|||MWSIM^Patient|||U",
+   "O|1|{{sampleId}}||<<tests>>|R",
+   {
+    "each": [
+     "R|{{n}}|^^^{{code}}|{{value}}|{{unit}}||{{flag}}||F||||{{now}}"
+    ]
+   },
+   "L|1|N"
+  ],
+  "short-results": [
+   "H|\\^&|||HumaStar600^MWSIM^1.0|||||||P|1|{{now}}",
+   "P|1|MWSIM-1|||MWSIM^Patient|||U",
+   "O|1|{{sampleId}}||<<tests>>|R",
+   {
+    "each": [
+     "R|{{n}}|^^^{{code}}|{{value}}"
+    ]
+   },
+   "L|1|N"
+  ]
+ },
+ "peer": {
+  "orders": [
+   "H|\\^&|||1^LIS host^1.0|||||||P",
+   "L|1|N"
+  ],
+  "noOrders": [
+   "H|\\^&|||1^LIS host^1.0|||||||P",
+   "L|1|I"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "Two results for one sample",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "GLU",
+       "value": "98.4"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "GLU",
+       "value": "101.2"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ],
+   "note": "Known behaviour of HumaStar600, see its source.",
+   "expect": [
+    "sent"
+   ]
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL"
+    }
+   ],
+   "note": "Known behaviour of HumaStar600, see its source.",
+   "expect": [
+    "sent"
+   ]
+  },
+  "calibrator": {
+   "notPossible": "We have no manual and no sample message that shows a calibrator of this analyzer, and the parser reads no field that marks one."
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "GLU",
+       "value": ">600",
+       "flag": "H"
+      }
+     ]
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "order-request": {
+   "notPossible": "The middleware sends nothing back to the analyzer, so the analyzer cannot get orders from it."
+  },
+  "error": {
+   "title": "Result records that are too short",
+   "steps": [
+    {
+     "message": "short-results"
+    }
+   ],
+   "expect": [
+    "sent"
+   ],
+   "note": "Known behaviour of HumaStar600, see its source."
+  }
+ },
+ "notes": [
+  "This profile is made from the program HumaStar600.",
+  "The real analyzer uses a serial port. This profile sends the same bytes on TCP. The settings of the port that the program uses are 38400 baud, 8 data bits, odd parity and 1 stop bit.",
+  "The program sends no answer, not even ACK. The simulator sends ENQ, the frames and EOT at once, waits for nothing, and each case ends with the outcome sent.",
+  "The frames have no frame number. A frame is STX, one record, ETX, the checksum, CR and LF. The program reads the record type from the first character of the frame.",
+  "The program uses a message only when it has a P record, an O record, one result record or more, and the L record. The sample number is the first part of field O-3.",
+  "The program reads the test code as the part after ^^^ in field R-3."
+ ],
+ "notVerified": [
+  "The real messages of the analyzer. The layout follows the parser only. We have no manual and no sample message.",
+  "Whether the real analyzer numbers its frames and waits for ACK. The program reads neither.",
+  "Whether the real analyzer sends ENQ before a message.",
+  "The real names of the tests in the analyzer. GLU and CREA are the codes of the middleware simulator.",
+  "How the analyzer marks a control. The program reads no field for this.",
+  "The port. The real middleware uses a serial port. 5009 is only our example."
+ ]
+}

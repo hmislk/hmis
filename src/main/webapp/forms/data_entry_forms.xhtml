@@ -22,6 +22,9 @@
                     <p:column headerText="Name">
                         <h:outputText value="#{i.name}" />
                     </p:column>
+                    <p:column headerText="Parent Form">
+                        <h:outputText value="#{i.parent.name}" />
+                    </p:column>
                     <p:column headerText="Description">
                         <h:outputText value="#{i.description}" />
                     </p:column>
@@ -36,6 +39,20 @@
                     </p:column>
                 </p:dataTable>
             </p:panel>
+
+            <h:panelGroup layout="block"
+                          rendered="#{webUserController.hasPrivilege('InwardFormTemplateAdmin')}">
+                <p:panel header="Import Form (JSON)" class="mt-2" toggleable="true" collapsed="true">
+                    <p:outputLabel for="txtImportJson" value="Paste the form text" class="form-label d-block" />
+                    <p:inputTextarea id="txtImportJson" rows="10" autoResize="false"
+                                     value="#{designComponentController.importJson}"
+                                     class="w-100 font-monospace" />
+                    <p:commandButton id="btnImportForm" ajax="false" value="Import Form (JSON)"
+                                     title="Create a form, its fields and child forms from this text"
+                                     icon="fa fa-file-import" styleClass="ui-button-secondary mt-2"
+                                     action="#{designComponentController.importForm()}" />
+                </p:panel>
+            </h:panelGroup>
         </h:form>
     </ui:define>
 </ui:composition>

@@ -504,6 +504,11 @@ public class IncomeBundle implements Serializable {
 
     }
 
+    /**
+     * Totals of the By Bill view. The stored bill totals of a sale are positive or negative, by the
+     * page and the version that saved them. So the sign comes from the bill type, as in the By Bill
+     * Item and By Bill Type views: a sale adds, a return or a cancellation subtracts.
+     */
     public void generateRetailAndCostDetailsForPharmaceuticalBill() {
         saleValue = 0;
         purchaseValue = 0;
@@ -511,24 +516,51 @@ public class IncomeBundle implements Serializable {
 
         for (IncomeRow r : getRows()) {
             Bill b = r.getBill();
+            double retail;
+            double purchase;
+            boolean bothKnown = true;
             if (b != null && b.getBillFinanceDetails() != null) {
                 BigDecimal retailBd = b.getBillFinanceDetails().getTotalRetailSaleValue();
                 BigDecimal purchaseBd = b.getBillFinanceDetails().getTotalPurchaseValue();
-
-                if (retailBd != null) {
-                    saleValue += retailBd.doubleValue();
-                }
-                if (purchaseBd != null) {
-                    purchaseValue += purchaseBd.doubleValue();
-                }
-                if (retailBd != null && purchaseBd != null) {
-                    grossProfitValue += retailBd.doubleValue() - purchaseBd.doubleValue();
-                }
+                retail = retailBd == null ? 0 : retailBd.doubleValue();
+                purchase = purchaseBd == null ? 0 : purchaseBd.doubleValue();
+                bothKnown = retailBd != null && purchaseBd != null;
             } else {
-                saleValue += r.getRetailValue();
-                purchaseValue += r.getPurchaseValue();
-                grossProfitValue += r.getRetailValue() - r.getPurchaseValue();
+                retail = r.getRetailValue();
+                purchase = r.getPurchaseValue();
             }
+            BillTypeAtomic type = b != null && b.getBillTypeAtomic() != null ? b.getBillTypeAtomic() : r.getBillTypeAtomic();
+            retail = signedByBillType(type, retail);
+            purchase = signedByBillType(type, purchase);
+
+            saleValue += retail;
+            purchaseValue += purchase;
+            if (bothKnown) {
+                grossProfitValue += retail - purchase;
+            }
+        }
+    }
+
+    /** A value without a known bill category keeps its stored sign. */
+    private static double signedByBillType(BillTypeAtomic type, double value) {
+        BillCategory category = type == null ? null : type.getBillCategory();
+        if (category == null) {
+            return value;
+        }
+        // medicines that come back from a ward or a theatre: a return, but its category is BILL
+        if (type == BillTypeAtomic.ACCEPT_RETURN_MEDICINE_INWARD || type == BillTypeAtomic.ACCEPT_RETURN_MEDICINE_THEATRE) {
+            return -Math.abs(value);
+        }
+        switch (category) {
+            case BILL:
+            case PAYMENTS:
+            case PREBILL:
+                return Math.abs(value);
+            case CANCELLATION:
+            case REFUND:
+                return -Math.abs(value);
+            default:
+                return value;
         }
     }
 

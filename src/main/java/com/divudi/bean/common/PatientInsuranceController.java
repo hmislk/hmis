@@ -60,6 +60,10 @@ public class PatientInsuranceController implements Serializable {
             JsfUtil.addErrorMessage("No patient selected");
             return;
         }
+        if (patient.getId() == null) {
+            JsfUtil.addErrorMessage("Save the patient first. Then add the insurance.");
+            return;
+        }
         if (newInsurance.getCreditCompany() == null) {
             JsfUtil.addErrorMessage("Please select a credit company / insurer");
             return;

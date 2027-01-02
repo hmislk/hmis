@@ -785,8 +785,22 @@ public class BillItem implements Serializable, RetirableEntity {
         this.searialNo = searialNo;
     }
 
+    /**
+     * The booking session of this item. After a move on the old booking page, two sessions refer to
+     * this item, and the database link can give the old one. The bill has the present session, so it
+     * is used when it belongs to this item (#27095).
+     */
     public BillSession getBillSession() {
+        BillSession present = bill == null ? null : bill.getSingleBillSession();
+        if (present != null && present != billSession && isItemOf(present)) {
+            return present;
+        }
         return billSession;
+    }
+
+    private boolean isItemOf(BillSession session) {
+        BillItem item = session.getBillItem();
+        return item != null && (item == this || (id != null && id.equals(item.getId())));
     }
 
     public void setBillSession(BillSession billSession) {

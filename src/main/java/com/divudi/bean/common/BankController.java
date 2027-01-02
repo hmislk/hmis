@@ -12,6 +12,7 @@ import com.divudi.core.data.InstitutionType;
 import com.divudi.core.entity.Institution;
 import com.divudi.core.facade.InstitutionFacade;
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
@@ -137,6 +138,19 @@ public class BankController implements Serializable {
             items = getEjbFacade().findByJpql(sql);
         }
         return items;
+    }
+
+    /**
+     * The banks for a selection list, plus the selected value when the bank
+     * list does not have it (for example a bank branch or a retired bank), so
+     * that a save which does not touch the list keeps the value.
+     */
+    public List<Institution> itemsIncluding(Institution selected) {
+        List<Institution> choices = new ArrayList<>(getItems());
+        if (selected != null && !choices.contains(selected)) {
+            choices.add(0, selected);
+        }
+        return choices;
     }
 
 }

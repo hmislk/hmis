@@ -67,16 +67,20 @@
                                 <p:commandButton
                                     id="btnToggleStatus"
                                     value="#{ampController.toggleStatusButtonText}"
-                                    action="#{ampController.toggleAmpStatus()}"
+                                    action="#{ampController.onToggleStatusClick(param.shownItemId, param.shownInactive)}"
                                     icon="#{ampController.toggleStatusButtonIcon}"
-                                    update="form:msg acAmp detailPanel actionButtons statusFilterPanel filterStatusLabel"
+                                    update="form:msg acAmp detailPanel actionButtons statusFilterPanel filterStatusLabel deactivateDlg"
+                                        oncomplete="if (args &amp;&amp; args.confirmDeactivate) PF('deactivateDlgWidget').show();"
                                     process="@this"
                                     styleClass="#{ampController.toggleStatusButtonClass} amp-toggle-status"
                                     disabled="#{ampController.editable or ampController.current.id eq null or ampController.current.retired}"
                                     title="Toggle AMP active/inactive status">
+                                    <f:param name="shownItemId" value="#{ampController.current.id}"/>
+                                    <f:param name="shownInactive" value="#{ampController.current.inactive}"/>
                                     <p:confirm
+                                            disabled="#{not ampController.current.inactive}"
                                         header="Confirm Status Change"
-                                        message="Are you sure you want to #{ampController.current.inactive ? 'ACTIVATE' : 'DEACTIVATE'} this AMP: #{ampController.current.name}?"
+                                        message="Are you sure you want to ACTIVATE this AMP: #{ampController.current.name}?"
                                         icon="fas fa-question-circle" />
                         </p:commandButton>
                                 <p:commandButton
@@ -109,7 +113,7 @@
                                 <!-- Status Filter Section -->
                                 <h:panelGroup id="statusFilterPanel" layout="block" styleClass="status-filter-section mb-3">
                                     <div class="d-flex gap-2 align-items-center">
-                                        <label class="form-label mb-0">Filter:</label>
+                                        <h:outputText value="Filter:" styleClass="form-label mb-0"/>
                                         <p:commandButton
                                             id="btnFilterActive"
                                             value="Active"
@@ -205,13 +209,13 @@
                                         <div class="d-flex justify-content-between align-items-center w-100">
                                             <!-- Labels - Left -->
                                             <div class="d-flex align-items-center">
-                                                <h:outputLabel value="AMP Details"
+                                                <h:outputText value="AMP Details"
                                                                rendered="#{empty ampController.current}"
                                                                styleClass="fw-bold mb-0"/>
-                                                <h:outputLabel value="Add New AMP"
+                                                <h:outputText value="Add New AMP"
                                                                rendered="#{not empty ampController.current and empty ampController.current.id}"
                                                                styleClass="fw-bold mb-0"/>
-                                                <h:outputLabel value="Edit AMP Details"
+                                                <h:outputText value="Edit AMP Details"
                                                                rendered="#{not empty ampController.current and not empty ampController.current.id}"
                                                                styleClass="fw-bold mb-0"/>
                                             </div>
@@ -219,12 +223,12 @@
                                             <div class="d-flex align-items-center gap-2">
                                                 <h:panelGroup rendered="#{ampController.current ne null and ampController.current.id ne null}"
                                                               styleClass="badge #{ampController.current.inactive ? 'badge-danger' : 'badge-success'}">
-                                                    <h:outputLabel value="#{ampController.current.inactive ? 'Inactive' : 'Active'}"
+                                                    <h:outputText value="#{ampController.current.inactive ? 'Inactive' : 'Active'}"
                                                                    styleClass="mb-0"/>
                                                 </h:panelGroup>
                                                 <h:panelGroup rendered="#{ampController.editable}"
                                                               styleClass="badge badge-warning">
-                                                    <h:outputLabel value="#{ampController.current.id ne null ? 'Editing' : 'Adding New'}"
+                                                    <h:outputText value="#{ampController.current.id ne null ? 'Editing' : 'Adding New'}"
                                                                    styleClass="mb-0"/>
                                                 </h:panelGroup>
                                             </div>
@@ -516,6 +520,36 @@
                                              styleClass="ui-button-success m-1"/>
                             <p:commandButton id="btnUnretireCancel" value="Cancel" icon="fas fa-times" type="button"
                                              onclick="PF('unretireDlgWidget').hide();"
+                                             styleClass="ui-button-secondary m-1"/>
+                        </f:facet>
+                    </p:dialog>
+
+                    <!-- Deactivation dialog: shows the stock read when Deactivate was clicked -->
+                    <p:dialog id="deactivateDlg" widgetVar="deactivateDlgWidget" header="Confirm Status Change" modal="true" width="480" resizable="false" showEffect="fade" closeOnEscape="true" focus="btnDeactivateCancel">
+                        <h:panelGroup layout="block" styleClass="mb-2">
+                            <h:outputText value="Are you sure you want to DEACTIVATE this AMP: #{deactivationQuestion.itemName}?"/>
+                        </h:panelGroup>
+                        <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockRemaining}">
+                            <h:outputText value="Remaining stock of this item: "/>
+                            <h:outputText value="#{deactivationQuestion.stockQty}" styleClass="fw-bold">
+                                <f:convertNumber pattern="#,##0.######"/>
+                            </h:outputText>
+                            <h:outputText value=". This is the total of all departments, with the stock that staff hold in transit."/>
+                        </h:panelGroup>
+                        <h:panelGroup layout="block" styleClass="alert alert-warning p-2 mb-2" rendered="#{deactivationQuestion.stockUnknown}">
+                            <h:outputText value="The stock could not be read."/>
+                        </h:panelGroup>
+                        <f:facet name="footer">
+                            <p:commandButton id="btnDeactivateConfirm" value="Yes" icon="fas fa-check"
+                                             action="#{ampController.confirmDeactivate(param.shownItemId)}"
+                                             process="@this"
+                                             update="form:msg acAmp detailPanel actionButtons statusFilterPanel filterStatusLabel"
+                                             onclick="PF('deactivateDlgWidget').hide();"
+                                             styleClass="ui-button-danger m-1">
+                                <f:param name="shownItemId" value="#{deactivationQuestion.itemId}"/>
+                            </p:commandButton>
+                            <p:commandButton id="btnDeactivateCancel" value="No" icon="fas fa-times" type="button"
+                                             onclick="PF('deactivateDlgWidget').hide();"
                                              styleClass="ui-button-secondary m-1"/>
                         </f:facet>
                     </p:dialog>

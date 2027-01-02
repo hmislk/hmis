@@ -1,0 +1,315 @@
+{
+ "analyzerType": "Dimension_Clinical_Chemistry_System",
+ "title": "Siemens Dimension, clinical chemistry",
+ "protocol": "dimension",
+ "specification": {
+  "middleware": [
+   "hmis-analyzer-middleware"
+  ],
+  "source": [
+   "hmis-analyzer-middleware (private repository)",
+   "the server side of this repository: the web page requests/mwapi.xhtml and the class Dimension"
+  ],
+  "why": "The program hmis-analyzer-middleware (private repository) has the serial port and the bytes. The server side of this repository reads the messages and writes the answers."
+ },
+ "connection": {
+  "role": "client",
+  "port": 5011,
+  "session": "keep",
+  "encoding": "ascii"
+ },
+ "dimension": {
+  "replySeconds": 5,
+  "answerSeconds": 15,
+  "enq": "first"
+ },
+ "tests": [
+  {
+   "code": "GLUC",
+   "value": "5.1",
+   "unit": "mmol/L",
+   "error": ""
+  },
+  {
+   "code": "CREA",
+   "value": "82",
+   "unit": "umol/L",
+   "error": ""
+  }
+ ],
+ "defaults": {
+  "patientId": "MWSIM-1"
+ },
+ "messages": {
+  "poll-first": [
+   "P",
+   "DIM1",
+   "1",
+   "1",
+   "0"
+  ],
+  "poll": [
+   "P",
+   "DIM1",
+   "0",
+   "1",
+   "0"
+  ],
+  "poll-busy": [
+   "P",
+   "DIM1",
+   "0",
+   "0",
+   "0"
+  ],
+  "results": [
+   "R",
+   "*",
+   "{{patientId}}",
+   "{{sampleId}}",
+   "1",
+   "",
+   "0",
+   "{{dimTime}}",
+   "1",
+   "1",
+   "{{count}}",
+   {
+    "each": [
+     "{{code}}",
+     "{{value}}",
+     "{{unit}}",
+     "{{error}}"
+    ]
+   }
+  ],
+  "calibration": [
+   "C",
+   "*",
+   "{{sampleId}}",
+   "{{dimTime}}",
+   "1"
+  ],
+  "query": [
+   "I",
+   "{{sampleId}}"
+  ],
+  "request-acceptance": [
+   "M",
+   "A",
+   "",
+   "",
+   "",
+   ""
+  ],
+  "unknown-type": [
+   "Z",
+   "*"
+  ]
+ },
+ "peer": {
+  "none": [
+   "N"
+  ],
+  "orders": [
+   "D",
+   "0",
+   "0",
+   "A",
+   "{{patientId}}",
+   "{{sampleId}}",
+   "1",
+   "",
+   "1",
+   "1",
+   "**",
+   "1",
+   "{{count}}",
+   {
+    "each": [
+     "{{code}}"
+    ]
+   }
+  ],
+  "accept": [
+   "M",
+   "A",
+   ""
+  ],
+  "reject": [
+   "M",
+   "R",
+   "1"
+  ]
+ },
+ "cases": {
+  "normal": {
+   "title": "Results of two tests for one sample (R)",
+   "steps": [
+    {
+     "message": "results"
+    }
+   ]
+  },
+  "resend": {
+   "title": "The same message two times",
+   "steps": [
+    {
+     "message": "results"
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes, with another value",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "GLUC",
+       "value": "5.1"
+      }
+     ]
+    },
+    {
+     "message": "results",
+     "minutesLater": 10,
+     "results": [
+      {
+       "test": "GLUC",
+       "value": "5.6"
+      }
+     ]
+    }
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "results",
+     "sample": "unknown"
+    }
+   ]
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field",
+   "steps": [
+    {
+     "message": "results",
+     "sampleText": "MWSIM-CONTROL"
+    }
+   ]
+  },
+  "calibrator": {
+   "title": "The results of a calibration (C)",
+   "steps": [
+    {
+     "message": "calibration",
+     "sampleText": "MWSIM-CALIBRATOR"
+    }
+   ]
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "results",
+     "results": [
+      {
+       "test": "GLUC",
+       "value": "<0.60"
+      }
+     ]
+    }
+   ]
+  },
+  "order-request": {
+   "title": "Asks for the orders of a sample (I)",
+   "steps": [
+    {
+     "message": "query"
+    }
+   ]
+  },
+  "order-request-unknown-sample": {
+   "title": "Asks for the orders of an unknown sample",
+   "steps": [
+    {
+     "message": "query",
+     "sample": "unknown"
+    }
+   ],
+   "expect": [
+    "no-orders"
+   ]
+  },
+  "poll": {
+   "title": "The analyzer polls again and again: the first poll and three more",
+   "steps": [
+    {
+     "message": "poll-first"
+    },
+    {
+     "message": "poll"
+    },
+    {
+     "again": true
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "poll-busy": {
+   "title": "A poll that says that the analyzer cannot take a request",
+   "steps": [
+    {
+     "message": "poll-busy"
+    }
+   ]
+  },
+  "request-acceptance": {
+   "title": "The analyzer accepts a request of the middleware (M). It gets no answer",
+   "steps": [
+    {
+     "message": "request-acceptance"
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  },
+  "error": {
+   "title": "A message of a type that the middleware does not know",
+   "steps": [
+    {
+     "message": "unknown-type"
+    }
+   ],
+   "expect": [
+    "sent"
+   ]
+  }
+ },
+ "notes": [
+  "The real analyzer uses a serial port. This profile sends the same bytes on TCP. To test a program that has a serial port, join the two with a serial-to-TCP bridge.",
+  "The analyzer sends ENQ before its first message on a connection. The middleware answers ACK, and ACK again for each message.",
+  "After ACK, the middleware sends its answer: N (no request), D (sample request with tests), or M (accepted or rejected). The simulator answers it with ACK.",
+  "The sample number in R and I messages is the number of the sample in the system (the key of the sample, not the barcode). Use that number as --sample.",
+  "The polls are P DIM1 1 1 0 (the first poll) and P DIM1 0 1 0 (the analyzer is ready for a request). The poll P DIM1 0 0 0 says that the analyzer is busy.",
+  "A calibration result (C) gets M A. The fields of C after the first are not read."
+ ],
+ "notVerified": [
+  "The fields of R at the places 1, 4, 5, 6, 8 and 9. The server does not read them. Their values (*, 1, empty, 0, 1, 1) follow the form of real messages, and we did not check them in a manual.",
+  "The format of the time in field 8 of R. The server does not read it. We use hours, minutes, seconds, day, month, year, two digits each.",
+  "The fields of C and of M after the first. The server does not read them.",
+  "The names of the tests. GLUC and CREA are only examples.",
+  "That the analyzer sends ENQ only before the first message on a connection.",
+  "How the analyzer marks a control.",
+  "The reaction of the middleware when the server fails. The profile has no case for it."
+ ]
+}

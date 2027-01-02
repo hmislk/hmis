@@ -86,6 +86,22 @@ public class CaptureComponent implements Serializable {
     @Lob
     private String viewHtml;
 
+    // Snapshot of the field definition at fill time (#27576)
+    private String code;
+    private Integer orderNo;
+    private Boolean required;
+    private String sectionTitle;
+    private String unit;
+    private Integer decimalPlaces;
+    private Integer maxLength;
+    private String repeatGroup;
+    private Integer rowIndex;
+    @Lob
+    private String calculationScript;
+    private String encounterTarget;
+    @Lob
+    private String choicesSnapshot;
+
     @Transient
     private List<String> selectedValues;
 
@@ -424,6 +440,102 @@ public class CaptureComponent implements Serializable {
         } else {
             this.longTextValue = selectedValues.stream().collect(Collectors.joining(MULTI_SELECT_DELIMITER));
         }
+    }
+
+    public String getCode() {
+        return code;
+    }
+
+    public void setCode(String code) {
+        this.code = code;
+    }
+
+    public Integer getOrderNo() {
+        return orderNo;
+    }
+
+    public void setOrderNo(Integer orderNo) {
+        this.orderNo = orderNo;
+    }
+
+    public Boolean getRequired() {
+        return required;
+    }
+
+    public void setRequired(Boolean required) {
+        this.required = required;
+    }
+
+    public String getSectionTitle() {
+        return sectionTitle;
+    }
+
+    public void setSectionTitle(String sectionTitle) {
+        this.sectionTitle = sectionTitle;
+    }
+
+    public String getUnit() {
+        return unit;
+    }
+
+    public void setUnit(String unit) {
+        this.unit = unit;
+    }
+
+    public Integer getDecimalPlaces() {
+        return decimalPlaces;
+    }
+
+    public void setDecimalPlaces(Integer decimalPlaces) {
+        this.decimalPlaces = decimalPlaces;
+    }
+
+    public Integer getMaxLength() {
+        return maxLength;
+    }
+
+    public void setMaxLength(Integer maxLength) {
+        this.maxLength = maxLength;
+    }
+
+    public String getRepeatGroup() {
+        return repeatGroup;
+    }
+
+    public void setRepeatGroup(String repeatGroup) {
+        this.repeatGroup = repeatGroup;
+    }
+
+    public Integer getRowIndex() {
+        return rowIndex;
+    }
+
+    public void setRowIndex(Integer rowIndex) {
+        this.rowIndex = rowIndex;
+    }
+
+    public String getCalculationScript() {
+        return calculationScript;
+    }
+
+    public void setCalculationScript(String calculationScript) {
+        this.calculationScript = calculationScript;
+    }
+
+    public String getEncounterTarget() {
+        return encounterTarget;
+    }
+
+    public void setEncounterTarget(String encounterTarget) {
+        this.encounterTarget = encounterTarget;
+    }
+
+    public String getChoicesSnapshot() {
+        return choicesSnapshot;
+    }
+
+    public void setChoicesSnapshot(String choicesSnapshot) {
+        this.choicesSnapshot = choicesSnapshot;
     }
 
 }

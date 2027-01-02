@@ -313,6 +313,12 @@ public class UserPrivilageController implements Serializable {
         new DefaultTreeNode(new PrivilegeHolder(Privileges.InwardFormTemplateAdmin, "Form Template Admin"), inwardFormsNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.InwardFormFill, "Fill / Edit Forms"), inwardFormsNode);
 
+        TreeNode clinicalFormsNode = new DefaultTreeNode(new PrivilegeHolder(null, "Clinical Forms"), inwardNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.ClinicalFormFill, "Fill Forms"), clinicalFormsNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.ClinicalFormViewRestricted, "View and Fill Restricted Forms"), clinicalFormsNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.ClinicalFormFinalise, "Finalise Forms"), clinicalFormsNode);
+        new DefaultTreeNode(new PrivilegeHolder(Privileges.ClinicalFormPrint, "Print Forms"), clinicalFormsNode);
+
         TreeNode inwardClinicalNode = new DefaultTreeNode(new PrivilegeHolder(null, "Clinical"), inwardNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.InpatientClinicalAssessment, "Clinical Notes / Assessments"), inwardClinicalNode);
         new DefaultTreeNode(new PrivilegeHolder(Privileges.InpatientClinicalDischarge, "Clinical Discharge"), inwardClinicalNode);

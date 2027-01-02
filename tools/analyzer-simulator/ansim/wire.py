@@ -1,6 +1,6 @@
 """Joins a profile with its engine: bytes from records, the links with the settings of the profile, and a trace."""
 
-from . import SimError, astm_link
+from . import SimError, astm_link, astm_stream, http_link
 
 CONTROL = {0x02: "STX", 0x03: "ETX", 0x04: "EOT", 0x05: "ENQ", 0x06: "ACK", 0x15: "NAK", 0x17: "ETB",
            0x0A: "LF", 0x0B: "VT", 0x0D: "CR", 0x1C: "FS"}
@@ -42,4 +42,17 @@ def astm_side(profile, link, role, wait=None):
     if wait is not None:
         timing.reply = timing.frame = wait
         timing.busy = min(timing.busy, wait)
+    if options.get("link") == "stream":  # the middleware sends no ACK, and the frames have no number
+        return astm_stream.StreamLink(link, options.get("frameText", 240), timing.frame)
     return astm_link.AstmLink(link, timing, options.get("frameText", 240), role)
+
+
+def form_request(profile, link, records):
+    """An HTTP request from the records of a form message. The first record is the method and the target."""
+    method, _, target = records[0].partition(" ")
+    pairs = "&".join(records[1:])
+    address = link.sock.getpeername()
+    host = "%s:%s" % address[:2] if isinstance(address, tuple) else "localhost"
+    if method == "GET":
+        return http_link.build_request("GET %s%s" % (target, "?" + pairs if pairs else ""), host, b"")
+    return http_link.build_request(records[0], host, encode(profile, pairs))

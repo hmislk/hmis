@@ -10,7 +10,7 @@ import unittest
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.dirname(os.path.dirname(HERE))]
 
-from ansim import TOOL_DIR, SimError, link, peer, profile  # noqa: E402
+from ansim import TOOL_DIR, SimError, link, makers, peer, profile  # noqa: E402
 from fake_middleware import command  # noqa: E402
 
 ENUM = os.path.join(os.path.dirname(os.path.dirname(TOOL_DIR)),
@@ -149,13 +149,15 @@ class Commands(unittest.TestCase):
 
     def test_analyzer_as_client_and_as_server(self):
         for name in profile.names():
-            helper = peer.Peer(profile.load(name), profile.Values(), say=lambda text: None)
+            one = profile.load(name)
+            helper = makers.peer_class(one)(one, profile.Values(), say=lambda text: None)
             listener = link.Listener("127.0.0.1", 0)
             peer.start(helper, listener)
             code, out, _ = command("send", name, "normal", "order-request", "--port", str(listener.port))
             self.assertEqual(code, 0, out)
             listener.close()
 
+            helper = makers.peer_class(one)(one, profile.Values(), say=lambda text: None)  # a new middleware
             before = len(helper.received)
             with subprocess.Popen([sys.executable, os.path.join(TOOL_DIR, "simulate.py"), "serve", name, "resend",
                                    "--port", "0"], stdout=subprocess.PIPE, universal_newlines=True) as server:

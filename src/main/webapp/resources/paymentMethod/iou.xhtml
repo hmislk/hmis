@@ -46,7 +46,7 @@
 
             <h:outputLabel value="Date" ></h:outputLabel>
             <p:calendar
-                value="#{cc.attrs.paymentMethodData.iou.date}"
+                value="#{cc.attrs.paymentMethodData.iou.date}" converter="paymentDateConverter"
                 placeholder="Select date" pattern="#{sessionController.applicationPreference.longDateFormat}" id="date"
                 required="true"
                 requiredMessage="Date is required">

@@ -3277,6 +3277,8 @@ public class SupplierPaymentController implements Serializable {
         }
         setCurrent(tb);
         setBillItems(tb.getBillItems());
+        // The print area reads the selected rows: a fresh list, without retired items
+        setSelectedBillItems(new ArrayList<>(billBean.fillBillItems(tb)));
         setPrintPreview(true);
         return "/dealerPayment/bill_dealor_all?faces-redirect=true";
     }

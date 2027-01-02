@@ -5,12 +5,15 @@
       xmlns:p="http://primefaces.org/ui"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
       xmlns="http://www.w3.org/1999/xhtml"
+      xmlns:pt="http://xmlns.jcp.org/jsf/passthrough"
       xmlns:bi="http://xmlns.jcp.org/jsf/composite/bill"
       xmlns:common="http://xmlns.jcp.org/jsf/composite/ezcomp/common">
 
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content" rendered="#{webUserController.hasPrivilege('OpdPreBilling')}">
+                <!-- The page checks its patient. -->
+                <f:view beforePhase="#{opdPreBillController.checkPatientOfBillPage}" />
 
                 
 
@@ -20,7 +23,7 @@
                         <p:outputLabel value="Billing for Cashier" class="mx-4" ></p:outputLabel>
                     </f:facet>
 
-                    <h:form id="form">
+                    <h:form pt:autocomplete="off" id="form">
                         <p:focus id="focusIx" for="acIx" />
                         <p:dialog 
                             id="dlgSessions1" 
@@ -339,7 +342,7 @@
                                                 <p:commandButton  
                                                     value="New Bill"
                                                     style="float: right;"
-                                                    ajax="false"
+                                                    process="@this"
                                                     icon="fa fa-plus"              
                                                     action="#{opdPreBillController.navigateToBillingForCashierFromMenu()}"  
                                                     actionListener="#{opdPreBillController.prepareNewBill}"
@@ -625,12 +628,12 @@
 
                 <h:panelGroup rendered="#{opdPreBillController.printPreview}" >
 
-                    <h:form>
+                    <h:form pt:autocomplete="off">
                         <p:panel>
                             <f:facet name="header" >
                                 <h:outputText styleClass="fa-solid fa-align-justify" />
                                 <p:outputLabel value="Billing for Cashier" class="mx-4" ></p:outputLabel>
-                                <p:commandButton icon="fas fa-plus" class="ui-button-warning mx-2"  value="New Bill" ajax="false" style="float: right;" action="#{opdPreBillController.prepareNewBill()}" >
+                                <p:commandButton icon="fas fa-plus" class="ui-button-warning mx-2"  value="New Bill" process="@this" style="float: right;" action="#{opdPreBillController.navigateToBillingForCashierFromMenu()}" >
                                 </p:commandButton>
                                 <p:commandButton icon="fas fa-print" class="ui-button-info" value="Print" ajax="false" action="#"  style="float: right;">
                                     <p:printer target="gpPosBill" ></p:printer>

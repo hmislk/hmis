@@ -27,15 +27,20 @@
                         <p:growl />
                         <p:panel >
                             <f:facet name="header">
-                                <h:outputText styleClass="fa-solid fa-people-group" /> 
-                                <p:outputLabel value="Add Family" class="m-2"/>
-                                <div style="float: right;">
-                                    <p:commandButton value="Save Family" action="#{patientController.saveFamily()}" ajax="false" class="ui-button-warning mx-1" icon="fas fa-save"></p:commandButton>
-                                    <p:commandButton value="Save &amp; Clear for a new Family" action="#{patientController.saveAndClearForNewFamilyMembership() }" class="ui-button-danger" icon="fas fa-eraser" ajax="false"></p:commandButton>
+                                <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 w-100">
+                                    <div class="d-flex align-items-center gap-2">
+                                        <h:outputText styleClass="fa-solid fa-people-group" /> 
+                                        <h:outputText value="Add Family" />
+                                    </div>
+                                    <!-- Reversed row: Save Family stays first in the document (Enter) and shows rightmost -->
+                                    <div class="d-flex flex-row-reverse gap-2">
+                                        <p:commandButton value="Save Family" action="#{patientController.saveFamily()}" ajax="false" class="ui-button-success" icon="fas fa-save" style="min-width:120px"></p:commandButton>
+                                        <p:commandButton value="Save &amp; Clear for a new Family" action="#{patientController.saveAndClearForNewFamilyMembership() }" class="ui-button-warning" icon="fas fa-eraser" ajax="false"></p:commandButton>
+                                    </div>
                                 </div>
                             </f:facet>
-                            <div class="row">
-                                <div class="col-6">
+                            <div class="row g-2">
+                                <div class="col-md-6">
                                     <p:panel header="Family Membership" >
                                         <h:panelGrid columns="2" class="w-100">
                                             <p:outputLabel value="Membership Card No:" for="membershipCardNo" />
@@ -57,7 +62,7 @@
                                         </h:panelGrid>
                                     </p:panel>
                                 </div>
-                                <div class="col-6">
+                                <div class="col-md-6">
                                     <p:panel header="Add Family Members" >
                                         <common:patient_details
                                             id="ccPatientDetails"
@@ -71,20 +76,20 @@
                                             </p:selectOneMenu>
 
                                             <p:spacer ></p:spacer>
-                                            <h:panelGroup >
+                                            <h:panelGroup layout="block" styleClass="d-flex flex-wrap gap-2">
                                                 <p:commandButton 
                                                     ajax="false"
                                                     value="Clear to add a New Family Member" 
                                                     action="#{patientController.toNewPatient()}" 
-                                                    class="ui-button-danger"  
-                                                    icon="fas fa-plus">
+                                                    class="ui-button-secondary"  
+                                                    icon="fas fa-eraser">
                                                 </p:commandButton>
                                                 <p:commandButton 
                                                     ajax="false" 
                                                     value="Add as a Family Member"
                                                     action="#{patientController.addNewMemberToFamily()}" 
                                                     class="ui-button-success"  
-                                                    icon="fas fa-plus">
+                                                    icon="fas fa-user-plus">
                                                 </p:commandButton> 
                                             </h:panelGroup>
 
@@ -100,7 +105,7 @@
                             <p:panel header="Family Members" >
                                 <p:dataTable value="#{patientController.currentFamily.familyMembers}" var="fm"
                                              rowIndexVar="#{fm.id}"
-                                             class="w-100"
+                                             styleClass="w-100 p-datatable-sm"
                                              style="table-layout: auto;">
                                     <p:column headerText="Name">
                                         <p:outputLabel value="#{fm.patient.person.nameWithTitle}" ></p:outputLabel>
@@ -112,14 +117,14 @@
                                         <p:outputLabel value="#{fm.patient.person.membershipScheme.name}" ></p:outputLabel>
                                     </p:column>
                                     <p:column headerText="Billing">
-
+                                        <div class="d-flex flex-wrap gap-1">
                                         <p:commandButton ajax="false" action="/opd/opd_bill"  actionListener="#{billController.prepareNewBillForMember()}" 
-                                                         value="OPD" disabled="#{!webUserController.hasPrivilege('OpdBilling')}" icon="fa fa-fw fa-notes-medical" >
+                                                         value="OPD" disabled="#{!webUserController.hasPrivilege('OpdBilling')}" icon="fa fa-fw fa-notes-medical" class="ui-button-info ui-button-outlined" >
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{billController.searchedPatient}" ></f:setPropertyActionListener>
                                         </p:commandButton>
                                         <p:commandButton ajax="false" action="/channel/channel_booking" 
                                                          icon="fa fa-fw fa-calendar-check" 
-                                                         class="mx-1"
+                                                         class="ui-button-info ui-button-outlined"
                                                          actionListener="#{channelBillController.prepareForNewChannellingBillForMember()}" 
                                                          value="Channelling" disabled="#{!webUserController.hasPrivilege('ChannellingChannelBooking')}" >
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{channelBillController.searchPatient}" ></f:setPropertyActionListener>
@@ -127,30 +132,30 @@
                                         <p:commandButton ajax="false" action="/pharmacy/pharmacy_bill_retail_sale" 
                                                          actionListener="#{pharmacySaleController.prepareNewPharmacyBillForMembers()}" 
                                                          icon="fa-solid fa-prescription-bottle-medical" 
-                                                         class="my-1"
+                                                         class="ui-button-info ui-button-outlined"
                                                          value="Phamacy" disabled="#{!webUserController.hasPrivilege('PharmacySale')}" >
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{pharmacySaleController.searchedPatient}" ></f:setPropertyActionListener>
                                         </p:commandButton>
-                                        <p:commandButton ajax="false" action="#{admissionController.toAdmitAMember()}" 
+                                        <p:commandButton ajax="false" action="#{admissionController.toAdmitAMember(fm.patient)}" 
                                                          icon="fa-solid fa-bed" 
-                                                         value="Admit" disabled="#{!webUserController.hasPrivilege('InwardAdmissionsAdmission')}" >
-                                            <f:setPropertyActionListener value="#{fm.patient}" target="#{admissionController.current.patient}" ></f:setPropertyActionListener>
-                                        </p:commandButton>
-
+                                                         value="Admit" disabled="#{!webUserController.hasPrivilege('InwardAdmissionsAdmission')}" class="ui-button-info ui-button-outlined" />
+                                        </div>
                                     </p:column>
                                     <p:column headerText="Actions" >
-                                        <p:commandButton ajax="false" value="Profile" action="#{patientController.navigateToOpdPatientProfile()}" rendered="#{(webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier'))}" class="ui-button-warning mx-1" icon="pi pi-user">
+                                        <div class="d-flex flex-wrap gap-1">
+                                        <p:commandButton ajax="false" value="Profile" action="#{patientController.navigateToOpdPatientProfile()}" rendered="#{(webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier'))}" class="ui-button-info ui-button-outlined" icon="pi pi-user">
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{patientController.current}" ></f:setPropertyActionListener>
                                         </p:commandButton>
-                                        <p:commandButton ajax="false" value="Edit" action="#{patientController.navigateToOpdPatientEdit()}" rendered="#{webUserController.hasPrivilege('LabEditPatient')}" class="ui-button-warning mx-1" icon="fa-solid fa-pen">
+                                        <p:commandButton ajax="false" value="Edit" action="#{patientController.navigateToOpdPatientEdit()}" rendered="#{webUserController.hasPrivilege('LabEditPatient')}" class="ui-button-info ui-button-outlined" icon="fa-solid fa-pen">
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{patientController.current}" ></f:setPropertyActionListener>
                                         </p:commandButton>
-                                        <p:commandButton ajax="false" value="Edit" action="patient" rendered="#{!webUserController.hasPrivilege('LabEditPatient')}" class="ui-button-warning mx-1" icon="fa-solid fa-pen">
+                                        <p:commandButton ajax="false" value="Edit" action="patient" rendered="#{!webUserController.hasPrivilege('LabEditPatient')}" class="ui-button-info ui-button-outlined" icon="fa-solid fa-pen">
                                             <f:setPropertyActionListener value="#{fm.patient}" target="#{patientController.current}" ></f:setPropertyActionListener>
                                         </p:commandButton>
-                                        <p:commandButton ajax="false" value="Remove" class="ui-button-danger mx-1" icon="fas fa-trash" action="#{patientController.removeFamilyMember()}" >
+                                        <p:commandButton ajax="false" value="Remove" class="ui-button-danger" icon="fas fa-trash" action="#{patientController.removeFamilyMember()}" >
                                             <f:setPropertyActionListener value="#{fm}" target="#{patientController.removingFamilyMember}" ></f:setPropertyActionListener>
                                         </p:commandButton>
+                                        </div>
                                     </p:column>
                                 </p:dataTable>
                             </p:panel>

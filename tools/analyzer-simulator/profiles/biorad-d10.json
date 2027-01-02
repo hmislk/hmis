@@ -1,0 +1,249 @@
+{
+ "analyzerType": "BioRadD10",
+ "title": "Bio-Rad D-10, HbA1c, web interface",
+ "protocol": "diaweb",
+ "specification": {
+  "middleware": [
+   "ccmw-biorad-d10-v2",
+   "ccmw-biorad-d10",
+   "BioRadD10"
+  ],
+  "source": [
+   "ccmw-biorad-d10-v2",
+   "ccmw-biorad-d10 (older, not followed)",
+   "BioRadD10 (oldest, not followed)"
+  ],
+  "why": "ccmw-biorad-d10-v2 is the newest program and the one that the profile follows. It reads the result page and the PDF report of each sample. The two older programs read less: ccmw-biorad-d10 reads the page and the picture of the report, and BioRadD10 reads the page only."
+ },
+ "connection": {
+  "role": "server",
+  "port": 8080,
+  "session": "message",
+  "encoding": "utf-8"
+ },
+ "diaweb": {
+  "path": "/Dia/DiaWeb.cgi/",
+  "pollSeconds": 90,
+  "reportSeconds": 15,
+  "graceSeconds": 1,
+  "skipSamples": [
+   "RACK"
+  ]
+ },
+ "tests": [
+  {
+   "code": "A1a",
+   "time": "0.16",
+   "height": "1,850",
+   "area": "5,640",
+   "pct": "0.9"
+  },
+  {
+   "code": "A1b",
+   "time": "0.22",
+   "height": "2,020",
+   "area": "7,410",
+   "pct": "1.2"
+  },
+  {
+   "code": "F",
+   "time": "0.30",
+   "height": "1,010",
+   "area": "3,180",
+   "pct": "0.5"
+  },
+  {
+   "code": "LA1c/CHb-1",
+   "time": "0.40",
+   "height": "3,870",
+   "area": "10,120",
+   "pct": "1.6"
+  },
+  {
+   "code": "A1c",
+   "time": "0.52",
+   "height": "8,140",
+   "area": "36,300",
+   "pct": "5.8"
+  },
+  {
+   "code": "P3",
+   "time": "0.66",
+   "height": "4,000",
+   "area": "21,500",
+   "pct": "3.4"
+  },
+  {
+   "code": "A0",
+   "time": "0.88",
+   "height": "120,000",
+   "area": "543,000",
+   "pct": "86.6"
+  }
+ ],
+ "defaults": {
+  "injectionNumber": "1",
+  "rack": "1",
+  "position": "1",
+  "method": "HbA1c",
+  "serial": "MWSIM0001",
+  "software": "4.1",
+  "nameSuffix": "",
+  "concentration": "6.5",
+  "totalArea": "627,150",
+  "reportStatus": "200"
+ },
+ "messages": {
+  "report": [
+   "time: {{now}}",
+   "key: {{sampleId}}{{nameSuffix}} {{now}}",
+   "report: {{reportStatus}}",
+   "cell: {{injectionNumber}}",
+   "cell: {{injectionDate}}",
+   "cell: {{sampleId}}{{nameSuffix}}",
+   "cell: {{rack}}/{{position}}",
+   "cell: {{concentration}}",
+   "cell: ",
+   "line: Bio-Rad D-10 Hemoglobin Testing System",
+   "line: Patient report",
+   "line: Sample ID: {{sampleId}}{{nameSuffix}}",
+   "line: Injection date: {{injectionDate}}",
+   "line: Injection #: {{injectionNumber}}",
+   "line: Rack #: {{rack}}",
+   "line: Rack position: {{position}}",
+   "line: Method: {{method}}",
+   "line: S/N: {{serial}}",
+   "line: Software version: {{software}}",
+   "line: Peak table",
+   "line: Peak R.time Height Area Area %",
+   {
+    "each": [
+     "line: {{code}} {{time}} {{height}} {{area}} {{pct}}"
+    ]
+   },
+   "line: Total Area: {{totalArea}}",
+   "line: A1c Concentration: {{concentration}} %"
+  ]
+ },
+ "peer": {},
+ "cases": {
+  "normal": {
+   "title": "One sample on the result page, with its report",
+   "steps": [
+    {
+     "message": "report"
+    }
+   ]
+  },
+  "resend": {
+   "title": "The same row on the page at the next poll",
+   "steps": [
+    {
+     "message": "report"
+    },
+    {
+     "again": true
+    }
+   ]
+  },
+  "repeat": {
+   "title": "The sample runs again after 10 minutes: a new row, with another value",
+   "steps": [
+    {
+     "message": "report",
+     "minutesLater": -10
+    },
+    {
+     "message": "report",
+     "values": {
+      "injectionNumber": "2",
+      "concentration": "6.8"
+     }
+    }
+   ]
+  },
+  "unknown-sample": {
+   "title": "A sample number that the system does not have",
+   "steps": [
+    {
+     "message": "report",
+     "sample": "unknown"
+    }
+   ]
+  },
+  "control": {
+   "title": "A control specimen: name in the sample field, no separator in it",
+   "steps": [
+    {
+     "message": "report",
+     "sampleText": "MWSIMCONTROL"
+    }
+   ]
+  },
+  "calibrator": {
+   "title": "The rack check entry of the analyzer",
+   "steps": [
+    {
+     "message": "report",
+     "sampleText": "RACK"
+    }
+   ],
+   "note": "The middleware does not take the report of this row."
+  },
+  "text-result": {
+   "title": "A value that is not a number",
+   "steps": [
+    {
+     "message": "report",
+     "values": {
+      "concentration": "<3.0"
+     }
+    }
+   ]
+  },
+  "order-request": {
+   "notPossible": "The analyzer is a web server. The middleware only reads from it. It sends no orders to the analyzer."
+  },
+  "error": {
+   "title": "The report of the sample gives an HTTP error",
+   "steps": [
+    {
+     "message": "report",
+     "values": {
+      "reportStatus": "500"
+     }
+    }
+   ]
+  },
+  "sample-with-name": {
+   "title": "The sample field has a name after the number",
+   "steps": [
+    {
+     "message": "report",
+     "values": {
+      "nameSuffix": "-MWSIMNAME"
+     }
+    }
+   ]
+  }
+ },
+ "notes": [
+  "The analyzer is a web server, and the middleware is the client. Use the command serve, start the middleware, and the middleware connects to the port. In place of the real analyzer, give the address and the port of the simulator as the base address of the middleware.",
+  "The middleware asks for the result page of today, and of yesterday when its setting says so. The page of the simulator shows the rows of today only.",
+  "A case ends when the middleware has read the page and has taken the report of each new sample. The wait for the page is pollSeconds (90). Give a longer --limit than the poll interval of the middleware, and more for a case with two steps.",
+  "A sample that the middleware sent once is not sent again. So use a new --sample number for each run. The simulator does not wait for the report of a sample that it sent before in the same run.",
+  "The sample field can have the name of the patient after the number, with a space, a minus or an underscore. The case sample-with-name shows this.",
+  "The report is a PDF with one page, text that a program can select, and one picture. The peak table has the peaks A1a, A1b, F, LA1c/CHb-1, A1c, P3 and A0.",
+  "The program ccmw-biorad-d10-v2 needs the PDF with a text layer. The program ccmw-biorad-d10 needs the picture only. The program BioRadD10 does not take the report.",
+  "The row RACK is the rack check entry of the analyzer. The middleware does not send it.",
+  "The text of the PDF and the page are made with the layout of the profile. They do not come from the real analyzer."
+ ],
+ "notVerified": [
+  "The real page and the real PDF of the analyzer. The layout follows the reading rules of the middleware and the printed reports that its tests name.",
+  "The value of the check box of a row. The middleware sends it back as it is, so any text with the sample number first is correct here.",
+  "The cells of a row other than the sample (cell 4) and the result (cell 6).",
+  "The peak names and numbers, and the concentration. They are only examples.",
+  "How the analyzer shows a result that is not a number, a control, and the rack check entry.",
+  "The base address of the analyzer. The path /Dia/DiaWeb.cgi/ and the port 8080 are examples."
+ ]
+}

@@ -45,7 +45,7 @@
                 <p:panel id="billFeeReport" styleClass="noBorder summeryBorder" header="Channel Bill List">
 
 
-                    <p:dataTable value="#{channelReportTemplateController.channelBills}" var="b" id="tbl1" >
+                    <p:dataTable value="#{channelReportTemplateController.channelBills}" var="b" id="tbl1" styleClass="p-datatable-sm" >
                         <f:facet name="header" >
                             <p:outputLabel value="Channel Bill List With VAT 15%" />
                             <h:outputLabel value="&emsp;From : &nbsp;" style=" white-space:pre-line;"/>
@@ -78,7 +78,7 @@
                                 <p:outputLabel value="Created Date" />
                             </f:facet>
                             <p:outputLabel value="#{b.createdAt}" >
-                                <f:convertDateTime pattern="yyyy MM dd hh:ss:mm a" />
+                                <f:convertDateTime pattern="yyyy MM dd hh:mm:ss a" />
                             </p:outputLabel>                                    
                         </p:column>
 
@@ -87,7 +87,7 @@
                                 <p:outputLabel value="Session Date" />
                             </f:facet>
                             <p:outputLabel value="#{b.singleBillSession.sessionDate}" >
-                                <f:convertDateTime pattern="yyyy MM dd hh:ss:mm a" />
+                                <f:convertDateTime pattern="yyyy MM dd hh:mm:ss a" />
                             </p:outputLabel>                                    
                         </p:column>
 

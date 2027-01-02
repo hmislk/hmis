@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8' ?>
 <!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
-<html xmlns="http://www.w3.org/1999/xhtml"
+<html xmlns:pt="http://xmlns.jcp.org/jsf/passthrough" xmlns="http://www.w3.org/1999/xhtml"
       xmlns:h="http://xmlns.jcp.org/jsf/html"
       xmlns:p="http://primefaces.org/ui"
       xmlns:f="http://xmlns.jcp.org/jsf/core"
@@ -15,11 +15,13 @@
     <h:body>
         <ui:composition template="/resources/template/template.xhtml">
             <ui:define name="content">
+                <!-- Checks that the patient of this page is still the open one. -->
+                <f:view beforePhase="#{patientController.checkPatientOfEditPage}" />
                 <h:panelGroup rendered="#{!(webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier'))}" >
                     <na:not_authorize />
                 </h:panelGroup>
                 <h:panelGroup rendered="#{webUserController.hasPrivilege('OpdBilling') or webUserController.hasPrivilege('LabCashier')}" styleClass="opdPanel" >
-                    <h:form id="mainForm">
+                    <h:form pt:autocomplete="off" id="mainForm">
                         <p:panel>
                             <f:facet name="header">
                                 <div class="d-flex justify-content-between align-items-center w-100">
@@ -40,7 +42,7 @@
                                             icon="fa fa-hospital-o"
                                             ajax="false"
                                             value="Inpatient Dashboard"
-                                            rendered="#{admissionController.current ne null and admissionController.current.id ne null}"
+                                            rendered="#{patientController.admissionOfCurrentPatient}"
                                             action="#{admissionController.navigateToAdmissionProfilePage()}"
                                             styleClass="ui-button-info ui-button-outlined"
                                             title="Inpatient Dashboard">
@@ -342,7 +344,7 @@
                                                         styleClass="ui-button-danger"
                                                         style="font-size:0.8em;"
                                                         ajax="true"
-                                                        update="relPanel"
+                                                        update=":mainForm:relPanel"
                                                         onclick="return confirm('Remove this relationship?')"
                                                         action="#{personRelationshipController.deleteRelationship(rel)}"/>
                                                 </p:column>

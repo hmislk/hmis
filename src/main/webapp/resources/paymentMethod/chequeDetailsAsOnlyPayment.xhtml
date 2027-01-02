@@ -29,7 +29,7 @@
                 <p:ajax event="blur" process="@this"/>
             </p:selectOneMenu>
             <p:outputLabel for="ChequeDate" value="Cheque Date:"/>
-            <p:calendar id="ChequeDate" placeholder="Cheque Date" value="#{cc.attrs.paymentMethodData.cheque.date}" pattern="#{sessionController.applicationPreference.longDateFormat}" required="#{cc.attrs.valueRequired}" requiredMessage="Please select the cheque date">
+            <p:calendar id="ChequeDate" placeholder="Cheque Date" value="#{cc.attrs.paymentMethodData.cheque.date}" converter="paymentDateConverter" pattern="#{sessionController.applicationPreference.longDateFormat}" required="#{cc.attrs.valueRequired}" requiredMessage="Please select the cheque date">
                 <p:tooltip value="Select the date of the cheque."/>
                 <p:ajax process="@this"/>
             </p:calendar>
