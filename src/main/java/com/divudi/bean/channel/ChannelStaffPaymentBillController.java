@@ -49,6 +49,7 @@ import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 import javax.ejb.EJB;
 import javax.enterprise.context.SessionScoped;
 import javax.faces.component.UIComponent;
@@ -69,6 +70,13 @@ import javax.persistence.TemporalType;
 public class ChannelStaffPaymentBillController implements Serializable {
 
     private static final long serialVersionUID = 1L;
+    /**
+     * When true, Pay Session pays the fees of absent patients after a warning.
+     * When false, it blocks them, except in Paid Appointment Only sessions,
+     * which always pay after a warning (#27075).
+     */
+    public static final String CONFIG_ALLOW_ABSENT_PATIENTS_IN_PAY_SESSION
+            = "Allow Doctor Payment for Absent Patients in Pay Session";
     @EJB
     private BillFacade billFacade;
     @EJB
@@ -111,6 +119,8 @@ public class ChannelStaffPaymentBillController implements Serializable {
     private List<BillFee> filteredBillFee;
     List<BillFee> dueBillFees;
     List<BillFee> payingBillFees;
+    /** What the page sent back: see getWarnedAbsentBookings(). */
+    private String warnedAbsentBookings = "";
     private List<BillFee> billFees;
     private List<ServiceSession> serviceSessions;
     private List<ServiceSession> serviceSessionList;
@@ -558,12 +568,22 @@ public class ChannelStaffPaymentBillController implements Serializable {
 
     }
 
+    /**
+     * A new list must not keep the selection of the old list: the old rows can
+     * hold an old absent status (#27075).
+     */
+    private void clearSelectedFees() {
+        payingBillFees = new ArrayList<>();
+        totalPaying = 0.0;
+    }
+
     public void calculateSessionDueFees() {
         Date startTime = new Date();
         if (getSessionInstance() == null) {
             JsfUtil.addErrorMessage("Select Specility");
             return;
         }
+        clearSelectedFees();
 
 //        BillType[] billTypes = {BillType.ChannelAgent, BillType.ChannelCash, BillType.ChannelPaid};
 //        List<BillType> bts = Arrays.asList(billTypes);
@@ -658,6 +678,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
             JsfUtil.addErrorMessage("Select Specility");
             return;
         }
+        clearSelectedFees();
 
         BillType[] billTypes = {BillType.ChannelAgent, BillType.ChannelCash, BillType.ChannelPaid};
         List<BillType> bts = Arrays.asList(billTypes);
@@ -710,6 +731,7 @@ public class ChannelStaffPaymentBillController implements Serializable {
             JsfUtil.addErrorMessage("Select Specility");
             return;
         }
+        clearSelectedFees();
 
         BillType[] billTypes = {BillType.ChannelAgent, BillType.ChannelCash, BillType.ChannelPaid};
         List<BillType> bts = Arrays.asList(billTypes);
@@ -787,6 +809,92 @@ public class ChannelStaffPaymentBillController implements Serializable {
      * fees; empty when none. Used for a non-blocking confirmation (#25047).
      */
     public String getAbsentPatientsWarning() {
+        String absentPatients = selectedAbsentPatients();
+        if (absentPatients.isEmpty()) {
+            return "";
+        }
+        return "Marked as absent: " + absentPatients + ". Are you sure you want to proceed with the payment?";
+    }
+
+    /**
+     * Whether Pay Session may pay the fees of absent patients: always in a Paid
+     * Appointment Only session, else only when the option allows it (#27075).
+     */
+    public boolean isAbsentPatientsAllowedInSessionPayment() {
+        if (sessionInstance != null
+                && sessionInstance.getOriginatingSession() != null
+                && sessionInstance.getOriginatingSession().isPaidAppointmentsOnly()) {
+            return true;
+        }
+        return configOptionApplicationController.getBooleanValueByKey(CONFIG_ALLOW_ABSENT_PATIENTS_IN_PAY_SESSION, false);
+    }
+
+    /**
+     * Error text naming the selected absent patients when Pay Session must not
+     * pay them; empty when the payment can continue (#27075).
+     */
+    public String getSessionAbsentPatientsError() {
+        String absentPatients = selectedAbsentPatients();
+        if (absentPatients.isEmpty() || isAbsentPatientsAllowedInSessionPayment()) {
+            return "";
+        }
+        return "Absent patients are selected: " + absentPatients + ". Please unselect them and try again.";
+    }
+
+    /**
+     * Reads the absent status of the selected bookings again, because another
+     * user can change it after this page listed the fees (#27075).
+     */
+    private void refreshSelectedAbsentStatus() {
+        List<BillSession> bookings = new ArrayList<>();
+        for (BillFee bf : payingBillFees) {
+            BillSession bs = bf.getBill() == null ? null : bf.getBill().getSingleBillSession();
+            if (bs != null && bs.getId() != null) {
+                bookings.add(bs);
+            }
+        }
+        if (bookings.isEmpty()) {
+            return;
+        }
+        Map<String, Object> params = new HashMap<>();
+        params.put("ids", bookings.stream().map(BillSession::getId).distinct().collect(Collectors.toList()));
+        Map<Long, Boolean> absentNow = new HashMap<>();
+        for (Object row : billSessionFacade.findLightsByJpqlStrict(
+                "select s.id, s.absent from BillSession s where s.id in :ids", params)) {
+            Object[] values = (Object[]) row;
+            absentNow.put((Long) values[0], Boolean.TRUE.equals(values[1]));
+        }
+        for (BillSession bs : bookings) {
+            bs.setAbsent(absentNow.getOrDefault(bs.getId(), bs.isAbsent()));
+        }
+    }
+
+    /**
+     * The ids of the selected absent bookings. The page keeps them in a hidden
+     * field next to the warning, so each Pay Doctor click sends the bookings
+     * that the user was warned about (#27075).
+     */
+    public String getWarnedAbsentBookings() {
+        if (payingBillFees == null) {
+            return "";
+        }
+        return payingBillFees.stream()
+                .filter(bf -> bf != null && bf.getBill() != null)
+                .map(bf -> bf.getBill().getSingleBillSession())
+                .filter(bs -> bs != null && bs.isAbsent())
+                .map(bs -> String.valueOf(bs.getId()))
+                .distinct().sorted().collect(Collectors.joining(","));
+    }
+
+    public void setWarnedAbsentBookings(String warnedAbsentBookings) {
+        this.warnedAbsentBookings = warnedAbsentBookings == null ? "" : warnedAbsentBookings;
+    }
+
+    /**
+     * The absent patients among the selected fees, as "Name (Appointment No
+     * 8)"; empty when none.
+     */
+    private String selectedAbsentPatients() {
         if (payingBillFees == null) {
             return "";
         }
@@ -799,16 +907,26 @@ public class ChannelStaffPaymentBillController implements Serializable {
             if (bs == null || !bs.isAbsent()) {
                 continue;
             }
-            String name = "";
-            if (bf.getBill().getPatient() != null && bf.getBill().getPatient().getPerson() != null) {
-                name = bf.getBill().getPatient().getPerson().getNameWithTitle();
-            }
-            names.add((name == null ? "" : name) + " (Appointment No " + bs.getSerialNo() + ")");
+            names.add((bookedPatientName(bf.getBill()) + " (Appointment No " + bs.getSerialNo() + ")").trim());
         }
-        if (names.isEmpty()) {
-            return "";
+        return String.join(", ", names);
+    }
+
+    private String bookedPatientName(Bill bill) {
+        // Online bookings show the name from the online booking, as the fee tables do
+        if (bill.getBillTypeAtomic() == BillTypeAtomic.CHANNEL_BOOKING_FOR_PAYMENT_ONLINE_COMPLETED_PAYMENT
+                && bill.getReferenceBill() != null
+                && bill.getReferenceBill().getOnlineBooking() != null
+                && bill.getReferenceBill().getOnlineBooking().getPatientName() != null) {
+            String title = bill.getReferenceBill().getOnlineBooking().getTitle();
+            return (title == null || title.trim().isEmpty() ? "" : title + ". ")
+                    + bill.getReferenceBill().getOnlineBooking().getPatientName();
         }
-        return "Marked as absent: " + String.join(", ", names) + ". Are you sure you want to proceed with the payment?";
+        if (bill.getPatient() != null && bill.getPatient().getPerson() != null
+                && bill.getPatient().getPerson().getNameWithTitle() != null) {
+            return bill.getPatient().getPerson().getNameWithTitle();
+        }
+        return "";
     }
 
     public void performCalculations() {
@@ -1071,13 +1189,18 @@ public class ChannelStaffPaymentBillController implements Serializable {
             JsfUtil.addErrorMessage("There is a Credit Bill");
             return true;
         }
-        for (BillFee bf : dueBillFees) {
-            if (bf.getBill().getSingleBillSession().isAbsent()) {
-                if (!bf.getBill().getSingleBillSession().getSessionInstance().getOriginatingSession().isPaidAppointmentsOnly()) {
-                    JsfUtil.addErrorMessage("Contains Absent Patients. Please unselect absent patients and retry");
-                    return false;
-                }
-            }
+        refreshSelectedAbsentStatus();
+        String absentPatientsError = getSessionAbsentPatientsError();
+        if (!absentPatientsError.isEmpty()) {
+            JsfUtil.addErrorMessage(absentPatientsError);
+            return true;
+        }
+        String absentBookings = getWarnedAbsentBookings();
+        if (!absentBookings.isEmpty()
+                && !Arrays.asList(warnedAbsentBookings.split(",")).containsAll(Arrays.asList(absentBookings.split(",")))) {
+            // The page did not show the warning for these patients yet, so the user did not confirm
+            JsfUtil.addErrorMessage("Absent patients are selected. Check the warning and click Pay Doctor again.");
+            return true;
         }
 
         performCalculations();

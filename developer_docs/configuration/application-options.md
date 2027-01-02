@@ -124,6 +124,12 @@ See [business rules](../feature/client-portal-registration-business-rule.md). Is
 | --- | --- | --- | --- |
 | `Channel - Default Cash as Cancellation and Refund Payment Method` | Boolean | `false` | Manage Booking (by date). When `true`, the Cancel tab and the Refund tab open with Cash selected, also for a booking paid with Multiple Payment Methods. The cashier can select another method. If Cash is not available for channelling, the paid method stays the default. When `false`, they open with the method the booking was paid with. Agent, online and credit bookings keep their own default. See issue #26833. |
 
+## Channel Pay Session Absent Patients
+
+| Key | Type | Default | Description |
+| --- | --- | --- | --- |
+| `Allow Doctor Payment for Absent Patients in Pay Session` | Boolean (application scope) | `false` | Read on Pay Session (`channel/channel_payment_session_by_dates.xhtml`, `channel/channel_payment_session.xhtml`). When `false`, the payment does not save while an absent patient is selected, and the message names the patients to unselect. When `true`, a warning names the absent patients and the user can confirm and pay. Sessions with **Paid Appointment Only** on do not use this key: they always warn and can pay. Patients who are not selected are never checked. Pay Doctor (`channel/channel_payment_staff_bill.xhtml`) does not use this key. See issue #27075. |
+
 ## Channel Doctor Payment Voucher
 
 | Key | Type | Default | Description |
